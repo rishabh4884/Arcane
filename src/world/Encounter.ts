@@ -282,6 +282,11 @@ export class Encounter {
   }
 
   /** One motivated look per wave, before an approaching flanker is in attack range. */
+  get treetopGaze(): number {
+    if (this.boss?.kind !== 'herald' || this.level?.trial || this.mode !== 'boss-intro') return 0;
+    return THREE.MathUtils.smoothstep(this.modeTime,0,3.6) * (1-THREE.MathUtils.smoothstep(this.modeTime,5.4,6.7));
+  }
+
   flankBearing(): number | null {
     if (this.mode !== 'wave' || (this.flankSeen && !this.flankTarget?.state.alive)) return null;
     let best: Actor | undefined;
@@ -368,7 +373,7 @@ export class Encounter {
         if (this.modeTime > 3.4) this.beginWave(this.waveIndex + 1);
         break;
       case 'boss-intro':
-        if (this.boss && this.modeTime > 1) this.updateBossIntroduction(this.boss);
+        if (this.boss && this.modeTime > (level.boss === 'herald' && !level.trial ? 7.2 : 1)) this.updateBossIntroduction(this.boss);
         break;
       case 'boss':
         if (this.boss && !this.boss.state.alive && this.boss.state.progress >= 0.6 && !living) this.win();
@@ -435,6 +440,7 @@ export class Encounter {
     const figure = new Character(DESIGNS[kind], Math.random());
     if (elder) { figure.group.scale.setScalar(1.18); figure.overrides.eyes = 2.4; }
     const position = at?.clone() ?? this.spawnPoint(from, slot, spec.radius, boss);
+    if (kind === 'herald' && boss && !level?.trial) position.set(-0.66, terrainHeight(-0.66, -10), -10);
     figure.group.position.copy(position);
     figure.setYaw(Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z));
     figure.awaken(boss ? 2.6 : 1.4);
@@ -877,13 +883,26 @@ export class Encounter {
       if (!a.state.alive) a.altitude = Math.max(0.2, a.altitude - dt * 1.5);
       if (a.snared > 0) a.altitude = Math.max(0, a.altitude - dt * 14);
     }
+    const descending = speaking && a.kind === 'herald' && this.modeTime < 7.2;
+    const drop = THREE.MathUtils.clamp((this.modeTime - 5.4) / 1.02, 0, 1);
+    if (descending) {
+      p.z = -10 + drop * 3.2;
+      p.y = terrainHeight(p.x,p.z) + 6.45 * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
+      a.altitude = 0;
+    }
     const pin = a.snared > 0 ? Math.min(1, ((a.boss ? 1.25 : 3.65) - a.snared) * 5, a.snared * 3.6) : 0;
     const search = a.dazzled > 0 ? Math.sin((1.8 - a.dazzled) * 6) * Math.min(1, a.dazzled * 4) : 0;
     a.figure.update(dt, {
       pose: entering ? 'walk' : a.state.alive && (a.dazzled > 0 || a.snared > 0) ? 'idle' : a.state.pose,
       progress: a.state.progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
       look: this.camera.position, groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
-      extra: line ? (pose) => actBossDialogue(a.kind, this.dialogueIndex, 1 - (this.dialogueUntil - this.modeTime) / line.seconds, pose)
+      extra: descending ? ({rig}) => {
+        const crouch = drop === 0 ? 1 : Math.max(0,1-drop*3);
+        const settle = Math.sin(Math.PI * THREE.MathUtils.clamp((this.modeTime - 6.42)/0.76,0,1));
+        rig.pos('hips',0,-0.48*crouch-0.32*settle,0).rot('tail1',-0.98*crouch+0.62*drop*(1-drop))
+          .rot('tail2',0.68*crouch-0.49*settle).rot('spine',0.22*crouch+0.4*settle)
+          .rotPair('shoulder',-0.24,0,Math.sin(Math.PI*drop)*0.92).rot('head',-0.25*crouch+0.28*settle);
+      } : line ? (pose) => actBossDialogue(a.kind, this.dialogueIndex, 1 - (this.dialogueUntil - this.modeTime) / line.seconds, pose)
         : search && a.state.alive ? (pose) => pose.rig.rot('head', -0.18, search * 0.72, search * 0.19)
           .rot('neck', 0, search * 0.19).rot('spine', -0.11, search * 0.18).rotPair('shoulder', -0.31, 0, 0.3) : undefined,
     });

@@ -33,7 +33,7 @@ export interface RegionSpec { key: RegionKey; depth: number; set?: SetPiece; see
 
 const SETS: Partial<Record<number, SetPiece>> = {
   5: 'stile', 8: 'market', 9: 'warcamp', 10: 'bower', 15: 'chapel', 19: 'coils', 20: 'heartwood', 22: 'gallery',
-  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 27: 'webs', 29: 'antlerhall', 30: 'loom', 33: 'bellfields', 35: 'origin', 36: 'lastflower', 40: 'throne',
+  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 27: 'webs', 29: 'antlerhall', 30: 'loom', 33: 'bellfields', 35: 'origin', 36: 'lastflower', 39: 'bellfields', 40: 'throne',
 };
 const CHAPTER_REGION: Record<number, RegionKey> = { 1: 'edge', 2: 'fen', 3: 'deeps', 4: 'throne' };
 
@@ -750,6 +750,11 @@ export class Regions {
         break;
       }
       case 'bellfields': {
+        this.merged([
+          tube([[1.45,-0.3,-11],[0.91,3.6,-11.1],[0.95,5.9,-10.9],[0.1,8.4,-11.6],[1.4,10.8,-12], [1.6,11.2,-12.3]], [0.73,0.49,0.38,0.23,0.08,0.018], {radial: 12}),
+          tube([[0.94,5.65,-10.98],[0.45,6.25,-10.75],[-0.67,6.48,-10.0],[-2.1,6.68,-10.2],[-3.2,7.3,-10.1]], [0.38,0.3,0.23,0.12,0.022], {radial: 12}),
+          tube([[-1.7,6.65,-10.18],[-2.05,7.28,-10.6],[-2.62,7.9,-10.9]], [0.15,0.074,0.012], {radial: 8})
+        ], wood);
         for (let i = 0; i < 16; i++) {
           const p = ringPoint(rng, 6, 24, false), h = 2.2 + rng() * 1.2;
           this.merged([tube([[p.x, p.y - 0.2, p.z], [p.x, p.y + h, p.z]], [0.06, 0.05], { radial: 6 }), tube([[p.x, p.y + h, p.z], [p.x + 0.6, p.y + h, p.z]], [0.04], { radial: 5 })], wood);

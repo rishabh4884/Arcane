@@ -6,6 +6,7 @@ import { Trail } from '../world/vfx.ts';
 import { KINDLER_HANDS, lanternFlower, WARDEN } from './cast.ts';
 import type { Script, Shot, V3 } from './Cutscene.ts';
 
+import { BRAMBLE_GOBLIN } from '../world/characters/spirits.ts';
 import { waterSerpent } from '../world/fx/tidecaller.ts';
 
 const G = (x: number, y: number, z: number): V3 => [x, terrainHeight(x, z) + y, z];
@@ -217,6 +218,40 @@ const fenwyrmFall: Script = {
   },
 };
 
+const emptyBowls: Script = {
+  id: 'empty-bowls', region: 'edge', mood: 'edge', memory: true, duration: 13,
+  camera: [{ t: 0, p: G(2.6, 1.2, -4.2), l: G(0, 0.68, -8), fov: 52 },
+    { t: 7, p: G(1.6, 1.05, -4.8), l: G(-0.4, 0.76, -8), fov: 48 },
+    { t: 13, p: G(1.1, 1.2, -4.5), l: G(-0.9, 1.4, -8), fov: 52 }],
+  lines: [
+    { at: 1.4, until: 4.6, speaker: 'Bramble child', kind: 'whisper', text: 'If I sleep now, will it be breakfast when I wake up?' },
+    { at: 5.4, until: 9.2, speaker: 'Gorrik', kind: 'whisper', text: 'Here. Scrape round the edge. I left you the thick bit.' },
+    { at: 9.8, until: 12.8, kind: 'caption', text: 'He waits until they turn away to lick the spoon.' },
+  ],
+  build(s) {
+    s.actor('chief', GORRIK, -1.35, -8.4, 0.9).group.scale.setScalar(0.8);
+    const clay = new THREE.MeshStandardMaterial({color: '#895a46', roughness: 1, side: THREE.DoubleSide});
+    for (let i = 0; i < 3; i++) {
+      const x = -0.45 + i * 0.87;
+      s.actor('child' + i, BRAMBLE_GOBLIN, x, -8.1 - 0.28 * i, -0.34 - i * 0.23).group.scale.setScalar(0.65 + i * 0.04);
+      const bowl = new THREE.Mesh(new THREE.LatheGeometry([[0.02,0],[0.12,0.01],[0.26,0.14],[0.27,0.17],[0.24,0.16],[0.11,0.04],[0.02,0.03]].map(([r,y]) => new THREE.Vector2(r,y)), 28), clay);
+      bowl.position.copy(s.at(x,-7.74 - 0.28 * i)); s.add(bowl);
+    }
+  },
+  tick(s,t) {
+    s.act('chief','idle');
+    const give = bump(4.2,9.1,t), taste = smooth(9.6,11.7,t);
+    s.actors.get('chief')!.input.extra = ({rig}) => rig.rot('spine',0.41 + give * 0.26)
+      .rot('head',0.32 - taste * 0.21,-0.24 * give).rot('shoulderR',-0.34 - give * 0.78 - taste * 0.58)
+      .rot('elbowR',-0.45 + give * 0.32 - taste * 1.3);
+    for(let i=0;i<3;i++){
+      s.act('child'+i,'idle'); const lean = smooth(5.5+i,8+i,t);
+      s.actors.get('child'+i)!.input.extra=({rig})=>rig.rot('spine',0.31+lean*0.55)
+        .rot('head',-0.23+lean*0.43,0.11*Math.sin(t+i)).rotPair('shoulder',-0.35-lean*0.65).rotPair('elbow',-0.72+lean*0.28);
+    }
+  },
+};
+
 const gorrikFall: Script = {
   id: 'gorrik-fall', region: 'edge', mood: 'edge', duration: 12,
   camera: [
@@ -253,7 +288,7 @@ const heraldMemory: Script = {
     { t: 0, p: G(-6, 2.3, 3), l: G(-5, 2.5, -10), fov: 51 },
     { t: 6.6, p: G(3, 3, 1), l: G(0, 4, -10), fov: 51 },
     { t: 7, p: G(4, 8.2, -2), l: G(0, 8.1, -10), fov: 47 },
-    { t: 17, p: G(2.6, 8.6, -4), l: G(0, 11.5, -16), fov: 55 },
+    { t: 17, p: G(2.6, 8.6, -4), l: G(-1.4, 14.7, -17), fov: 55 },
   ],
   sounds: [{ at: 2.5, kind: 'bell' }, { at: 5.4, kind: 'bell' }],
   lines: [
@@ -262,15 +297,8 @@ const heraldMemory: Script = {
   ],
   build(s) {
     s.actor('herald', PALE_HERALD, -8, -10, 1.3, 0, 0.5).group.scale.setScalar(0.75);
-    const bark = new THREE.MeshStandardMaterial({ color: '#434342', roughness: 0.95 });
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.85, 9, 10), bark);
-    trunk.position.copy(s.at(0.8, -10.9, 4.35));
-    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.39, 3.7, 9), bark);
-    branch.position.copy(s.at(-0.7, -10.8, 6.8));
-    branch.rotation.z = Math.PI * 0.43;
-    s.add(trunk); s.add(branch);
-    const stars = Array.from({ length: 24 }, (_, i) => s.lumen('#cfddf1', 0.08 + (i % 3) * 0.025));
-    stars.forEach((star, i) => { star.place(s.at((i % 9 - 4) * 4, -32 - i % 5 * 6, 13 + i % 7 * 2)); star.trail.opacity = 0; });
+    const stars = Array.from({ length: 7 }, (_, i) => s.lumen(i === 3 ? '#ffdfaa' : '#d5e4ff', 0.2));
+    stars.forEach((star, i) => { star.place(s.at(-11 + i * 2.4, -30, 18 + Math.sin(i * 0.85) * 1.3 + i * 0.47)); star.trail.opacity = 0; });
     lumens.set(s, stars);
   },
   tick(s, t) {
@@ -310,36 +338,49 @@ const heraldFall: Script = {
     const mount = new THREE.Group();
     mount.position.set(0.17, 2.72, 0);
     bell.position.y = -0.25;
-    const string = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6), new THREE.MeshStandardMaterial({ color: '#b4a387' }));
-    string.position.y = -0.76;
-    mount.add(string, bell);
+    const cordMaterial = new THREE.MeshStandardMaterial({ color: '#baaa87', roughness: 1 });
+    const links = Array.from({ length: 15 }, () => new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 1, 6), cordMaterial));
+    mount.add(...links, bell);
     staff.add(shaft, mount);
     s.add(staff);
-    heraldBell.set(s, { mount, string });
+    heraldBell.set(s, { mount, links });
     stageHands(s);
     lumens.set(s, [s.lumen('#c6d5da', 0.33)]);
   },
   tick(s, t) {
-    const rise = smooth(2, 7.6, t) * (1 - smooth(8.8, 11, t));
+    const miss = bump(1.05, 2.85, t) + 0.83 * bump(3.25, 5.25, t);
+    const rise = 0.22 * miss + 0.62 * smooth(5.5, 7.7, t) * (1 - smooth(8.8, 10.45, t));
     const grab = smooth(5.2, 8.1, t) * (1 - smooth(8.8, 10, t));
     const figure = s.get('herald');
-    figure.lift.rotation.x = -1.43 * (1 - rise);
+    figure.lift.rotation.x = 1.46 * (1 - rise);
     s.act('herald', 'idle');
     s.actors.get('herald')!.input.extra = (a) => a.rig.scl('staff', -1)
-      .rot('shoulderR', -1.08 * grab, 0.18 * grab, -0.34 * grab)
-      .rot('elbowR', 0.41 * grab).rot('head', -0.23 * rise);
+      .rot('spine', -0.18 * miss - 0.28 * rise, -0.12 * miss)
+      .rot('shoulderL', -0.55 - 0.31 * rise).rot('elbowL', -1.13 + 0.74 * rise)
+      .rot('shoulderR', -1.27 * grab - 0.98 * miss, 0.31 * grab, -0.48 * (grab + miss))
+      .rot('elbowR', -0.83 + 0.78 * (grab + miss)).rot('wristR', -0.22 * miss, 0, 0.36 * grab)
+      .rot('head', -0.43 * rise - 0.24 * miss, -0.26 * (grab + miss));
     figure.overrides.dissolve = smooth(9.1, 14.4, t);
     const ring = Math.max(0, t - 8.25);
-    const { mount, string } = heraldBell.get(s)!;
+    const { mount, links } = heraldBell.get(s)!;
     mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
     const start = new THREE.Vector3(0, -0.27, 0);
-    const end = new THREE.Vector3(0, -1.38, 0);
+    const end = new THREE.Vector3(-0.06 + 0.12 * Math.sin(t * 2.1) * Math.exp(-ring), -2.15, 0.12);
     const fingers = figure.bones.handR.localToWorld(new THREE.Vector3(0, -0.07, -0.015));
     end.lerp(mount.worldToLocal(fingers), grab);
-    string.position.copy(start).lerp(end, 0.5);
-    const direction = start.sub(end);
-    string.scale.y = Math.max(0.001, direction.length());
-    string.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+    let previous = start;
+    links.forEach((link, i) => {
+      const u = (i + 1) / links.length;
+      const joint = start.clone().lerp(end, u);
+      const slack = Math.sin(Math.PI * u) * (1 - 0.8 * grab);
+      joint.x += slack * (0.13 + 0.12 * Math.sin(t * 2.4 - u * 3));
+      joint.y -= slack * 0.12;
+      link.position.copy(previous).lerp(joint, 0.5);
+      const direction = previous.clone().sub(joint);
+      link.scale.y = direction.length() + 0.008;
+      link.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+      previous = joint;
+    });
     s.act('hands', 'strike', smooth(9, 12.2, t));
     const note = lumens.get(s)![0];
     note.place(s.at(-0.88, -8.2, 2.4).lerp(palm(s), smooth(9, 12.4, t)));
@@ -351,7 +392,7 @@ const heraldFall: Script = {
     });
   },
 };
-const heraldBell = new WeakMap<Shot, { mount: THREE.Group; string: THREE.Mesh }>();
+const heraldBell = new WeakMap<Shot, { mount: THREE.Group; links: THREE.Mesh[] }>();
 
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,
@@ -406,23 +447,38 @@ const keepersMemory: Script = {
   id: 'keepers-memory', region: 'edge', mood: 'edge', memory: true, duration: 15,
   camera: [{ t: 0, p: G(3.7, 2.1, 2), l: G(-1.5, 2.6, -9), fov: 55 }, { t: 7, p: G(2.1, 1.8, 0), l: G(0, 3.1, -9), fov: 53 }, { t: 15, p: G(1.4, 1.3, -2), l: G(0, 3.55, -8), fov: 49 }],
   lines: [
-    { at: 1, until: 5.5, text: 'When the Wanderer arrived, his boots were split. A woman from the wood put a bowl on her doorstep and told him to sit.', kind: 'caption' },
+    { at: 1, until: 5.5, text: 'On his first night the flower gatherers walked him home. By winter he could find the crossing with his eyes shut.', kind: 'caption' },
     { at: 9.9, until: 14.8, speaker: 'The Wanderer', text: 'Wait. Give me the flowers. I know where the path floods. If I carry them, you’ll have both hands free.' },
   ],
+  sounds: [{ at: 6.1, kind: 'laughter' }, { at: 8.2, kind: 'laughter' }],
   build(s) {
     s.actor('warden', WARDEN, -3.5, -9, 1.1, 0, 0.4).group.scale.setScalar(0.53);
     const figures = Array.from({ length: 6 }, (_, i) => {
       const shadow = new THREE.Group();
       const cloth = new THREE.MeshStandardMaterial({ color: '#171c20', roughness: 1 });
-      const coat = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.45, 7), cloth); coat.position.y = 0.8;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), cloth); head.position.y = 1.63;
-      const legs = [-0.16, 0.16].map((x) => {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.075, 0.78, 6), cloth);
-        leg.position.set(x, 0.39, 0); return leg;
-      });
-      const flower = lanternFlower(0.42); flower.group.position.set(0.31, 0.98, 0.28);
-      shadow.add(coat, head, ...legs, flower.group); s.add(shadow);
-      return { shadow, flower, legs, start: 5.2 + i * 0.53 };
+      const solid = (parent: THREE.Object3D, size: number[], centre: number[]) => {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), cloth);
+        mesh.scale.set(size[0], size[1], size[2]); mesh.position.set(centre[0], centre[1], centre[2]);
+        parent.add(mesh);
+      };
+      solid(shadow, [0.23, 0.37, 0.155], [0, 1.15, 0]);
+      solid(shadow, [0.19, 0.2, 0.14], [0, 0.88, 0]);
+      solid(shadow, [0.13, 0.176, 0.14], [0, 1.63, 0.03]);
+      solid(shadow, [0.047, 0.045, 0.064], [0, 1.62, 0.15]);
+      const limb = (x: number, y: number, length: number, radius: number) => {
+        const upper = new THREE.Group(), lower = new THREE.Group();
+        upper.position.set(x, y, 0); lower.position.y = -length;
+        solid(upper, [radius, length * 0.57, radius], [0, -length/2, 0]);
+        solid(lower, [radius * 0.8, length * 0.57, radius * 0.8], [0, -length/2, 0]);
+        upper.add(lower); shadow.add(upper); return { upper, lower };
+      };
+      const legs = [-1, 1].map(sign => limb(sign * 0.125, 0.85, 0.41, 0.083));
+      const arms = [-1, 1].map(sign => limb(sign * 0.205, 1.38, 0.29, 0.058));
+      legs.forEach(({ lower }) => solid(lower, [0.072, 0.058, 0.126], [0,-0.4,0.066]));
+      const flower = lanternFlower(0.33);
+      arms[1].lower.add(flower.group); flower.group.position.y = -0.29;
+      shadow.scale.setScalar(0.91 + i % 3 * 0.095); s.add(shadow);
+      return { shadow, flower, legs, arms, start: 5.2 + i * 0.53 };
     });
     runners.set(s, figures);
   },
@@ -435,19 +491,26 @@ const keepersMemory: Script = {
       .rot('head', -0.26 * surprise - 0.13 * promise, 0.42 * surprise)
       .rot('shoulderL', -0.74 * surprise - 0.65 * promise).rot('shoulderR', -0.48 * surprise - 0.5 * promise)
       .rotPair('elbow', -0.36 * promise);
-    for (const [i, { shadow, flower, legs, start }] of runners.get(s)!.entries()) {
+    for (const [i, { shadow, flower, legs, arms, start }] of runners.get(s)!.entries()) {
       const phase = (t - start) / 2.9;
       shadow.visible = phase > 0 && phase < 1;
       if (!shadow.visible) continue;
       const z = -13.3 - 0.72 * i;
       shadow.position.copy(s.at(-13 + phase * 26, z, Math.abs(Math.sin(t * 14 + i)) * 0.16));
-      shadow.rotation.set(-0.22, Math.PI / 2, 0);
-      legs.forEach((leg, side) => { leg.rotation.x = Math.sin(t * 14 + i + side * Math.PI) * 1.1; });
+      shadow.rotation.set(0, Math.PI / 2, 0.1);
+      legs.forEach(({ upper, lower }, side) => {
+        const step = t * 11.5 + i + side * Math.PI;
+        upper.rotation.x = Math.sin(step) * 0.91 - 0.12;
+        lower.rotation.x = 0.14 + 1.2 * Math.max(0, Math.cos(step));
+        arms[side].upper.rotation.x = -Math.sin(step) * 0.7;
+        arms[side].lower.rotation.x = -1.05 - 0.18 * Math.cos(step);
+      });
       flower.set(0.9, 0.95, t);
     }
   },
 };
-const runners = new WeakMap<Shot, Array<{ shadow: THREE.Group; flower: ReturnType<typeof lanternFlower>; legs: THREE.Mesh[]; start: number }>>();
+type RunnerLimb = { upper: THREE.Group; lower: THREE.Group };
+const runners = new WeakMap<Shot, Array<{ shadow: THREE.Group; flower: ReturnType<typeof lanternFlower>; legs: RunnerLimb[]; arms: RunnerLimb[]; start: number }>>();
 
 const gathering: Script = {
   id: 'gathering', region: 'edge', mood: 'edge', memory: true, duration: 18,
@@ -498,7 +561,7 @@ const lightHunger: Script = {
   ],
   lines: [
     { at: 1.1, until: 5.7, text: 'It burned between his fingers. He could hear them calling behind him, but he pressed it to his chest and kept walking.', kind: 'caption' },
-    { at: 8, until: 12.8, text: 'At first he told himself he was looking for the others. When he passed the woman’s doorstep again, there was frost in her bowl.', kind: 'caption' },
+    { at: 8, until: 12.8, text: 'At first he told himself he was looking for the others. At the crossing he called their names. Nobody on the far bank called back.', kind: 'caption' },
     { at: 15.2, until: 20.8, text: 'By the last winter he had forgotten which houses he was meant to knock at. He could still tell which ones were warm.', kind: 'caption' },
   ],
   build(s) {
@@ -533,6 +596,6 @@ const lightHunger: Script = {
 };
 
 export const BOSS_STORIES: Script[] = [
-  widowGift, graelGift, stagFall, fenwyrmFall, gorrikFall, heraldMemory, heraldFall, widowMemory, graelMemory,
+  widowGift, graelGift, stagFall, fenwyrmFall, emptyBowls, gorrikFall, heraldMemory, heraldFall, widowMemory, graelMemory,
   keepersMemory, gathering, lightHunger,
 ];

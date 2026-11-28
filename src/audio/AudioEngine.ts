@@ -397,6 +397,12 @@ export class AudioEngine {
     if (!this.ctx) return;
     if (kind === 'bell') { this.toll(); return; }
     if (kind === 'strain') { this.roar('king', 0, 1.2); return; }
+    if (kind === 'laughter') {
+      [410, 365, 438, 299].forEach((pitch, i) => {
+        this.tone({ type: 'triangle', freq: pitch, freqEnd: pitch * 0.64, when: i * 0.164, attack: 0.022, decay: 0.135, gain: 0.055, pan: -0.6 + i * 0.32, vibrato: { rate: 7, depth: 18 }, reverb: 0.7 });
+      });
+      return;
+    }
     if (kind === 'speech') {
       this.noise({ filter: 'bandpass', freq: 1500, freqEnd: 600, q: 3, attack: 0.11, decay: 0.83, gain: 0.095, reverb: 0.6 });
       return;

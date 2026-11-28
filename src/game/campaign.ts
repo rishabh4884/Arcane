@@ -122,7 +122,7 @@ const AFTER: Record<number, string> = {
 };
 const BEFORE: Record<number, string> = { 1: 'intro', 10: 'matron', 40: 'king' };
 const VISIONS: Partial<Record<number, readonly string[]>> = {
-  20: ['grael-memory'], 28: ['keepers-memory'], 30: ['widow-memory'], 39: ['herald-memory'], 40: ['gathering', 'light-hunger'],
+  9: ['empty-bowls'], 20: ['grael-memory'], 28: ['keepers-memory'], 30: ['widow-memory'], 39: ['herald-memory'], 40: ['gathering', 'light-hunger'],
 };
 
 const INSERTS: Partial<Record<number, readonly { name: string; whisper: string }[]>> = {

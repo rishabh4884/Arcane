@@ -6,7 +6,6 @@ import { createSpellIcon } from './spell-icons.ts';
 
 interface Slot {
   root: HTMLElement;
-  gesture: HTMLElement;
   bar: HTMLElement;
   cooldown: HTMLElement;
   effect: string;
@@ -99,7 +98,6 @@ export class Hud {
     for (const spell of spells) {
       const g: GestureDef | undefined = this.book.gestureFor(spell.id);
       const icon = createSpellIcon(spell.id);
-      const gesture = el('span', { class: 'gesture' }, g ? `${g.glyph} ${g.name}` : '');
       const title = `${spell.name} — ${g ? `${g.glyph} ${g.name}: ${g.hint}` : 'unbound'}`;
       const bar = el('span', { class: 'bar' });
       const cooldown = el('span', { class: 'cooldown', 'aria-hidden': 'true' });
@@ -108,12 +106,11 @@ export class Hud {
         { class: `slot${spell.tier === 'legend' ? ' is-legend' : ''}${this.book.practised(spell.id) < 3 ? ' learning' : ''}`, title, 'aria-label': `${spell.name}: ${g?.name ?? 'unbound'}` },
         cooldown,
         icon,
-        gesture,
         bar,
       );
       root.style.setProperty("--spell", spell.color);
       this.dock.append(root);
-      this.slots.set(spell.id, { root, gesture, bar, cooldown, effect: spell.effect, recovering: false });
+      this.slots.set(spell.id, { root, bar, cooldown, effect: spell.effect, recovering: false });
     }
   }
 }

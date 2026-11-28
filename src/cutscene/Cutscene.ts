@@ -22,7 +22,7 @@ const SKIP_ALL = typeof location !== 'undefined' && ((p) => p.has('nocutscenes')
 
 export type V3 = readonly [number, number, number];
 export interface Line { at: number; until: number; text: string; speaker?: string; kind?: 'whisper' | 'voice' | 'caption' }
-export type StorySound = 'vision' | 'bell' | 'strain' | 'speech';
+export type StorySound = 'vision' | 'bell' | 'strain' | 'speech' | 'laughter';
 export interface CameraKey { t: number; p: V3; l: V3; fov?: number; ease?: 'inOut' | 'linear' | 'out' | 'in' }
 export interface Script {
   id: string;

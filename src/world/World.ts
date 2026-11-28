@@ -7,7 +7,6 @@ import { createArrowMesh, createSpellAnimation, type SpellAnimation } from './ef
 import { GameEvents } from './events.ts';
 import { ParticleSystem } from './particles.ts';
 import { PostFX } from './PostFX.ts';
-import { makeLabelTexture } from './textures.ts';
 import { AUTHORED_WORLD, ForestEnvironment, PAINTED_WORLD } from './ForestEnvironment.ts';
 import { DRAWN_LOOK } from './authored.ts';
 import { WOODLAND_MODELS } from './Woodland.ts';
@@ -79,11 +78,6 @@ export interface Stage {
   setMood(mood: Mood, seconds?: number): void;
 }
 
-interface FloatingLabel {
-  sprite: THREE.Sprite;
-  age: number;
-}
-
 interface Wisp {
   side: HandSide;
   /** A deliberately quiet aim marker, one per detected hand. */
@@ -117,7 +111,6 @@ const CURSOR_DEPTH = 7;
 const GRAPHICS_KEY = 'arcane.graphics.v1';
 const DEVICE_QUALITY_KEY = 'arcane.quality.v1';
 const GRAPHICS_MODES: readonly GraphicsMode[] = ['auto', 'high', 'balanced', 'low'];
-const LABEL_LIFETIME = 1.8;
 const SIDES: HandSide[] = ['left', 'right'];
 const LEFT_TINT = '#b9dcff';
 const RIGHT_TINT = '#d9ccff';
@@ -159,7 +152,6 @@ export class World {
   private readonly feedback: ScreenFeedback;
   private readonly lights: PooledLight[] = [];
   private readonly wisps: Record<HandSide, Wisp>;
-  private readonly labels: FloatingLabel[] = [];
   private readonly spellAnimations: SpellAnimation[] = [];
   private readonly stuckArrows: StuckArrow[] = [];
   private readonly worldLights = Array.from({ length: SPELL_LIGHT_COUNT }, () => ({ position: new THREE.Vector3(), color: new THREE.Color(), level: 0, radius: 10 }));
@@ -212,7 +204,6 @@ export class World {
   /** Seconds of hit-stop left: time nearly halts for a beat when a heavy blow lands. */
   private hitStop = 0;
   /** Each spell's floating name, drawn once (a blurred canvas and a 1 MB upload) and reused. */
-  private readonly labelTextures = new Map<string, THREE.Texture>();
   /** Shader programs already held for the life of the game (see pinPrograms). */
   private readonly pinned = new WeakSet<object>();
   private pinnedCount = 0;
@@ -350,13 +341,6 @@ export class World {
     this.controls.dispose();
     this.encounter.dispose();
     this.environment.dispose();
-    for (const label of this.labels) {
-      this.scene.remove(label.sprite);
-      label.sprite.material.dispose();
-    }
-    this.labels.length = 0;
-    for (const texture of this.labelTextures.values()) texture.dispose();
-    this.labelTextures.clear();
     for (const side of SIDES) {
       this.wisps[side].marker.traverse((object) => {
         if (object instanceof THREE.Mesh) object.geometry.dispose();
@@ -512,7 +496,6 @@ export class World {
     screenPointAtDepth(this.camera, 0.5, 0.015, Math.max(0.5, -cameraTarget.z), lightningStart);
     const rehearsal: SpellAnimation[] = [];
     const extras: THREE.Object3D[] = [];
-    let labels: THREE.Group | null = null;
     try {
       for (const effect of effects) {
         const spell = SPELLS.find((s) => s.effect === effect)!;
@@ -531,15 +514,6 @@ export class World {
       root.position.copy(target);
       extras.push(root);
       this.scene.add(root);
-      // Every spell's name, drawn and uploaded now rather than on its first cast.
-      labels = new THREE.Group();
-      for (const spell of SPELLS) {
-        const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.labelTexture(spell.name, spell.color), transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));
-        label.position.copy(target);
-        label.scale.setScalar(0.001);
-        labels.add(label);
-      }
-      this.scene.add(labels);
       // Step every spell through its life, compiling whatever each new beat brings and drawing a
       // frame now and then so the passes that only run while spell light is in the air warm up too.
       const steps = 16;
@@ -563,8 +537,6 @@ export class World {
     } finally {
       for (const animation of rehearsal) { this.scene.remove(animation.group); animation.dispose(); }
       for (const object of extras) { object.removeFromParent(); disposeGroup(object); }
-      labels?.removeFromParent();
-      labels?.children.forEach((label) => (label as THREE.Sprite).material.dispose());
       this.particles.clear();
       this.mist.clear();
     }
@@ -721,7 +693,6 @@ export class World {
     }
     this.scene.add(animation.group);
     this.spellAnimations.push(animation);
-    this.spawnLabel(spell.name, spell.color, origin);
     this.events.emit({ type: 'cast', effect: spell.effect, position: origin.clone(), pan, detail });
     return true;
   }
@@ -945,31 +916,6 @@ export class World {
     };
   }
 
-  private spawnLabel(text: string, color: string, origin: THREE.Vector3): void {
-    const material = new THREE.SpriteMaterial({
-      map: this.labelTexture(text, color),
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-      toneMapped: false,
-    });
-    const sprite = new THREE.Sprite(material);
-    sprite.scale.set(2.6, 0.65, 1);
-    sprite.renderOrder = 10;
-    this.camera.getWorldDirection(this.scratch);
-    sprite.position.copy(origin).addScaledVector(this.scratch, 5);
-    sprite.position.y += 0.9;
-    this.scene.add(sprite);
-    this.labels.push({ sprite, age: 0 });
-  }
-
-  private labelTexture(text: string, color: string): THREE.Texture {
-    const key = `${text}|${color}`;
-    let texture = this.labelTextures.get(key);
-    if (!texture) { texture = makeLabelTexture(text, color); this.labelTextures.set(key, texture); }
-    return texture;
-  }
-
   private panFor(from?: HandSide | 'both'): number {
     const cursor = from === 'left' ? this.wisps.left.cursor : from === 'right' ? this.wisps.right.cursor : null;
     return cursor ? THREE.MathUtils.clamp(cursor.x * 2 - 1, -1, 1) : 0;
@@ -1052,7 +998,7 @@ export class World {
     if (!paused && !this.cinematic && !this.ambient && this.encounter.active && !this.encounter.currentLevel?.trial) {
       const bearing = this.encounter.flankBearing();
       this.controls.lookAside(bearing ?? 0);
-      this.controls.update(dt, this.environment.obstacles, this.reducedMotion.matches, this.encounter.groundThreat());
+      this.controls.update(dt, this.environment.obstacles, this.reducedMotion.matches, this.encounter.groundThreat() - this.encounter.treetopGaze * 2);
     }
     this.updateHush(paused ? 0 : dt);
     // In a hush the wood slows almost to a stop rather than freezing: the stillness feels held.
@@ -1062,21 +1008,6 @@ export class World {
     this.encounter.update(dt, paused, this.reducedMotion.matches);
     const simulationDt = paused ? 0 : dt;
     for (const side of SIDES) { if (this.cinematic || this.ambient) this.wisps[side].cursor = null; this.updateWisp(this.wisps[side], dt); }
-
-    for (let i = this.labels.length - 1; i >= 0; i--) {
-      const l = this.labels[i];
-      l.age += dt;
-      const u = l.age / LABEL_LIFETIME;
-      l.sprite.position.y += dt * 0.4;
-      // Ease in, hold, then dissolve upward.
-      l.sprite.material.opacity = Math.min(1, l.age / 0.12) * Math.max(0, 1 - Math.max(0, u - 0.45) / 0.55);
-      if (u >= 1) {
-        this.scene.remove(l.sprite);
-        // The texture is the spell's cached label; only the material is this label's own.
-        l.sprite.material.dispose();
-        this.labels.splice(i, 1);
-      }
-    }
 
     for (let i = this.spellAnimations.length - 1; i >= 0; i--) {
       const animation = this.spellAnimations[i];
