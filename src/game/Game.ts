@@ -1,6 +1,5 @@
 import type { AudioEngine } from '../audio/AudioEngine.ts';
 import type { EngineOutput } from '../gestures/GestureEngine.ts';
-import { SPELLS } from '../config/spells.ts';
 import { SCRIPTS } from '../cutscene/scripts.ts';
 import { CutscenePlayer } from '../cutscene/Cutscene.ts';
 import type { SpellBook } from '../spells/SpellBook.ts';
@@ -47,6 +46,7 @@ export class Game {
   private cameraState = 'Camera not started';
   private last = performance.now();
   private resolved = false;
+  private run = 0;
   private cheatCode = '';
 
   constructor(private readonly deps: GameDeps) {
@@ -210,6 +210,7 @@ export class Game {
   }
 
   private startLevel(level: LevelDef): void {
+    this.run++;
     this.level = level;
     this.resolved = false;
     this.hideScreens();
@@ -222,6 +223,7 @@ export class Game {
   private leaveLevel(): void {
     this.deps.world.stopLevel();
     this.hud.hide();
+    this.run++;
     this.level = null;
   }
 
@@ -271,36 +273,32 @@ export class Game {
     if (this.resolved || !this.level) return;
     this.resolved = true;
     const level = this.level;
-    if (level.trial) {
-      this.hud.show('Trial complete', CREATURE_SPECS[level.boss!].name, 2.6);
-      await wait(2600);
-      this.toMenu();
-      return;
-    }
+    const run = this.run;
     const stats = this.deps.world.snapshot().stats;
-    this.hud.show(level.kind === 'normal' ? 'The wood quiets' : level.kind === 'final' ? 'The ruler falls' : 'The great one is released', '', 2.6);
-    await wait(2600);
-    if (level.after && SCRIPTS[level.after] && (!this.progress.hasSeen(level.after) || level.after === 'ending')) {
-      this.hud.hide();
-      this.deps.world.stopLevel();
-      this.setBody('cutscene');
-      await this.cutscenes.play(SCRIPTS[level.after]);
-      this.progress.markSeen(level.after);
-      if (level.after === 'ending') { this.deps.world.setMood('dawn', 0.01); this.deps.world.setRegion('dawn'); }
+    this.hud.show(level.trial ? 'Trial complete' : 'Checkpoint reached', level.trial ? CREATURE_SPECS[level.boss!].name : level.whisper, 3.4);
+    let remaining = 3400;
+    let last = performance.now();
+    while (remaining > 0 && this.run === run) {
+      await wait(100);
+      const now = performance.now();
+      if (this.state === 'level' && !document.hidden) remaining -= now - last;
+      last = now;
     }
-    const outcome = this.progress.complete(level, stats.time, stats.damageTaken);
+    if (this.run !== run) return;
+    if (level.trial) { this.toMenu(); return; }
+    this.progress.complete(level, stats.time, stats.damageTaken);
     this.deps.book.setLearned(this.progress.learned);
     this.hud.hide();
     this.deps.world.stopLevel();
-    this.deps.world.setAmbient(true);
-    this.setBody('result');
-    const learned = outcome.learned ? SPELLS.find((s) => s.id === outcome.learned) ?? null : null;
+    if (level.after && SCRIPTS[level.after]) {
+      this.setBody('cutscene');
+      await this.cutscenes.play(SCRIPTS[level.after]);
+      if (this.run !== run) return;
+      this.progress.markSeen(level.after);
+    }
     const next = levelById(level.id + 1);
-    this.result.victory(level, stats, outcome.stars, learned, {
-      next: next ? () => this.playLevel(next) : undefined,
-      journey: () => this.openJourney(),
-      replay: () => this.playLevel(level),
-    });
+    if (next) await this.playLevel(next);
+    else this.toMenu();
   }
 
   private lost(): void {

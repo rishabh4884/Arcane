@@ -1,11 +1,9 @@
-import { GESTURES } from '../config/gestures.ts';
-import { SPELLS, type SpellDef } from '../config/spells.ts';
+import { SPELLS } from '../config/spells.ts';
 import { CHAPTERS, LEVELS, type LevelDef } from '../game/campaign.ts';
 import type { Progress } from '../game/Progress.ts';
 import { CREATURE_SPECS, type CreatureKind } from '../world/EncounterState.ts';
 import type { EncounterSnapshot } from '../world/Encounter.ts';
 import { el } from './dom.ts';
-import { createSpellIcon } from './spell-icons.ts';
 import './game.css';
 
 /**
@@ -38,7 +36,6 @@ export function conceal(node: HTMLElement): void {
   node.hidden = true;
 }
 
-const gestureOf = (spell: SpellDef) => GESTURES.find((g) => g.id === spell.defaultGesture);
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /* ═════════════════════════════════ LOADING ═════════════════════════════════ */
@@ -128,6 +125,10 @@ export class MenuScreen {
   private readonly freedNote = el('p', { class: 'menu-freed', hidden: true }, 'The Hushwood is free. Its lights are home.');
 
   constructor(private readonly actions: MenuActions, private readonly ui: Ui = noop) {
+    const credits = el('dialog', { class: 'credits', 'aria-label': 'Developers' });
+    credits.append(el('h2', {}, 'Developers'), ...['Rishabh Patel', 'Darshil Patel'].map(name =>
+      el('p', {}, el('span', { class: 'credits-portrait', 'aria-hidden': 'true' }), name)),
+      button('Close', () => credits.close(), 'g-button g-button--quiet', ui));
     this.root.append(
       el('div', { class: 'menu-panel' },
         el('p', { class: 'menu-eyebrow' }, 'The Hushwood'),
@@ -136,6 +137,8 @@ export class MenuScreen {
         this.freedNote,
         this.cont,
         this.status,
+        button('Developers', () => credits.showModal(), 'g-button g-button--quiet', ui),
+        credits,
       ),
       el('p', { class: 'menu-foot' }, 'Esc pauses · M mutes'),
       el('p', { class: 'menu-privacy' }, 'Played with your hands through your webcam. Nothing is recorded or sent anywhere.'),
@@ -161,7 +164,7 @@ export class MenuScreen {
       this.cont.append(reset);
     }
     this.freedNote.hidden = !progress.freed;
-    this.status.textContent = `${progress.completedCount} of ${LEVELS.length} levels · ${camera}`;
+    this.status.textContent = `${progress.completedCount} of ${LEVELS.length} checkpoints · ${camera}`;
     this.root.hidden = false;
     this.root.classList.remove('leaving');
   }
@@ -183,7 +186,7 @@ export class JourneyScreen {
     this.root.append(
       el('header', { class: 'g-header' },
         button('← Back', onBack, 'g-button g-button--quiet', ui, null),
-        el('div', {}, el('p', { class: 'g-eyebrow' }, 'Forty levels · four reaches'), el('h2', {}, 'The Journey')),
+        el('div', {}, el('p', { class: 'g-eyebrow' }, 'Forty-eight checkpoints · four reaches'), el('h2', {}, 'The Journey')),
       ),
       this.track,
       this.card,
@@ -193,47 +196,33 @@ export class JourneyScreen {
 
   show(progress: Progress): void {
     this.track.replaceChildren();
-    for (const chapter of CHAPTERS) {
-      const levels = LEVELS.filter((l) => l.chapter === chapter.id);
-      const done = levels.filter((l) => progress.isComplete(l.id)).length;
-      const open = progress.isUnlocked(levels[0].id);
-      const path = el('div', { class: 'chapter-path' });
-      const pathX = (index: number) => 5 + index * (90 / Math.max(1, levels.length - 1));
-      // A winding path through the reach.
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('viewBox', '0 0 1000 160');
-      svg.setAttribute('preserveAspectRatio', 'none');
-      svg.setAttribute('class', 'chapter-line');
-      const d = levels.map((_, i) => `${i ? 'L' : 'M'}${pathX(i) * 10},${80 + Math.sin(i * 1.3 + chapter.id) * 46}`).join(' ');
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      line.setAttribute('d', d);
-      svg.append(line);
-      path.append(svg);
-      levels.forEach((level, i) => {
-        const unlocked = progress.isUnlocked(level.id);
-        const complete = progress.isComplete(level.id);
-        const record = progress.record(level.id);
-        const node = el('button', {
-          class: `level-node level-node--${level.kind}${complete ? ' is-done' : ''}${unlocked ? '' : ' is-locked'}${progress.frontier.id === level.id ? ' is-next' : ''}`,
-          type: 'button', 'aria-label': `Level ${level.id}: ${level.name}${unlocked ? '' : ' (locked)'}`,
-          style: { left: `${pathX(i)}%`, top: `${(80 + Math.sin(i * 1.3 + chapter.id) * 46) / 1.6}%` },
-        },
-        el('span', { class: 'node-num' }, level.kind === 'final' ? '♛' : level.kind === 'sub' ? '✦' : String(level.index)),
-        el('span', { class: 'node-stars' }, complete ? '★'.repeat(record?.stars ?? 1) : ''));
-        if (unlocked) {
-          node.addEventListener('click', () => { this.ui('select'); this.openCard(level, progress); });
-          node.addEventListener('pointerenter', () => this.ui('hover'));
-          node.addEventListener('focus', () => { if (node.matches(':focus-visible')) this.ui('hover'); });
-        } else node.disabled = true;
-        path.append(node);
-      });
-      this.track.append(el('section', { class: `chapter chapter--${chapter.mood}${open ? '' : ' is-sealed'}` },
-        el('header', { class: 'chapter-head' },
-          el('span', { class: 'chapter-numeral' }, chapter.numeral),
-          el('div', {}, el('h3', {}, chapter.name), el('p', {}, open ? chapter.blurb : 'Sealed. Defeat the ruler of the reach before it.')),
-          el('span', { class: 'chapter-count' }, `${done} / ${levels.length}`)),
-        path));
-    }
+    const map = el('div', { class: 'woodland-map' });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('class', 'chapter-line');
+    // Equal arc-length intervals leave each marker room even near the heart.
+    const point = (t: number) => {
+      const radius = Math.sqrt(46 ** 2 * (1 - t) + 5 ** 2 * t);
+      const angle = 2.4 + (46 - radius) * 0.36;
+      return [50 + radius * Math.cos(angle), 50 + radius * Math.sin(angle)];
+    };
+    const trail = document.createElementNS(svg.namespaceURI, 'path');
+    trail.setAttribute('d', Array.from({ length: 385 }, (_, i) => (i ? 'L' : 'M') + point(i / 384).join(' ')).join(' '));
+    svg.append(trail);
+    map.append(svg);
+    LEVELS.forEach((level, index) => {
+      const unlocked = progress.isUnlocked(level.id);
+      const [x, y] = point(index / (LEVELS.length - 1));
+      const node = el('button', {
+        class: `level-node level-node--${level.kind}${progress.isComplete(level.id) ? ' is-done' : ''}${unlocked ? '' : ' is-locked'}${progress.frontier.id === level.id ? ' is-next' : ''}`,
+        type: 'button', disabled: !unlocked, title: level.name,
+        'aria-label': `Checkpoint ${level.id}, ${level.name}${unlocked ? '' : ', locked'}`,
+        style: { left: x + '%', top: y + '%' },
+        onclick: () => { this.ui('select'); this.openCard(level, progress); },
+      }, el('span', { class: 'node-num' }, String(level.id)));
+      map.append(node);
+    });
+    this.track.append(map);
     this.card.hidden = true; this.opener = null;
     this.root.hidden = false;
     const next = this.track.querySelector<HTMLElement>('.is-next');
@@ -253,7 +242,7 @@ export class JourneyScreen {
     const reward = level.reward ? SPELLS.find((s) => s.id === level.reward) : undefined;
     const record = progress.record(level.id);
     this.card.replaceChildren(
-      el('p', { class: 'g-eyebrow' }, `${chapter.numeral} · ${chapter.name} · Level ${level.index}`),
+      el('p', { class: 'g-eyebrow' }, `${chapter.numeral} · ${chapter.name} · Checkpoint ${level.id}`),
       el('h3', { id: 'level-card-title' }, level.name),
       el('p', { class: 'card-kind' }, KIND_LABEL[level.kind]),
       level.boss ? el('p', { class: 'card-boss' }, `${CREATURE_SPECS[level.boss].name} — ${CREATURE_SPECS[level.boss].title ?? ''}`) : '',
@@ -289,7 +278,7 @@ export class PauseScreen {
       button('Leave to the Journey', actions.onLeave, 'g-button g-button--quiet', ui, 'back')));
   }
   show(level?: LevelDef): void {
-    this.eyebrow.textContent = level ? `${CHAPTERS[level.chapter - 1].numeral} · ${CHAPTERS[level.chapter - 1].name} · Level ${level.index}` : 'The wood waits';
+    this.eyebrow.textContent = level ? `${CHAPTERS[level.chapter - 1].numeral} · ${CHAPTERS[level.chapter - 1].name} · Checkpoint ${level.id}` : 'The wood waits';
     this.root.hidden = false; this.root.querySelector<HTMLButtonElement>('.g-button--primary')?.focus({ preventScroll: true });
   }
   hide(): void { conceal(this.root); }
@@ -300,42 +289,6 @@ export class PauseScreen {
 export class ResultScreen {
   readonly root = screen('result', 'Result');
   constructor(private readonly ui: Ui = noop) {}
-
-  victory(level: LevelDef, stats: EncounterSnapshot['stats'], stars: number, learned: SpellDef | null, actions: { next?: () => void; journey: () => void; replay: () => void }): void {
-    const chapter = CHAPTERS[level.chapter - 1];
-    const parts: Array<Node | string> = [
-      el('p', { class: 'g-eyebrow' }, `${chapter.numeral} · ${chapter.name} · Level ${level.index}`),
-      el('h2', { class: 'result-title' }, level.name),
-      el('p', { class: 'result-stars', 'aria-label': `${stars} of 3 stars` }, ...[1, 2, 3].map((i) => el('span', { class: i <= stars ? 'on' : '' }, '★'))),
-      el('dl', { class: 'result-stats' },
-        el('div', {}, el('dt', {}, 'Time'), el('dd', {}, fmtTime(stats.time))),
-        el('div', {}, el('dt', {}, 'Vitality lost'), el('dd', {}, String(Math.round(stats.damageTaken)))),
-        el('div', {}, el('dt', {}, 'Spells cast'), el('dd', {}, String(stats.casts))),
-        el('div', {}, el('dt', {}, 'Spirits released'), el('dd', {}, String(stats.released)))),
-      el('p', { class: 'result-whisper' }, level.whisper),
-    ];
-    if (learned) {
-      const g = gestureOf(learned);
-      const reveal = el('div', { class: 'learned' },
-        el('div', { class: 'learned-sigil' }, createSpellIcon(learned.id)),
-        el('div', {},
-          el('p', { class: 'g-eyebrow' }, 'Legendary spell learned'),
-          el('h3', {}, learned.name),
-          el('p', { class: 'learned-gesture' }, g ? `${g.glyph}  ${g.name} — ${g.hint}` : ''),
-          el('p', { class: 'learned-effect' }, learned.effectText)));
-      reveal.style.setProperty('--spell', learned.color);
-      parts.push(reveal);
-      this.ui('unlock');
-    }
-    const row = el('div', { class: 'result-actions' },
-      button('Journey', actions.journey, 'g-button g-button--quiet', this.ui),
-      button('Play again', actions.replay, 'g-button', this.ui));
-    if (actions.next) row.append(button('Next level', actions.next, 'g-button g-button--primary', this.ui));
-    parts.push(row);
-    this.root.replaceChildren(el('div', { class: 'result-panel result-panel--won' }, ...parts));
-    this.root.hidden = false;
-    this.root.querySelector<HTMLButtonElement>('.g-button--primary')?.focus({ preventScroll: true });
-  }
 
   defeat(level: LevelDef, actions: { retry: () => void; journey: () => void }): void {
     this.root.replaceChildren(el('div', { class: 'result-panel result-panel--lost' },
@@ -401,7 +354,7 @@ export class GameHud {
     this.trial.hidden = !level.trial;
     this.trial.replaceChildren(...(level.trial && level.boss ? CREATURE_SPECS[level.boss].attacks.map((a) => button(a.id[0].toUpperCase() + a.id.slice(1), () => onAttack?.(a.id))) : []));
     this.root.hidden = false;
-    this.show(level.name, level.kind === 'final' ? 'The ruler of this reach awaits' : `${chapter.numeral} · Level ${level.index}`, 2.6);
+    this.show(level.name, level.kind === 'final' ? 'The ruler of this reach awaits' : `${chapter.numeral} · Checkpoint ${level.id}`, 2.6);
   }
 
   hide(): void { conceal(this.root); }

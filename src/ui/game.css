@@ -167,7 +167,7 @@
 .hud-boss-track i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(0, 0, 0, 0.7); }
 .hud-banner { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); text-align: center; opacity: 0; pointer-events: none; }
 .hud-banner.shown { animation: banner 2.6s ease forwards; }
-.hud-dialogue { position: absolute; inset: auto 0 max(15%, 5rem); width: min(36rem, 88vw); margin: auto; text-align: center; padding: .7rem 1.25rem; background: #0a1213ed; border-block: 1px solid #bda17880; color: #f9eddb; font: 500 clamp(1rem, 2vw, 1.35rem)/1.4 var(--serif); }
+.hud-dialogue { position: absolute; inset: auto 0 max(15%, 5rem); width: min(36rem, 88vw); margin: auto; text-align: center; padding: .7rem 1.25rem; background: radial-gradient(ellipse at center, #081011df, #08101195 55%, transparent 74%); text-shadow: 0 2px 3px #040806, 0 0 6px #050908; text-wrap: balance; color: #f9eddb; font: 500 clamp(1rem, 2vw, 1.35rem)/1.4 var(--serif); }
 .hud-dialogue[hidden] { display: none; }
 .hud-dialogue span { color: var(--lantern-hot); font: 600 .72rem var(--sans); }
 .hud-dialogue p { margin: .25rem 0; }
@@ -228,3 +228,10 @@ body:not(.is-playing) .dock, body:not(.is-playing) .status, body:not(.is-playing
 @media (prefers-reduced-motion: reduce) {
   .load-painting, .level-node.is-next, .learned-sigil { animation: none; }
 }
+
+.woodland-map { position: relative; width: clamp(620px, 85vmin, 900px); aspect-ratio: 1; margin: auto; background: radial-gradient(ellipse, #312e207d, #24362b66 52%, transparent 72%); }
+.journey-track { overflow: auto; }
+.credits { background: #15241e; color: #f8ead5; border: 1px solid #766e50; padding: 2rem; }
+.credits::backdrop { background: #060f0ce0; }
+.credits p { display: flex; gap: 1rem; align-items: center; font-family: var(--serif); }
+.credits-portrait { width: 2rem; height: 2rem; border-radius: 50%; background: radial-gradient(circle at 50% 36%, #bab399 18%, transparent 19%), radial-gradient(ellipse at 50% 110%, #bab399 48%, transparent 49%), #34453c; }

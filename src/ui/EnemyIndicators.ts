@@ -32,7 +32,6 @@ export class EnemyIndicators {
       if(!paused){bar.age+=dt;bar.displayed=THREE.MathUtils.lerp(bar.displayed,enemy.health,1-Math.exp(-dt*3));if(enemy.health<=0)bar.deadAge+=dt;}
       bar.root.hidden=!visible||bar.deadAge>1.3;bar.x=(this.projected.x*.5+.5)*width;bar.y=(-this.projected.y*.5+.5)*height;
       bar.fill.style.transform=`scaleX(${Math.max(0,enemy.health/enemy.maximum)})`;bar.lag.style.transform=`scaleX(${Math.max(0,bar.displayed/enemy.maximum)})`;
-      bar.root.dataset.named=String(enemy.elder||bar.age<2.5);
       bar.root.dataset.state=enemy.state;bar.root.setAttribute('aria-valuenow',String(enemy.health));bar.root.setAttribute('aria-label',enemy.name);bar.root.setAttribute('aria-valuetext',`${enemy.health} of ${enemy.maximum} vitality${enemy.health <= 0 ? ', defeated' : enemy.state === 'windup' ? ', preparing attack' : enemy.state === 'frozen' ? ', frozen' : ''}`);bar.health=enemy.health;
       if(bar.root.dataset.hit&&Math.abs(bar.displayed-enemy.health)<1)delete bar.root.dataset.hit;
     }
