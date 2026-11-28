@@ -989,17 +989,22 @@ export function buildRegal(b: Body, look: RegalLook): void {
     }
 
     // ── The heart: a mass of every swallowed light, behind a cage of roots. ──
-    b.part(ellipsoid([0, 6.3, 0.62], [0.6, 0.85, 0.36]), { color: '#08060a', surface: 'dark', bones: ['chest'] });
+    if (living) b.part(ellipsoid([0, 6.3, 0.62], [0.6, 0.85, 0.36]), { color: '#08060a', surface: 'dark', bones: ['chest'] });
     if (living) b.part(ellipsoid([0, 6.3, 0.82], [0.42, 0.46, 0.3]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes', 'chest'] });
     const s = new Sculpt();
     const root = { color: KING_BARK, shade: '#4a3a2b', surface: 'bark' as const, relief: 0.012, reliefFreq: 14, stretch: 0.4, bones: ['chest'] as string[] };
-    for (let i = 0; i < 7; i++) {
-      const x = -0.54 + i * 0.18, w = Math.sin(i * 2.3) * 0.04;
-      s.chain([[x, 7.05, 0.58], [x * 1.2 + w, 6.55, 1.06], [x * 1.1 - w, 6.0, 1.05], [x * 0.7, 5.5, 0.72]], [0.06, 0.07, 0.065, 0.035], { ...root, blend: 0.05 });
-    }
-    s.chain([[-0.6, 6.85, 0.95], [0, 6.95, 1.12], [0.6, 6.85, 0.95]], [0.035, 0.045, 0.035], { ...root, blend: 0.06 });
-    s.chain([[-0.55, 5.85, 0.95], [0, 5.75, 1.08], [0.55, 5.85, 0.95]], [0.03, 0.04, 0.03], { ...root, blend: 0.06 });
+    if (!living) {
+      b.part(ellipsoid([0, 6.34, 0.45], [0.76, 1.1, 0.48]), {color:'#506947', shade:'#344738',surface:'cloth',bones:['chest','spine']});
+      b.part(tube([[-0.55,7.15,0.51],[-0.24,6.77,0.91],[0.19,6.1,0.91],[0.54,5.62,0.72]],[0.072],{radial:8}),{color:'#76543b',surface:'fabric',bones:['chest','spine']});
+    } else {
+      for (let i = 0; i < 7; i++) {
+        const x = -0.54 + i * 0.18, w = Math.sin(i * 2.3) * 0.04;
+        s.chain([[x, 7.05, 0.58], [x * 1.2 + w, 6.55, 1.06], [x * 1.1 - w, 6.0, 1.05], [x * 0.7, 5.5, 0.72]], [0.06, 0.07, 0.065, 0.035], { ...root, blend: 0.05 });
+      }
+      s.chain([[-0.6, 6.85, 0.95], [0, 6.95, 1.12], [0.6, 6.85, 0.95]], [0.035, 0.045, 0.035], { ...root, blend: 0.06 });
+      s.chain([[-0.55, 5.85, 0.95], [0, 5.75, 1.08], [0.55, 5.85, 0.95]], [0.03, 0.04, 0.03], { ...root, blend: 0.06 });
 
+    }
     // ── The face: a long mask of bark, carved in planes, the stolen light leaking from its cracks. ──
     const h = new Sculpt();
     const bark = { color: KING_BARK, shade: '#2a2019', surface: 'bark' as const, relief: 0.007, reliefFreq: 26, stretch: 0.28, bones: ['head'] as string[] };
@@ -1035,7 +1040,7 @@ export function buildRegal(b: Body, look: RegalLook): void {
     }
     h.carveCone([-0.06, 7.56, 0.8], [0.06, 7.56, 0.8], 0.013, 0.013, 0.012);
     for (const c of cracks) for (let i = 0; i < c.pts.length - 1; i++) h.carveCone(c.pts[i], c.pts[i + 1], c.r * (1 - i * 0.08), c.r * (1 - (i + 1) * 0.08), 0.008);
-    for (const c of cracks) {
+    for (const c of living ? cracks : []) {
       const deep = c.pts.map((p, i) => [p[0] - c.normals[i][0] * c.r * 0.9, p[1] - c.normals[i][1] * c.r * 0.9, p[2] - c.normals[i][2] * c.r * 0.9] as V3);
       b.part(tube(deep, deep.map((_p, i) => c.r * 0.45 * (1 - i / deep.length * 0.6)), { radial: 5, segments: deep.length * 4 }), { color: '#ffd27a', surface: 'glow', glow: 0.45, bones: ['head'] });
     }
@@ -1044,7 +1049,7 @@ export function buildRegal(b: Body, look: RegalLook): void {
       b.part(ellipsoid([x * 0.1, 8.075, 0.775], [0.022, 0.017, 0.014]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes'] });
     }
     // A beard of rootlets hangs from the jaw onto the chest.
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; living && i < 11; i++) {
       const x = (i / 10 - 0.5) * 0.36, hit = h.cast([x, 7.42 + Math.abs(x) * 0.5, 1.5], [0, 0, -1], 1.5);
       if (!hit) continue;
       const [px, py, pz] = hit.point, len = 0.35 + Math.abs(Math.sin(i * 2.7)) * 0.4 - Math.abs(x) * 0.4, sway = Math.sin(i * 1.9) * 0.04;
@@ -1087,6 +1092,7 @@ export function buildRegal(b: Body, look: RegalLook): void {
     // ── Antlers wide as the trees. ──
     const ant = { color: '#211a14', shade: '#4d3e30', surface: 'bark' as const, relief: 0.016, reliefFreq: 11, stretch: 0.45 };
     for (const x of [1, -1]) {
+      if (!living) continue;
       const A = x > 0 ? 'antlerL' : 'antlerR';
       s.chain([[x * 0.22, 8.42, 0.34], [x * 0.8, 9.0, 0.2], [x * 1.5, 9.4, 0.0], [x * 2.3, 9.7, -0.2], [x * 3.0, 9.8, -0.35]], [0.14, 0.11, 0.08, 0.05, 0.012], { ...ant, bones: [A], blend: 0.05 });
       s.blob([x * 0.25, 8.46, 0.35], [0.16, 0.1, 0.16], { ...ant, bones: [A, 'head'], blend: 0.05 });
@@ -1097,13 +1103,21 @@ export function buildRegal(b: Body, look: RegalLook): void {
     // ── Hands like the roots of an old tree, knuckled and long-fingered. ──
     for (const x of [1, -1]) {
       const W = x > 0 ? 'wristL' : 'wristR', H = x > 0 ? 'handL' : 'handR';
-      s.cone([x * 1.6, 3.95, 0.82], [x * 1.62, 3.5, 0.95], 0.17, 0.16, { ...ant, color: KING_BARK, bones: [W], blend: 0.05 });
-      s.blob([x * 1.62, 3.5, 0.95], [0.18, 0.24, 0.12], { ...ant, color: KING_BARK, bones: [H, W], blend: 0.06 });
+      const digitSurface = living ? ant : {...ant, surface:'skin' as const, relief:0};
+      const handColor = living ? KING_BARK : '#bd9073';
+      let digit = 0;
+      s.cone([x * 1.6, 3.95, 0.82], [x * 1.62, 3.5, 0.95], 0.17, 0.16, { ...digitSurface, color: handColor, bones: [W], blend: 0.05 });
+      s.blob([x * 1.62, 3.5, 0.95], [0.18, 0.24, 0.12], { ...digitSurface, color: handColor, bones: [H, W], blend: 0.06 });
       for (const [dx, dz, clawLength] of [[-0.12, 0.08, 1.2], [-0.04, 0.12, 1.35], [0.05, 0.12, 1.3], [0.13, 0.06, 1.1], [0.16, -0.08, 0.8]] as const) {
         const len = living ? clawLength : clawLength * 0.35;
         const p0: V3 = [x * (1.62 + dx), 3.38, 0.97 + dz], p1: V3 = [x * (1.62 + dx * 1.4), 3.38 - len * 0.38, 1.0 + dz * 1.3], p2: V3 = [x * (1.62 + dx * 1.8), 3.38 - len * 0.72, 1.05 + dz * 1.7], p3: V3 = [x * (1.6 + dx * 2), 3.38 - len, 1.1 + dz * 2];
-        s.chain([p0, p1, p2, p3], [0.06, 0.045, 0.035, living ? 0.008 : 0.029], { ...ant, color: KING_BARK, bones: [H], blend: 0.03 });
-        for (const k of [p1, p2]) s.blob(k, [0.055, 0.05, 0.055], { ...ant, color: KING_BARK, bones: [H], blend: 0.03 });
+        const side = x > 0 ? 'L' : 'R';
+        const base = 'digit' + digit + side, tip = 'tip' + digit + side;
+        if (!living) b.bone(base,H,p0,p1).bone(tip,base,p1,p3);
+        const fingerBones = living ? [H] : [base,tip];
+        digit++;
+        s.chain([p0, p1, p2, p3], [0.06, 0.045, 0.035, living ? 0.008 : 0.029], { ...digitSurface, color: handColor, bones: fingerBones, blend: 0.03 });
+        for (const k of [p1, p2]) s.blob(k, [0.055, 0.05, 0.055], { ...digitSurface, color: handColor, bones: fingerBones, blend: 0.03 });
       }
     }
     b.sculpted(h, 0.011);

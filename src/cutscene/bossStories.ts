@@ -180,7 +180,7 @@ const fenwyrmFall: Script = {
   id: 'fenwyrm-fall', region: 'coils', mood: 'fen', duration: 15,
   camera: [
     { t: 0, p: G(3.6, 1.55, -1), l: G(0, 0.8, -8), fov: 58 },
-    { t: 8, p: G(1.8, 1.4, -3), l: G(0, 1.1, -8), fov: 52 },
+    { t: 8, p: G(1.8, 1.4, -3), l: G(-2.4, 2.2, -9), fov: 57 },
     { t: 15, p: G(1.8, 1.4, -3), l: G(0, 1.1, -8), fov: 52 },
   ],
   lines: [
@@ -196,6 +196,7 @@ const fenwyrmFall: Script = {
     lumens.set(s, [s.lumen('#78e7ff', 0.44)]);
   },
   tick(s, t) {
+    s.get('fenwyrm').overrides.dissolve = smooth(7,14,t);
     s.act('fenwyrm', 'dead', 0.44 + smooth(0, 7, t) * 0.55);
     s.act('hands', 'windup', smooth(9, 11.5, t));
     const leave = smooth(2, 8, t), bind = smooth(8, 12.5, t);
@@ -269,6 +270,7 @@ const gorrikFall: Script = {
     lumens.set(s, Array.from({ length: 9 }, () => s.lumen('#efaa5e', 0.16)));
   },
   tick(s, t) {
+    s.get('gorrik').overrides.dissolve = smooth(9,12,t);
     s.act('gorrik', 'dead', 0.3 + smooth(0, 6, t) * 0.64);
     s.act('hands', 'strike', smooth(6, 9, t));
     for (const [i, light] of lumens.get(s)!.entries()) {

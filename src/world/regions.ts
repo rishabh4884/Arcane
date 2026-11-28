@@ -695,9 +695,16 @@ export class Regions {
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * Math.PI * 2, r0 = 4, r1 = 16 + rng() * 6;
           const p0: V3 = [Math.cos(a) * r0, terrainHeight(Math.cos(a) * r0, -20 + Math.sin(a) * r0) - 0.5, -20 + Math.sin(a) * r0];
-          const p1: V3 = [Math.cos(a) * (r0 + r1) * 0.5, 1.8 + rng() * 1.5, -20 + Math.sin(a) * (r0 + r1) * 0.5];
-          const p2: V3 = [Math.cos(a) * r1, terrainHeight(Math.cos(a) * r1, -20 + Math.sin(a) * r1) - 0.3, -20 + Math.sin(a) * r1];
-          roots.push(rough(tube([p0, p1, p2], [1.0, 0.7, 0.35], { radial: 10, segments: 24 }), 0.12, 1.2, 0.4));
+          // The front roots spread across the soil beneath Grael and the player's palm.
+          // Farther back, lifted knees still break the skyline around the old heart.
+          const px=Math.cos(a)*(r0+r1)*0.5, pz=-20+Math.sin(a)*(r0+r1)*0.5;
+          const height = Math.sin(a)>0 ? 0.08+rng()*0.23 : 0.9+rng()*1.4;
+          const p1: V3 = [px,terrainHeight(px,pz)+height,pz];
+          const ex=Math.cos(a)*r1+Math.sin(a)*1.3, ez=-20+Math.sin(a)*r1;
+          const p2: V3 = [ex,terrainHeight(ex,ez)-0.25,ez];
+          roots.push(rough(tube([p0,p1,p2], [0.87,0.49,0.09], { radial: 12, segments: 24 }), 0.06, 1.2, 0.4));
+          const tx=ex+Math.sin(a)*2.3,tz=ez-Math.cos(a)*2.3;
+          roots.push(tube([p1,[(px+tx)*0.5,terrainHeight((px+tx)*0.5,(pz+tz)*0.5)+0.09,(pz+tz)*0.5],[tx,terrainHeight(tx,tz)-0.18,tz]], [0.24,0.13,0.02],{radial:8}));
         }
         this.merged(roots, std('#3a2c20'));
         const heart = glowSprite('#ffd27a', 7, undefined, 0.45);

@@ -122,6 +122,23 @@ export const WARDEN: Design = {
   ...UNLIT_KING,
   kind: 'warden', name: 'The Wanderer', eye: '#ffe9b8', eyeAngry: '#ffffff', edge: '#fff2c8',
   build(b: Body) { buildRegal(b, WARDEN_LOOK); },
+  animate(a: Anim) {
+    biped(a,{stride:0.55,knee:0.66,bob:0.056,sway:0.046,lean:0.068,arm:0.42,elbow:-0.34});
+    idleLife(a,0.85); lookAt(a,0.88); blink(a,4.1);
+    const offer = a.pose === 'windup' ? smooth(0,1,a.progress) : 0;
+    a.rig.rot('cape1',a.fwd*a.move*0.18-a.swayF*0.36,0,a.swayS*0.23)
+      .rot('cape2',Math.sin(a.phase-0.68)*a.move*0.09-a.swayF*0.21)
+      .rot('head',-0.14*offer,0,0.046*Math.sin(a.t*0.7));
+    for(const side of ['L','R']) {
+      const lead = side==='R'?1:-1;
+      a.rig.rot('wrist'+side,-0.24*offer,lead*0.28*offer,lead*0.09*Math.sin(a.phase)*a.move);
+      for(let finger=0;finger<5;finger++){
+        const curl=(0.19+0.08*finger+0.09*Math.sin(a.phase+finger*0.31)*a.move)*(1-offer);
+        a.rig.rot('digit'+finger+side,curl,0,lead*(finger-2)*0.047*offer)
+          .rot('tip'+finger+side,curl*1.3);
+      }
+    }
+  },
 };
 
 /* ═════════════════════════════════ BLOOMKIN ═════════════════════════════════ */

@@ -102,12 +102,17 @@ export class Shot {
     const a = this.actors.get(key);
     if (!a) return;
     const u = THREE.MathUtils.clamp((this.t - t0) / (t1 - t0), 0, 1);
-    const x = from[0] + (to[0] - from[0]) * u, z = from[1] + (to[1] - from[1]) * u;
+    // Short acceleration and braking phases leave a long, even travelling stride.
+    const ramp = 0.16;
+    const distance = u < ramp ? u*u/(2*ramp) : u > 1-ramp ? 1-ramp-(1-u)**2/(2*ramp) : u-ramp/2;
+    const fraction = distance/(1-ramp);
+    const x = from[0] + (to[0] - from[0]) * fraction, z = from[1] + (to[1] - from[1]) * fraction;
     a.figure.group.position.set(x, terrainHeight(x, z), z);
     const moving = this.t > t0 && this.t < t1;
     const speed = Math.hypot(to[0] - from[0], to[1] - from[1]) / (t1 - t0);
     if (moving) {
-      a.input.velocity.set((to[0] - from[0]) / (t1 - t0), 0, (to[1] - from[1]) / (t1 - t0));
+      const rate = Math.min(1,u/ramp,(1-u)/ramp)/((t1-t0)*(1-ramp));
+      a.input.velocity.set((to[0]-from[0])*rate,0,(to[1]-from[1])*rate);
       if (faceTravel && speed > 0.05) a.input.faceYaw = Math.atan2(to[0] - from[0], to[1] - from[1]);
       if (a.input.pose === 'idle') a.input.pose = 'walk';
     } else a.input.velocity.set(0, 0, 0);
