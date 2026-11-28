@@ -178,7 +178,6 @@ export class CutscenePlayer {
   private readonly lines = document.createElement('div');
   private readonly title = document.createElement('div');
   private readonly fade = document.createElement('div');
-  private readonly next = document.createElement('button');
   private readonly skip = document.createElement('button');
   private readonly progress = document.createElement('span');
   private playing = false;
@@ -195,10 +194,6 @@ export class CutscenePlayer {
     this.lines.className = 'cut-lines';
     this.title.className = 'cut-title';
     this.fade.className = 'cut-fade';
-    this.next.className = 'cut-next button-primary';
-    this.next.type = 'button';
-    this.next.textContent = 'Continue';
-    this.next.hidden = true;
     // Any scene can be skipped: a quiet button in the corner, or Escape.
     this.skip.className = 'cut-skip';
     this.skip.type = 'button';
@@ -207,7 +202,7 @@ export class CutscenePlayer {
     this.skip.onclick = () => { this.onUi?.('select'); this.finishNow?.(); };
     this.progress.className = 'cut-progress';
     bottom.append(this.progress);
-    this.el.append(top, bottom, this.lines, this.title, this.fade, this.next, this.skip);
+    this.el.append(top, bottom, this.lines, this.title, this.fade, this.skip);
     document.body.append(this.el);
     window.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || event.repeat || !this.playing || !this.finishNow) return;
@@ -234,7 +229,6 @@ export class CutscenePlayer {
     document.body.classList.add('is-cutscene');
     this.el.hidden = false;
     this.el.dataset.scene = script.id;
-    this.next.hidden = true;
     this.lines.replaceChildren();
     this.title.replaceChildren();
     this.onUi?.('story');
@@ -250,7 +244,6 @@ export class CutscenePlayer {
     let raf = 0;
     let shownLines = new Set<number>();
     let titleShown = false;
-    let ended = false;
     return new Promise((resolve) => {
       let finished = false;
       const finish = () => {
@@ -258,7 +251,6 @@ export class CutscenePlayer {
         finished = true;
         this.finishNow = null;
         cancelAnimationFrame(raf);
-        this.next.hidden = true;
         this.fade.style.opacity = '1';
         window.setTimeout(() => {
           shot.dispose();
@@ -271,7 +263,6 @@ export class CutscenePlayer {
           resolve();
         }, 650);
       };
-      this.next.onclick = () => { this.onUi?.('select'); finish(); };
       this.finishNow = finish;
       const loop = () => {
         const now = performance.now();
@@ -314,11 +305,7 @@ export class CutscenePlayer {
         const fadeOut = script.fadeOut ? Math.min(1, Math.max(0, (t - (script.duration - 1.2)) / 1.2)) : 0;
         this.fade.style.opacity = String(Math.max(Math.max(0, 1 - t / fadeIn), fadeOut));
         this.progress.style.transform = `scaleX(${t / script.duration})`;
-        if (!ended && shot.t >= script.duration) {
-          ended = true;
-          this.next.hidden = false;
-          this.next.focus({ preventScroll: true });
-        }
+        if (shot.t >= script.duration) { finish(); return; }
         raf = requestAnimationFrame(loop);
       };
       // Held in black until the scene's backgrounds are in.

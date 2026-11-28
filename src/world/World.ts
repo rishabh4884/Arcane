@@ -304,6 +304,8 @@ export class World {
         // Her cry is felt as much as heard: the view shudders and blanches at the edges.
         this.screenFx.edge('#d8434f', 0.18 * event.strength);
         this.shake(0.35 * event.strength);
+      } else if (event.type === 'boss-dialogue' && event.tense && !this.reducedMotion.matches) {
+        this.shake(0.075);
       } else if (event.type === 'egg-break') {
         this.screenFx.edge('#d8434f', 0.2 + event.anger * 0.3);
         this.shake(0.2 + event.anger * 0.3);

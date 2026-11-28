@@ -87,36 +87,8 @@ function grid(rows: number, cols: number): THREE.BufferGeometry {
   return geometry;
 }
 
-export function tidecaller(target: THREE.Vector3, color: THREE.Color, ctx: SpellContext): SpellAnimation {
+export function waterSerpent(color: THREE.Color) {
   const group = new THREE.Group();
-  group.name = 'Tidecaller';
-  const cam = (ctx.cameraPosition ?? new THREE.Vector3(0, 1.8, 10)).clone();
-  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(ctx.cameraQuaternion).setY(0).normalize();
-  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(ctx.cameraQuaternion).setY(0).normalize();
-  const sideSign = ctx.hand === 'left' ? -1 : 1;
-  const end = (ctx.targets?.[0] ?? target).clone();
-  const start = cam.clone().addScaledVector(forward, 3).addScaledVector(right, sideSign * 1.8);
-  start.y = terrainHeight(start.x, start.z) - 1.6;
-  const span = start.clone().setY(0).distanceTo(end.clone().setY(0));
-  const D = Math.max(4, span);
-  const crash = ctx.delays?.[0] ?? 0.75 + D / 16;
-  const bodyLength = Math.min(10, Math.max(4, D * 0.6));
-  const lateral = new THREE.Vector3().subVectors(end, start).setY(0).normalize();
-  const across = new THREE.Vector3(-lateral.z, 0, lateral.x);
-
-  /** The serpent's road: humps that dip through the ground, a sway, then up onto the quarry. */
-  const path = (s: number, out: THREE.Vector3): THREE.Vector3 => {
-    if (s <= 0) return out.copy(start).setY(start.y + s * D);
-    const k = Math.min(1, s);
-    out.lerpVectors(start, end, k);
-    out.addScaledVector(across, 1.3 * Math.sin(Math.PI * k) * Math.sin(k * D / 9 * Math.PI * 2 + 0.7) * sideSign);
-    const ground = terrainHeight(out.x, out.z);
-    const swim = ground + 0.55 + 1.35 * Math.sin(k * D / 7 * Math.PI * 2 - Math.PI / 2 + 0.4) * Math.min(1, k * 6);
-    const rise = k < 0.06 ? THREE.MathUtils.lerp(start.y, swim, k / 0.06) : swim;
-    out.y = THREE.MathUtils.lerp(rise, end.y, THREE.MathUtils.smoothstep(k, 0.8, 1));
-    return out;
-  };
-
   const water = waterMaterial(color), foam = foamMaterial();
   const body = new THREE.Mesh(grid(RINGS, RADIAL + 1), water);
   const crests = new THREE.Mesh(grid(RINGS * 3, 2), foam);
@@ -126,44 +98,16 @@ export function tidecaller(target: THREE.Vector3, color: THREE.Color, ctx: Spell
   const headGlow = glowSprite(color.clone().lerp(WHITE, 0.3), 2.4, undefined, 0.35);
   group.add(body, crests, headGlow, ...eyes);
 
-  const ripples = [end, ...(ctx.targets?.slice(1) ?? [])].slice(0, 8).map(() => {
-    const ring = facingPlane(ringTexture(), color.clone().lerp(WHITE, 0.4), 1);
-    ring.rotation.x = -Math.PI / 2;
-    ring.visible = false;
-    group.add(ring);
-    return { ring, at: Infinity, point: new THREE.Vector3() };
-  });
-  const ripple = (i: number, point: THREE.Vector3, age: number) => {
-    const r = ripples[i];
-    if (!r) return;
-    r.at = age;
-    r.point.copy(point).setY(terrainHeight(point.x, point.z) + 0.06);
-  };
-
   const centres = Array.from({ length: RINGS }, () => new THREE.Vector3());
   const tangent = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), dir = new THREE.Vector3();
   const WORLD_UP = new THREE.Vector3(0, 1, 0);
-  const foamColor = new THREE.Color('#eafcff');
   const radiusAt = (v: number) => {
     const head = v < 0.06 ? Math.sqrt(v / 0.06) * 0.82 : v < 0.14 ? THREE.MathUtils.lerp(0.82, 1, (v - 0.06) / 0.08) : 1 - THREE.MathUtils.smoothstep(v, 0.14, 1) * 0.9;
     return 0.72 * head;
   };
-  let hit = 0;
-  const life = crash + 1.5;
-  return animate(group, life, (_t, age) => {
+  const draw = (age: number, fade: number, thickness = 1) => {
     water.uniforms.uTime.value = foam.uniforms.uTime.value = age;
-    const after = Math.max(0, age - crash);
-    const fade = 1 - clamp01(after / 0.75);
     water.uniforms.uFade.value = foam.uniforms.uFade.value = fade;
-    const sHead = Math.pow(clamp01(age / crash), 1.15);
-    // It rears in the last half second, then strikes down onto the quarry.
-    const rear = Math.sin(Math.PI * clamp01((age - (crash - 0.55)) / 0.55)) * 2.6;
-    for (let i = 0; i < RINGS; i++) {
-      const v = i / (RINGS - 1);
-      const s = sHead - (v * bodyLength) / D;
-      path(s, centres[i]);
-      centres[i].y += rear * Math.exp(-v * bodyLength / 2.2) - 5 * after * after;
-    }
     const pos = body.geometry.attributes.position as THREE.BufferAttribute;
     const nrm = body.geometry.attributes.normal as THREE.BufferAttribute;
     const cpos = crests.geometry.attributes.position as THREE.BufferAttribute;
@@ -171,13 +115,13 @@ export function tidecaller(target: THREE.Vector3, color: THREE.Color, ctx: Spell
       const v = i / (RINGS - 1);
       const c = centres[i];
       tangent.subVectors(centres[Math.max(0, i - 1)], centres[Math.min(RINGS - 1, i + 1)]);
-      if (tangent.lengthSq() < 1e-8) tangent.copy(lateral);
+      if (tangent.lengthSq() < 1e-8) tangent.set(0, 0, 1);
       tangent.normalize();
       side.crossVectors(tangent, WORLD_UP);
-      if (side.lengthSq() < 1e-6) side.copy(across);
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
       side.normalize();
       up.crossVectors(side, tangent).normalize();
-      const r = radiusAt(v) * (1 + 0.09 * Math.sin(v * 40 - age * 12)) * (1 - 0.6 * clamp01(after / 0.6));
+      const r = radiusAt(v) * (1 + 0.09 * Math.sin(v * 40 - age * 12)) * thickness;
       for (let j = 0; j <= RADIAL; j++) {
         const a = (j / RADIAL) * Math.PI * 2;
         // The head is a little flattened, like a snout.
@@ -210,11 +154,80 @@ export function tidecaller(target: THREE.Vector3, color: THREE.Color, ctx: Spell
     side.crossVectors(tangent, WORLD_UP).normalize();
     up.crossVectors(side, tangent).normalize();
     eyes.forEach((eye, k) => {
-      eye.position.copy(head).addScaledVector(side, (k ? 1 : -1) * 0.38).addScaledVector(up, 0.26);
+      eye.position.copy(head).addScaledVector(side, (k ? 1 : -1) * 0.38 * thickness).addScaledVector(up, 0.26 * thickness);
       eye.material.opacity = fade * (head.y > terrainHeight(head.x, head.z) ? 1 : 0);
     });
     headGlow.position.copy(head);
     headGlow.material.opacity = 0.35 * fade;
+  };
+  return { group, centres, draw };
+}
+
+export function tidecaller(target: THREE.Vector3, color: THREE.Color, ctx: SpellContext): SpellAnimation {
+  const group = new THREE.Group();
+  group.name = 'Tidecaller';
+  const cam = (ctx.cameraPosition ?? new THREE.Vector3(0, 1.8, 10)).clone();
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(ctx.cameraQuaternion).setY(0).normalize();
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(ctx.cameraQuaternion).setY(0).normalize();
+  const sideSign = ctx.hand === 'left' ? -1 : 1;
+  const end = (ctx.targets?.[0] ?? target).clone();
+  const start = cam.clone().addScaledVector(forward, 3).addScaledVector(right, sideSign * 1.8);
+  start.y = terrainHeight(start.x, start.z) - 1.6;
+  const span = start.clone().setY(0).distanceTo(end.clone().setY(0));
+  const D = Math.max(4, span);
+  const crash = ctx.delays?.[0] ?? 0.75 + D / 16;
+  const bodyLength = Math.min(10, Math.max(4, D * 0.6));
+  const lateral = new THREE.Vector3().subVectors(end, start).setY(0).normalize();
+  const across = new THREE.Vector3(-lateral.z, 0, lateral.x);
+
+  /** The serpent's road: humps that dip through the ground, a sway, then up onto the quarry. */
+  const path = (s: number, out: THREE.Vector3): THREE.Vector3 => {
+    if (s <= 0) return out.copy(start).setY(start.y + s * D);
+    const k = Math.min(1, s);
+    out.lerpVectors(start, end, k);
+    out.addScaledVector(across, 1.3 * Math.sin(Math.PI * k) * Math.sin(k * D / 9 * Math.PI * 2 + 0.7) * sideSign);
+    const ground = terrainHeight(out.x, out.z);
+    const swim = ground + 0.55 + 1.35 * Math.sin(k * D / 7 * Math.PI * 2 - Math.PI / 2 + 0.4) * Math.min(1, k * 6);
+    const rise = k < 0.06 ? THREE.MathUtils.lerp(start.y, swim, k / 0.06) : swim;
+    out.y = THREE.MathUtils.lerp(rise, end.y, THREE.MathUtils.smoothstep(k, 0.8, 1));
+    return out;
+  };
+
+  const serpent = waterSerpent(color);
+  group.add(serpent.group);
+  const { centres } = serpent;
+  const WORLD_UP = new THREE.Vector3(0, 1, 0);
+  const foamColor = new THREE.Color('#eafcff');
+  const ripples = [end, ...(ctx.targets?.slice(1) ?? [])].slice(0, 8).map(() => {
+    const ring = facingPlane(ringTexture(), color.clone().lerp(WHITE, 0.4), 1);
+    ring.rotation.x = -Math.PI / 2;
+    ring.visible = false;
+    group.add(ring);
+    return { ring, at: Infinity, point: new THREE.Vector3() };
+  });
+  const ripple = (i: number, point: THREE.Vector3, age: number) => {
+    const r = ripples[i];
+    if (!r) return;
+    r.at = age;
+    r.point.copy(point).setY(terrainHeight(point.x, point.z) + 0.06);
+  };
+
+  let hit = 0;
+  const life = crash + 1.5;
+  return animate(group, life, (_t, age) => {
+    const after = Math.max(0, age - crash);
+    const fade = 1 - clamp01(after / 0.75);
+    const sHead = Math.pow(clamp01(age / crash), 1.15);
+    // It rears in the last half second, then strikes down onto the quarry.
+    const rear = Math.sin(Math.PI * clamp01((age - (crash - 0.55)) / 0.55)) * 2.6;
+    for (let i = 0; i < RINGS; i++) {
+      const v = i / (RINGS - 1);
+      const s = sHead - (v * bodyLength) / D;
+      path(s, centres[i]);
+      centres[i].y += rear * Math.exp(-v * bodyLength / 2.2) - 5 * after * after;
+    }
+    serpent.draw(age, fade, 1 - 0.6 * clamp01(after / 0.6));
+    const head = centres[2];
     if (fade > 0) ctx.illuminate?.(1, head, color, 1.3 * fade, 12);
 
     // Spray off the crest, drips off the belly, and a foaming wake where it cuts the ground.

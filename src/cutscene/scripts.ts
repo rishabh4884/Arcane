@@ -166,11 +166,11 @@ const MATRON: Script = {
     { t: 22, p: G(0.2, 1.8, 2.5), l: G(0, 4.2, -12), fov: 52 },
     { t: 27, p: G(0, 1.85, 6), l: G(0, 4, -12), fov: 56 },
   ],
-  title: { at: 11, until: 17, name: 'The Moth Matron', subtitle: 'Keeper of the Caged Lights' },
+  title: { at: 11, until: 17, name: 'The Moth Matron', subtitle: 'Mother of the Bower' },
   lines: [
     { at: 9.5, until: 13, speaker: 'The Moth Matron', kind: 'whisper', text: 'Stop there. I can feel your steps in the thread.' },
-    { at: 13.5, until: 17.5, speaker: 'The Moth Matron', kind: 'whisper', text: 'I used to leave gaps in the weave. The little ones liked to watch the moon through them.' },
-    { at: 18, until: 22, speaker: 'The Moth Matron', kind: 'whisper', text: 'One morning I found a cocoon cut open. I’ve been sewing up the gaps ever since.' },
+    { at: 13.5, until: 17.5, speaker: 'The Moth Matron', kind: 'whisper', text: 'See the little lights above you? I took them off the men who cut through my silk.' },
+    { at: 18, until: 22, speaker: 'The Moth Matron', kind: 'whisper', text: 'The men came back with bigger sacks. I had a pot on by then.' },
     { at: 22.5, until: 26.5, speaker: 'The Moth Matron', kind: 'whisper', text: 'Come in where I can see you. I want to know who’s been walking under my children.' },
   ],
   build(s) {

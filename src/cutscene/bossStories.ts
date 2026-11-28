@@ -6,6 +6,8 @@ import { Trail } from '../world/vfx.ts';
 import { KINDLER_HANDS, lanternFlower, WARDEN } from './cast.ts';
 import type { Script, Shot, V3 } from './Cutscene.ts';
 
+import { waterSerpent } from '../world/fx/tidecaller.ts';
+
 const G = (x: number, y: number, z: number): V3 => [x, terrainHeight(x, z) + y, z];
 const v = (p: V3) => new THREE.Vector3(...p);
 
@@ -109,6 +111,15 @@ const graelGift: Script = {
     s.act('grael', 'dead', 0.28 + smooth(0, 5, t) * 0.62);
     s.get('grael').overrides.dissolve = smooth(9, 17, t) * 0.82;
     s.act('hands', 'strike', smooth(7, 11, t));
+    s.actors.get('hands')!.input.extra = ({ rig }) => {
+      const catchWeight = bump(11.8, 13.2, t);
+      rig.rot('wristR', 0.22 * catchWeight, -0.16 * smooth(9, 12, t));
+      ['p', 'r', 'm', 'i'].forEach((finger, i) => {
+        const curl = smooth(12.5 + i * 0.16, 14.3 + i * 0.16, t);
+        rig.rot(finger + '1R', curl * 1.1).rot(finger + '2R', curl * 1.3).rot(finger + '3R', curl * 0.76);
+      });
+      rig.rot('t1R', 0.52 * smooth(13.2, 15, t)).rot('t2R', 0.66 * smooth(13.6, 15.1, t));
+    };
     const to = palm(s), take = smooth(7, 12.2, t), melt = smooth(12.2, 14.3, t);
     garden.forEach((flower, i) => {
       const open = smooth(1 + i * 0.15, 3.4 + i * 0.15, t);
@@ -148,15 +159,20 @@ const stagFall: Script = {
     body.overrides.dissolve = smooth(5.5, 11, t);
     const spirit = s.get('spirit');
     spirit.overrides.dissolve = 1 - smooth(1.5, 5, t) * (1 - smooth(11.5, 14, t));
-    spirit.overrides.flash = 0.74;
+    spirit.u.uExposure.value = 2.6;
+    spirit.u.uEyeColor.value.set('#ffffff');
+    spirit.u.uMist.value = 0;
+    spirit.overrides.flash = 0.7 + 0.12 * Math.sin(t * 7);
     spirit.u.uFlashColor.value.set('#c0e8ff');
     s.hover('spirit', 0.55 * bump(2, 9, t));
-    s.act('spirit', 'idle');
+    s.act('spirit', t > 10.2 ? 'strike' : 'idle', 0.5, 'charge');
     const bow = bump(4.5, 8.9, t);
     s.actors.get('spirit')!.input.extra = (a) => a.rig.rot('neck', 0.29 * bow).rot('head', 0.21 * bow);
     s.travel('spirit', [0, -9], [-7, -19], 10.2, 14);
   },
 };
+
+const riverSouls = new WeakMap<Shot, ReturnType<typeof waterSerpent>>();
 
 const fenwyrmFall: Script = {
   id: 'fenwyrm-fall', region: 'coils', mood: 'fen', duration: 15,
@@ -171,9 +187,9 @@ const fenwyrmFall: Script = {
   ],
   build(s) {
     s.actor('fenwyrm', FENWYRM, 0, -8, 0.7, 0, 0.5);
-    const spirit = s.actor('water', FENWYRM, 0, -8, 0.7, 0, 0.5);
-    spirit.overrides.flash = 0.88;
-    spirit.u.uFlashColor.value.set('#8fe9ff');
+    const serpent = waterSerpent(new THREE.Color('#65cee5'));
+    s.root.add(serpent.group);
+    riverSouls.set(s, serpent);
     stageHands(s);
     lumens.set(s, [s.lumen('#78e7ff', 0.44)]);
   },
@@ -181,14 +197,18 @@ const fenwyrmFall: Script = {
     s.act('fenwyrm', 'dead', 0.44 + smooth(0, 7, t) * 0.55);
     s.act('hands', 'windup', smooth(9, 11.5, t));
     const leave = smooth(2, 8, t), bind = smooth(8, 12.5, t);
-    const spirit = s.get('water');
-    spirit.overrides.dissolve = 1 - smooth(1.4, 4.5, t) * (1 - smooth(11, 12.5, t));
-    s.act('water', 'walk');
-    s.actors.get('water')!.input.velocity.set(2, 0, -1);
-    s.face('water', 1.9 - bind * 1.5);
-    const stream = s.at(-4 * leave, -8 - 3 * leave, 3 * leave).lerp(palm(s), bind);
-    spirit.group.position.copy(stream);
-    spirit.group.scale.setScalar(1 - bind * 0.96);
+    const serpent = riverSouls.get(s)!;
+    const wrist = palm(s);
+    const size = 1 - bind * 0.97;
+    serpent.centres.forEach((joint, i) => {
+      const u = i / (serpent.centres.length - 1);
+      const phase = t * 2.3 - u * 5;
+      joint.copy(s.at(-4 * leave + u * 3.6, -8 - 3 * leave + Math.sin(phase) * 0.68, 0.4 + 2.4 * leave + Math.cos(phase) * 0.32));
+      joint.lerp(wrist, smooth(7.7 + u * 1.1, 12 + u * 0.8, t));
+      joint.y += Math.sin(bind * Math.PI) * (1 - u) * 0.85;
+    });
+    serpent.draw(t, smooth(1.4, 3.8, t) * (1 - smooth(11.7, 12.8, t)), 0.56 * size);
+    const stream = serpent.centres[0];
     const current = lumens.get(s)![0];
     current.place(stream);
     current.sprite.material.opacity = bump(3, 13.6, t);

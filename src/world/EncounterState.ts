@@ -113,7 +113,7 @@ export const CREATURE_SPECS: Record<CreatureKind, CreatureSpec> = {
     ] }),
 
   /* ── final bosses: each rules a reach of the wood; the last rules them all ── */
-  matron: spec({ name: 'The Moth Matron', title: 'Keeper of the Caged Lights', rank: 'final', role: 'boss', health: 1350, speed: 0.9, radius: 1.3, height: 5.2, hover: 1.2,
+  matron: spec({ name: 'The Moth Matron', title: 'Mother of the Bower', rank: 'final', role: 'boss', health: 1350, speed: 0.9, radius: 1.3, height: 5.2, hover: 1.2,
     attacks: [
       { id: 'brood', type: 'swarm', range: [0, 40], windup: 1.8, recovery: 2.4, damage: 4, weight: 3, count: 4, cooldown: 4 },
       { id: 'dust', type: 'gust', range: [0, 40], windup: 1.9, recovery: 2.4, damage: 11, weight: 2, cooldown: 7, sight: false },

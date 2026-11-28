@@ -14,9 +14,9 @@ export const BOSS_DIALOGUE: Partial<Record<CreatureKind, readonly BossLine[]>> =
     { seconds: 5.5, text: 'Put down what you’re carrying. I promised them I wasn’t coming back empty again.', turn: true },
   ],
   matron: [
-    { seconds: 5.7, text: 'Stay where the branches can feel you. The youngest have never heard a footstep from below.' },
-    { seconds: 5.4, text: 'At dusk I count their wings. Tonight there should be one more pair. I keep counting anyway.' },
-    { seconds: 5.5, text: 'I remember the hands that reached into my bower. Fold yours. Let me see what you’ve taken.', turn: true },
+    { seconds: 5.7, text: 'Mind the pot. The little ones can smell supper and they’ll come down on top of you.' },
+    { seconds: 5.4, text: 'The last man swore the lights were his. Still had bits of my silk stuck to his knife. Fed us for a week, he did.' },
+    { seconds: 5.5, text: 'Open your hands. Ah. More stolen lights. Children, bring your bowls.', turn: true },
   ],
   fenwyrm: [
     { seconds: 5.6, text: 'I used to sleep with my head upstream. In spring the river brought salt all the way to my tongue.' },

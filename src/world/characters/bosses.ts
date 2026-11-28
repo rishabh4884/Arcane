@@ -990,7 +990,7 @@ export function buildRegal(b: Body, look: RegalLook): void {
 
     // ── The heart: a mass of every swallowed light, behind a cage of roots. ──
     b.part(ellipsoid([0, 6.3, 0.62], [0.6, 0.85, 0.36]), { color: '#08060a', surface: 'dark', bones: ['chest'] });
-    b.part(ellipsoid([0, 6.3, 0.82], [0.42, 0.46, 0.3]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes', 'chest'] });
+    if (living) b.part(ellipsoid([0, 6.3, 0.82], [0.42, 0.46, 0.3]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes', 'chest'] });
     const s = new Sculpt();
     const root = { color: KING_BARK, shade: '#4a3a2b', surface: 'bark' as const, relief: 0.012, reliefFreq: 14, stretch: 0.4, bones: ['chest'] as string[] };
     for (let i = 0; i < 7; i++) {
@@ -1099,9 +1099,10 @@ export function buildRegal(b: Body, look: RegalLook): void {
       const W = x > 0 ? 'wristL' : 'wristR', H = x > 0 ? 'handL' : 'handR';
       s.cone([x * 1.6, 3.95, 0.82], [x * 1.62, 3.5, 0.95], 0.17, 0.16, { ...ant, color: KING_BARK, bones: [W], blend: 0.05 });
       s.blob([x * 1.62, 3.5, 0.95], [0.18, 0.24, 0.12], { ...ant, color: KING_BARK, bones: [H, W], blend: 0.06 });
-      for (const [dx, dz, len] of [[-0.12, 0.08, 1.2], [-0.04, 0.12, 1.35], [0.05, 0.12, 1.3], [0.13, 0.06, 1.1], [0.16, -0.08, 0.8]] as const) {
+      for (const [dx, dz, clawLength] of [[-0.12, 0.08, 1.2], [-0.04, 0.12, 1.35], [0.05, 0.12, 1.3], [0.13, 0.06, 1.1], [0.16, -0.08, 0.8]] as const) {
+        const len = living ? clawLength : clawLength * 0.35;
         const p0: V3 = [x * (1.62 + dx), 3.38, 0.97 + dz], p1: V3 = [x * (1.62 + dx * 1.4), 3.38 - len * 0.38, 1.0 + dz * 1.3], p2: V3 = [x * (1.62 + dx * 1.8), 3.38 - len * 0.72, 1.05 + dz * 1.7], p3: V3 = [x * (1.6 + dx * 2), 3.38 - len, 1.1 + dz * 2];
-        s.chain([p0, p1, p2, p3], [0.06, 0.045, 0.035, 0.008], { ...ant, color: KING_BARK, bones: [H], blend: 0.03 });
+        s.chain([p0, p1, p2, p3], [0.06, 0.045, 0.035, living ? 0.008 : 0.029], { ...ant, color: KING_BARK, bones: [H], blend: 0.03 });
         for (const k of [p1, p2]) s.blob(k, [0.055, 0.05, 0.055], { ...ant, color: KING_BARK, bones: [H], blend: 0.03 });
       }
     }
