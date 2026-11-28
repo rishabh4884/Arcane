@@ -100,7 +100,7 @@ export class GrimoireScreen {
       if (f.gestureId === g.id) this.cast(now);
       else {
         const other = this.book.gestures.find((x) => x.id === f.gestureId), spell = this.book.spellFor(f.gestureId);
-        if (other && spell) this.notice = { text: `That was ${other.glyph} ${other.name}, which casts ${spell.name}.`, until: now + NOTICE_MS };
+        if (other && spell) this.notice = { text: `That was ${other.name}, which casts ${spell.name}.`, until: now + NOTICE_MS };
       }
     }
     if (this.notice && now > this.notice.until) this.notice = null;
@@ -230,7 +230,7 @@ export class GrimoireScreen {
         },
         el('span', { class: 'index-icon' }, createSpellIcon(spell.id)),
         el('span', { class: 'index-name' }, spell.name),
-        el('span', { class: 'index-mark' }, known ? this.book.gestureFor(spell.id)?.glyph ?? '' : `Lv ${spell.learnedAt}`));
+        known ? '' : el('span', { class: 'index-mark' }, `Lv ${spell.learnedAt}`));
         b.style.setProperty('--spell', spell.color);
         this.entries.set(spell.id, b);
         return el('li', {}, b);
@@ -275,7 +275,7 @@ export class GrimoireScreen {
           el('li', {}, isDualGesture(g) ? 'Both hands' : 'One hand'))),
       el('section', { class: 'page-section', 'aria-labelledby': 'page-move-title' },
         el('h4', { id: 'page-move-title' }, 'The movement'),
-        el('p', { class: 'page-gesture' }, `${g.glyph} ${g.name}`, el('span', {}, GESTURE_GROUPS[g.group])),
+        el('p', { class: 'page-gesture' }, g.name, el('span', {}, GESTURE_GROUPS[g.group])),
         el('p', { class: 'page-hint' }, g.hint),
         el('div', { class: 'page-stage' },
           el('figure', { class: 'page-diagram' }, el('figcaption', {}, 'How'), createGestureDiagram(g)),
