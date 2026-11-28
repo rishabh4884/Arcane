@@ -20,7 +20,7 @@ import { CasterView, worldInputBlocked } from './CasterView.ts';
 import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from './spatial.ts';
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
 import { SPELL_LIGHT_COUNT } from './LanternLighting.ts';
-import type { LevelDef, Mood } from '../game/campaign.ts';
+import { trailPoint, chapterOf, type LevelDef, type Mood } from '../game/campaign.ts';
 import type { EncounterSnapshot } from './Encounter.ts';
 import { lerpMood, MOODS, moodState, type MoodState } from './moods.ts';
 import { namedRegion, regionFor, Regions, INK_LIGHT, paintedAir } from './regions.ts';
@@ -554,6 +554,22 @@ export class World {
   }
 
   stopLevel(): void { this.encounter.stop(); this.clearStuckArrows(); }
+
+  private walkCheckpoint = 0;
+  exploreTrail(progress: number, yaw: number, level: LevelDef): void {
+    if (this.walkCheckpoint !== level.id || this.regions.key !== this.walkRegion) {
+      this.regions.apply(regionFor(level)); this.setMood(chapterOf(level).mood, 1.6);
+      this.walkCheckpoint = level.id; this.walkRegion = this.regions.key;
+    }
+    const [x,z] = trailPoint(progress), [aheadX,aheadZ] = trailPoint(Math.min(1,progress+0.0002));
+    const [backX,backZ] = trailPoint(Math.max(0,progress-0.0002));
+    const heading = Math.atan2(aheadX-backX, backZ-aheadZ) + yaw;
+    const p = this.camera.position;
+    p.set((x-50)*1.24,0,(z-50)*1.24); p.y = terrainHeight(p.x,p.z)+1.85;
+    this.camera.lookAt(p.x+Math.sin(heading)*12,p.y-0.25,p.z-Math.cos(heading)*12);
+    this.camera.updateMatrixWorld(true);
+  }
+  private walkRegion = '';
 
   snapshot(): EncounterSnapshot { return this.encounter.snapshot(); }
 

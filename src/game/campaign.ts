@@ -245,3 +245,11 @@ export function trialLevel(kind: CreatureKind): LevelDef {
 
 export const levelById = (id: number): LevelDef | undefined => LEVELS.find((l) => l.id === id);
 export const chapterOf = (level: LevelDef): ChapterDef => CHAPTERS[level.chapter - 1];
+
+/** Coordinates on the journey chart, in percent from its upper left. */
+export function trailPoint(progress: number): [number, number] {
+  const t = Math.max(0, Math.min(1, progress));
+  const radius = Math.sqrt(46 ** 2 * (1 - t) + 5 ** 2 * t);
+  const angle = 2.4 + (46 - radius) * 0.36;
+  return [50 + radius * Math.cos(angle), 50 + radius * Math.sin(angle)];
+}

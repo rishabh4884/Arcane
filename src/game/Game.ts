@@ -11,7 +11,7 @@ import { chapterOf, levelById, LEVELS, trialLevel, type LevelDef } from './campa
 import { CREATURE_SPECS, type CreatureKind } from '../world/EncounterState.ts';
 import { Progress } from './Progress.ts';
 
-type State = 'loading' | 'menu' | 'journey' | 'grimoire' | 'cutscene' | 'level' | 'paused' | 'result';
+type State = 'loading' | 'menu' | 'journey' | 'grimoire' | 'cutscene' | 'level' | 'paused' | 'result' | 'explore';
 
 export interface GameDeps {
   world: World;
@@ -41,6 +41,10 @@ export class Game {
   private readonly result: ResultScreen;
   private readonly hud: GameHud;
   private readonly cutscenes: CutscenePlayer;
+  private readonly walkKeys = new Set<string>();
+  private trailProgress = 0;
+  private trailYaw = 0;
+  private readonly walkStatus = document.createElement('div');
   private level: LevelDef | null = null;
   private grimoireReturn: State = 'menu';
   private cameraState = 'Camera not started';
@@ -73,11 +77,20 @@ export class Game {
     this.result = new ResultScreen(ui);
     this.hud = new GameHud(deps.hudRoot, () => this.pauseGame());
     this.cutscenes = new CutscenePlayer(deps.world, ui, (kind) => deps.audio.storySound(kind));
+    this.walkStatus.className = 'walk-status';
+    this.walkStatus.hidden = true;
+    deps.hudRoot.append(this.walkStatus);
+    window.addEventListener('keyup', e => this.walkKeys.delete(e.code));
+    window.addEventListener('blur', () => this.walkKeys.clear());
     this.setBody('loading');
     deps.world.setAmbient(true);
     deps.world.setMood(this.progress.freed ? 'dawn' : 'edge', 0.01);
     deps.world.events.on((e) => this.onEvent(e));
     window.addEventListener('keydown', (e) => {
+      if (this.state === 'explore' && deps.settings.isClosed) {
+        if (e.key === 'Escape') { this.toMenu(); return; }
+        if (['KeyW','KeyS','KeyA','KeyD'].includes(e.code)) { this.walkKeys.add(e.code); e.preventDefault(); return; }
+      }
       if (this.tryCheat(e)) return;
       if (e.key !== 'Escape' || e.repeat) return;
       if (document.querySelector<HTMLElement>('#spellbook')?.hidden === false) return;
@@ -89,6 +102,7 @@ export class Game {
       const now = performance.now();
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
+      if (this.state === 'explore' && deps.settings.isClosed && !document.hidden) this.walkFrame(dt);
       if (this.state === 'level' || this.state === 'paused') this.hud.update(deps.world.snapshot(), this.state === 'paused' ? 0 : dt);
       requestAnimationFrame(tick);
     };
@@ -142,6 +156,8 @@ export class Game {
 
   private setBody(state: State): void {
     this.state = state;
+    this.walkStatus.hidden = state !== 'explore';
+    this.walkKeys.clear();
     const c = document.body.classList;
     c.toggle('is-intro', state === 'loading');
     c.toggle('is-menu', state === 'menu' || state === 'journey' || state === 'grimoire' || state === 'result');
@@ -164,12 +180,12 @@ export class Game {
     this.menu.show(this.progress, this.cameraState);
   }
 
-  private openJourney(): void {
+  private openJourney(admin = false): void {
     this.hideScreens();
     this.hud.hide();
     this.deps.world.setAmbient(true);
     this.setBody('journey');
-    this.journey.show(this.progress);
+    this.journey.show(this.progress, admin);
   }
 
   private openGrimoire(from: State): void {
@@ -201,6 +217,31 @@ export class Game {
     this.startLevel(level);
   }
 
+  adminMap(): void {
+    if (this.cutscenes.active) return;
+    this.leaveLevel();
+    this.openJourney(true);
+  }
+
+  walkTrail(): void {
+    if (this.cutscenes.active) return;
+    this.leaveLevel(); this.hideScreens();
+    this.setBody('explore');
+    this.deps.world.setAmbient(false);
+    this.trailProgress = 0; this.trailYaw = 0;
+    this.walkFrame(0);
+  }
+
+  private walkFrame(dt: number): void {
+    const axis = (a: string,b: string) => Number(this.walkKeys.has(a)) - Number(this.walkKeys.has(b));
+    this.trailProgress = Math.max(0, Math.min(1, this.trailProgress + axis('KeyW','KeyS') * dt / 115));
+    this.trailYaw += axis('KeyD','KeyA') * dt * 1.5;
+    const level = LEVELS[Math.round(this.trailProgress * (LEVELS.length - 1))];
+    this.deps.world.exploreTrail(this.trailProgress, this.trailYaw, level);
+    const hint = level.name + ' · W/S walk · A/D turn · Esc leaves';
+    if (this.walkStatus.textContent !== hint) this.walkStatus.textContent = hint;
+  }
+
   /** Admin character trial: one creature alone, nothing saved. */
   trial(kind: CreatureKind): void {
     this.deps.settings.toggle(false);
@@ -217,7 +258,7 @@ export class Game {
     if (!level.trial) this.progress.setLast(level.id);
     this.deps.world.startLevel(level, chapterOf(level).mood);
     this.setBody('level');
-    this.hud.start(level, (id) => this.deps.world.forceAttack(id));
+    this.hud.start(level, (id) => this.deps.world.forceAttack(id), kind => this.trial(kind));
   }
 
   private leaveLevel(): void {
@@ -249,6 +290,9 @@ export class Game {
         break;
       case 'wave-clear':
         this.hud.show('The wood stills', 'for a breath…', 2.2);
+        break;
+      case 'goblin-call':
+        this.hud.speak('Bramble Goblin', e.text, 2.4);
         break;
       case 'boss-dialogue':
         this.hud.hideTip();

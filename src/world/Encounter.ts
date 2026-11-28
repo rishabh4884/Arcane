@@ -457,6 +457,10 @@ export class Encounter {
     };
     if ((boss && level?.trial) || kind === 'egg') actor.state.passive = true;
     this.actors.push(actor);
+    if (kind === 'goblin' && !level?.trial && slot === 0 && this.waveIndex % 2 === 0) {
+      const calls = ['Food! Quick, before it gets away!', 'Save some for me.', 'Can you smell bread? I swear I can.'];
+      this.fx.events?.emit({ type: 'goblin-call', text: calls[((level?.id ?? 0) + this.waveIndex) % calls.length], pan: this.pan(position) });
+    }
     if (boss) {
       this.boss = actor;
       if (level?.trial || !BOSS_DIALOGUE[kind]) this.fx.events?.emit({ type: 'boss-arrive', kind, position: position.clone(), pan: this.pan(position) });

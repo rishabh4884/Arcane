@@ -19,6 +19,8 @@ export interface SettingsOptions {
   /** Optional master volume and mute. */
   sound?: { readonly volume: number; readonly muted: boolean; setVolume(v: number): void; setMuted(m: boolean): void };
   /** Optional admin character trial: fight one creature alone. */
+  onMap?: () => void;
+  onWalk?: () => void;
   onTrial?: (kind: CreatureKind) => void;
 }
 
@@ -65,6 +67,8 @@ export class SettingsPanel {
     window.addEventListener('keydown', (e) => this.trySecret(e), { capture: true });
     this.render();
   }
+
+  get isClosed(): boolean { return this.panel.hidden; }
 
   toggle(open = this.panel.hidden): void {
     if (open && this.panel.hidden) this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -115,7 +119,7 @@ export class SettingsPanel {
 
   private renderAdmin(): void {
     const { book } = this.o;
-    const rows = book.available.map((spell) => {
+    const rows = book.spells.map((spell) => {
       const current = book.gestureFor(spell.id);
       const select = gestureSelect(book, spell);
       return el(
@@ -126,12 +130,15 @@ export class SettingsPanel {
       );
     });
     this.panel.replaceChildren(
-      this.header('Admin'),
+      this.header('Developer controls'),
+      el('div', {class: 'admin-tools'},
+        el('button', {type:'button', class:'reset', onclick: () => { this.toggle(false); this.o.onMap?.(); }}, 'Jump to checkpoint'),
+        el('button', {type:'button', class:'reset', onclick: () => { this.toggle(false); this.o.onWalk?.(); }}, 'Walk the trail')),
+      ...this.trialControls(),
       el('h3', {}, 'Spell assignment'),
       el('p', { class: 'note' }, 'Choose a gesture for each spell; selecting one already used swaps them.'),
       ...rows,
       el('button', { class: 'reset', type: 'button', onclick: () => book.resetToDefaults() }, 'Restore gesture defaults'),
-      ...this.trialControls(),
     );
   }
 
@@ -176,6 +183,7 @@ export class SettingsPanel {
   }
 
   private render(): void {
+    this.panel.classList.toggle('is-admin', this.adminOpen);
     if (this.adminOpen) { this.renderAdmin(); return; }
 
     const slider = (label: string, min: number, max: number, step: number, value: number, unit: string, set: (v: number) => void) => {

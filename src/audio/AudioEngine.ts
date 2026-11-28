@@ -154,6 +154,7 @@ export class AudioEngine {
       case 'wave-clear': [659.25, 783.99, 987.77].forEach((f, i) => this.tone({ type: 'sine', freq: f, decay: 1.2, gain: 0.05, when: i * 0.1, reverb: 1 })); break;
       case 'boss': if (event.phase > 0) this.roar(event.kind, 0, 1.2); break;
       case 'boss-arrive': this.roar(event.kind, event.pan, 1.6); break;
+      case 'goblin-call': this.storySound('speech'); break;
       case 'boss-dialogue': {
         if (event.kind === 'herald' || event.kind === 'king') break;
         const frequency = event.kind === 'widow' ? 1850 : event.kind === 'matron' ? 830 : event.kind === 'grael' ? 145 : 420;

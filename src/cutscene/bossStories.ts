@@ -110,11 +110,12 @@ const graelGift: Script = {
   tick(s, t) {
     const { garden, from, honey } = blooms.get(s)!;
     s.act('grael', 'dead', 0.28 + smooth(0, 5, t) * 0.62);
+    s.get('grael').lift.rotation.z = 1.26;
     s.get('grael').overrides.dissolve = smooth(9, 17, t) * 0.82;
     s.act('hands', 'strike', smooth(7, 11, t));
     s.actors.get('hands')!.input.extra = ({ rig }) => {
       const catchWeight = bump(11.8, 13.2, t);
-      rig.rot('wristR', 0.22 * catchWeight, -0.16 * smooth(9, 12, t));
+      rig.pos('elbowL', 0,-0.34,0).rot('wristR', 0.52 + 0.22 * catchWeight, -0.16 * smooth(9, 12, t));
       ['p', 'r', 'm', 'i'].forEach((finger, i) => {
         const curl = smooth(12.5 + i * 0.16, 14.3 + i * 0.16, t);
         rig.rot(finger + '1R', curl * 1.1).rot(finger + '2R', curl * 1.3).rot(finger + '3R', curl * 0.76);

@@ -1,5 +1,5 @@
 import { SPELLS } from '../config/spells.ts';
-import { CHAPTERS, LEVELS, type LevelDef } from '../game/campaign.ts';
+import { CHAPTERS, LEVELS, trailPoint, type LevelDef } from '../game/campaign.ts';
 import type { Progress } from '../game/Progress.ts';
 import { CREATURE_SPECS, type CreatureKind } from '../world/EncounterState.ts';
 import type { EncounterSnapshot } from '../world/Encounter.ts';
@@ -194,31 +194,26 @@ export class JourneyScreen {
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.root.hidden) { e.stopImmediatePropagation(); if (!this.card.hidden) { this.ui('back'); this.closeCard(); } else onBack(); } });
   }
 
-  show(progress: Progress): void {
+  show(progress: Progress, admin = false): void {
     this.track.replaceChildren();
     const map = el('div', { class: 'woodland-map' });
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 100 100');
     svg.setAttribute('class', 'chapter-line');
     // Equal arc-length intervals leave each marker room even near the heart.
-    const point = (t: number) => {
-      const radius = Math.sqrt(46 ** 2 * (1 - t) + 5 ** 2 * t);
-      const angle = 2.4 + (46 - radius) * 0.36;
-      return [50 + radius * Math.cos(angle), 50 + radius * Math.sin(angle)];
-    };
     const trail = document.createElementNS(svg.namespaceURI, 'path');
-    trail.setAttribute('d', Array.from({ length: 385 }, (_, i) => (i ? 'L' : 'M') + point(i / 384).join(' ')).join(' '));
+    trail.setAttribute('d', Array.from({ length: 385 }, (_, i) => (i ? 'L' : 'M') + trailPoint(i / 384).join(' ')).join(' '));
     svg.append(trail);
     map.append(svg);
     LEVELS.forEach((level, index) => {
-      const unlocked = progress.isUnlocked(level.id);
-      const [x, y] = point(index / (LEVELS.length - 1));
+      const unlocked = admin || progress.isUnlocked(level.id);
+      const [x, y] = trailPoint(index / (LEVELS.length - 1));
       const node = el('button', {
         class: `level-node level-node--${level.kind}${progress.isComplete(level.id) ? ' is-done' : ''}${unlocked ? '' : ' is-locked'}${progress.frontier.id === level.id ? ' is-next' : ''}`,
         type: 'button', disabled: !unlocked, title: level.name,
         'aria-label': `Checkpoint ${level.id}, ${level.name}${unlocked ? '' : ', locked'}`,
         style: { left: x + '%', top: y + '%' },
-        onclick: () => { this.ui('select'); this.openCard(level, progress); },
+        onclick: () => { this.ui('select'); if (admin) this.onBegin(level); else this.openCard(level, progress); },
       }, el('span', { class: 'node-num' }, String(level.id)));
       map.append(node);
     });
@@ -318,6 +313,7 @@ export class GameHud {
   private readonly bossFill = el('span', { class: 'hud-boss-fill' });
   private readonly bossGhost = el('span', { class: 'hud-boss-ghost' });
   private readonly banner = el('div', { class: 'hud-banner', 'aria-live': 'polite' });
+  private speechTime = 0;
   private readonly dialogue = el('div', { class: 'hud-dialogue', role: 'status', hidden: true });
   private readonly tip = el('p', { class: 'hud-tip' });
   /** Character trial only: one button per attack of the creature on the field. */
@@ -339,7 +335,7 @@ export class GameHud {
     parent.append(this.root);
   }
 
-  start(level: LevelDef, onAttack?: (id: string) => void): void {
+  start(level: LevelDef, onAttack?: (id: string) => void, switchTrial?: (kind: CreatureKind) => void): void {
     const chapter = CHAPTERS[level.chapter - 1];
     this.boss.hidden = true;
     this.dialogue.hidden = true;
@@ -353,14 +349,21 @@ export class GameHud {
     this.tip.hidden = !level.tip;
     this.trial.hidden = !level.trial;
     this.trial.replaceChildren(...(level.trial && level.boss ? CREATURE_SPECS[level.boss].attacks.map((a) => button(a.id[0].toUpperCase() + a.id.slice(1), () => onAttack?.(a.id))) : []));
+    if (level.trial && switchTrial) {
+      const select = el('select', {'aria-label': 'Switch trial creature'}, ...Object.entries(CREATURE_SPECS)
+        .map(([id, spec]) => el('option', {value: id, selected: id === level.boss}, spec.name)));
+      select.onchange = () => switchTrial(select.value as CreatureKind);
+      this.trial.prepend(select);
+    }
     this.root.hidden = false;
     this.show(level.name, level.kind === 'final' ? 'The ruler of this reach awaits' : `${chapter.numeral} · Checkpoint ${level.id}`, 2.6);
   }
 
   hide(): void { conceal(this.root); }
 
-  speak(speaker: string, text: string): void {
+  speak(speaker: string, text: string, seconds = 0): void {
     this.banner.classList.remove('shown');
+    this.speechTime = seconds;
     this.dialogue.replaceChildren(el('span', {}, speaker), el('p', {}, text));
     this.dialogue.hidden = false;
   }
@@ -375,7 +378,8 @@ export class GameHud {
   }
 
   update(s: EncounterSnapshot, dt: number): void {
-    if (s.mode !== 'boss-intro') this.dialogue.hidden = true;
+    this.speechTime = Math.max(0, this.speechTime - dt);
+    if (s.mode !== 'boss-intro' && !this.speechTime) this.dialogue.hidden = true;
     this.bannerTimer -= dt;
     if (this.bannerTimer <= 0) this.banner.classList.remove('shown');
     const hp = Math.max(0, s.player.health);

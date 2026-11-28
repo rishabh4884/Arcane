@@ -235,3 +235,8 @@ body:not(.is-playing) .dock, body:not(.is-playing) .status, body:not(.is-playing
 .credits::backdrop { background: #060f0ce0; }
 .credits p { display: flex; gap: 1rem; align-items: center; font-family: var(--serif); }
 .credits-portrait { width: 2rem; height: 2rem; border-radius: 50%; background: radial-gradient(circle at 50% 36%, #bab399 18%, transparent 19%), radial-gradient(ellipse at 50% 110%, #bab399 48%, transparent 49%), #34453c; }
+
+.panel.is-admin { top: 3.6rem; inset-inline: 0; margin-inline: auto; width: min(52rem, 94vw); padding: 1.5rem clamp(1rem, 4vw, 3rem); }
+.admin-tools { display: flex; gap: 1rem; flex-wrap: wrap; }
+.hud-trial { left: auto; right: 1rem; top: 28%; bottom: auto; transform: none; width: 10rem; flex-direction: column; }
+.walk-status { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94vw; padding: .5rem .9rem; background: #091310dc; color: #fcf2d8; text-align: center; }
