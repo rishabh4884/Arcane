@@ -178,6 +178,25 @@ export class Encounter {
   get currentLevel(): LevelDef | null { return this.level; }
   get active(): boolean { return this.mode !== 'idle' && this.mode !== 'won' && this.mode !== 'lost'; }
 
+  secretQuarry(frighten: boolean) {
+    if (this.mode !== 'wave' && this.mode !== 'boss') return [];
+    return this.actors.filter(a => a.state.alive && this.inView(a)).map(a => {
+      if (frighten) {
+        a.dazzled = 4.4;
+        a.rush = null;
+        a.knock = {dir:a.figure.group.position.clone().sub(this.camera.position).setY(0).normalize(),speed:3.8};
+      }
+      return {
+        position: () => a.figure.group.position,
+        take: () => {
+          if (!a.state.alive || !this.actors.includes(a)) return;
+          a.state.hit('quake', Number.MAX_SAFE_INTEGER);
+          this.release(a);
+        },
+      };
+    });
+  }
+
   /** Character trials: have the lone creature start a named attack now. */
   forceAttack(id: string): boolean {
     const a = this.boss;

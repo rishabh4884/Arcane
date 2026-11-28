@@ -111,10 +111,16 @@ export class Game {
 
   /** Keyboard-only development shortcuts, without player-facing combat controls. */
   private tryCheat(event: KeyboardEvent): boolean {
-    if (this.state !== 'level' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return false;
+    if (this.state !== 'level' || !this.deps.settings.isClosed || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return false;
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return false;
     if (event.key.length !== 1) return false;
-    this.cheatCode = (this.cheatCode + event.key.toLowerCase()).slice(-4);
+    this.cheatCode = (this.cheatCode + event.key.toLowerCase()).slice(-7);
+    const secret = (['rishabh','darshil'] as const).find(code=>this.cheatCode.endsWith(code));
+    if (secret) {
+      this.cheatCode = '';
+      if (!this.deps.world.awakenSecret(secret)) return false;
+      event.preventDefault(); return true;
+    }
     const wave = this.cheatCode.endsWith('hush'), level = this.cheatCode.endsWith('wood');
     if (!wave && !level) return false;
     this.cheatCode = '';

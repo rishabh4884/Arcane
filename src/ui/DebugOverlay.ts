@@ -25,7 +25,7 @@ export class DebugOverlay {
     root.append(this.wrap);
     this.ctx.scale(2, 2);
     window.addEventListener('keydown', (e) => {
-      if (e.key.toLowerCase() === 'd' && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement)) {
+      if (e.key === 'D' && e.shiftKey && !e.repeat && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement)) {
         this.setVisible(!this.visible);
       }
     });

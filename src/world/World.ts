@@ -4,6 +4,7 @@ import type { HandSide } from '../tracking/types.ts';
 import { ScreenFX } from '../ui/ScreenFX.ts';
 import { Encounter, type Foe } from './Encounter.ts';
 import { createArrowMesh, createSpellAnimation, type SpellAnimation } from './effects.ts';
+import { ForestSecret } from './fx/forestSecrets.ts';
 import { GameEvents } from './events.ts';
 import { ParticleSystem } from './particles.ts';
 import { PostFX } from './PostFX.ts';
@@ -338,6 +339,7 @@ export class World {
     this.running = false;
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
+    this.secrets.forEach(s => s.dispose());
     this.controls.dispose();
     this.encounter.dispose();
     this.environment.dispose();
@@ -550,10 +552,32 @@ export class World {
     this.clearStuckArrows();
     this.setMood(mood, 1.5);
     this.regions.apply(regionFor(level));
+    // Remnants belong to the clearing where they landed.
+    this.secrets.forEach(s => s.dispose()); this.secrets.clear();
     this.encounter.startLevel(level);
   }
 
   stopLevel(): void { this.encounter.stop(); this.clearStuckArrows(); }
+
+  private readonly secrets = new Map<'rishabh'|'darshil', ForestSecret>();
+  private immunity = 0;
+
+  awakenSecret(kind: 'rishabh'|'darshil'): boolean {
+    const mode = this.encounter.snapshot().mode;
+    if (mode !== 'wave' && mode !== 'boss') return false;
+    const targets = this.encounter.secretQuarry(kind === 'darshil');
+    const site = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(kind === 'darshil' ? 8 : 13).add(this.camera.position);
+    site.y = terrainHeight(site.x,site.z);
+    if (kind === 'rishabh') this.immunity = 180;
+    this.secrets.get(kind)?.dispose();
+    const secret = new ForestSecret(kind,site,targets,{
+      mist:this.mist, particles:this.particles, shake:n=>this.shake(n),
+      light:(p,c,n,t,r)=>this.flashLight(p,c,n,t,r),
+      sound:voice=>this.events.emit({type:'forest-voice',voice}),
+    });
+    this.secrets.set(kind,secret); this.scene.add(secret.group);
+    return true;
+  }
 
   private walkCheckpoint = 0;
   exploreTrail(progress: number, yaw: number, level: LevelDef): void {
@@ -588,6 +612,7 @@ export class World {
   /** The menu's slow drift through the wood. */
   setAmbient(on: boolean): void {
     this.ambient = on;
+    if (on) this.immunity = 0;
     if (!on) this.controls.reset();
   }
 
@@ -1021,6 +1046,17 @@ export class World {
     const stillness = 1 - this.hush * 0.93;
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
     this.regions.update(dt * stillness);
+    const field = !this.ambient && !this.cinematic && !!this.encounter.currentLevel;
+    for (const secret of this.secrets.values()) {
+      secret.group.visible = field;
+      if (field && !paused) secret.update(dt);
+    }
+    if (field && !paused) {
+      this.immunity = Math.max(0,this.immunity-dt);
+      this.encounter.player.invulnerability = Math.max(this.encounter.player.invulnerability,this.immunity);
+      const crack = this.secrets.get('darshil');
+      if (crack && this.encounter.active && !this.encounter.currentLevel?.trial) this.camera.position.y += crack.crossingHeight(this.camera.position);
+    }
     this.encounter.update(dt, paused, this.reducedMotion.matches);
     const simulationDt = paused ? 0 : dt;
     for (const side of SIDES) { if (this.cinematic || this.ambient) this.wisps[side].cursor = null; this.updateWisp(this.wisps[side], dt); }

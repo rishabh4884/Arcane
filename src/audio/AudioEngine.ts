@@ -149,6 +149,13 @@ export class AudioEngine {
       case 'enemy-death': this.death(event.pan); break;
       case 'projectile': this.projectileVoice(event.style, event.pan); break;
       case 'encounter': this.sting(event.mode); break;
+      case 'forest-voice':
+        if (event.voice === 'impact') this.thunderclap(0);
+        else [0,0.14,0.33].forEach((when,i) => {
+          this.tone({type:'sawtooth',freq:148+i*47,freqEnd:334+i*51,when,attack:0.42,decay:1.12,gain:0.039,pan:(i-1)*0.5,vibrato:{rate:5.3+i,depth:13},reverb:0.87});
+          this.tone({type:'sine',freq:334+i*51,freqEnd:138+i*37,when:when+0.8,decay:0.94,gain:0.074,reverb:0.9});
+        });
+        break;
       case 'hush': this.hush(event.duration); break;
       case 'wave': this.waveCall(event.index); break;
       case 'wave-clear': [659.25, 783.99, 987.77].forEach((f, i) => this.tone({ type: 'sine', freq: f, decay: 1.2, gain: 0.05, when: i * 0.1, reverb: 1 })); break;
