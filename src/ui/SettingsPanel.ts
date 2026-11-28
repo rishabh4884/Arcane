@@ -19,6 +19,7 @@ export interface SettingsOptions {
   /** Optional master volume and mute. */
   sound?: { readonly volume: number; readonly muted: boolean; setVolume(v: number): void; setMuted(m: boolean): void };
   /** Optional admin character trial: fight one creature alone. */
+  publish?: (key: string) => Promise<string>;
   onMap?: () => void;
   onWalk?: () => void;
   onTrial?: (kind: CreatureKind) => void;
@@ -129,6 +130,15 @@ export class SettingsPanel {
         el('p', { class: 'hint' }, current?.hint ?? ''),
       );
     });
+    const key = el('input', { type:'password', 'aria-label':'Publishing key', placeholder:'Publishing key', autocomplete:'off' });
+    const status = el('p',{role:'status'});
+    const publish = el('button',{type:'button',class:'reset'},'Publish assignments to all players');
+    publish.onclick = async () => {
+      publish.disabled = true;
+      status.textContent = await this.o.publish?.(key.value) ?? 'Publishing unavailable.';
+      key.value = '';
+      publish.disabled = false;
+    };
     this.panel.replaceChildren(
       this.header('Developer controls'),
       el('div', {class: 'admin-tools'},
@@ -138,6 +148,7 @@ export class SettingsPanel {
       el('h3', {}, 'Spell assignment'),
       el('p', { class: 'note' }, 'Choose a gesture for each spell; selecting one already used swaps them.'),
       ...rows,
+      key, publish, status,
       el('button', { class: 'reset', type: 'button', onclick: () => book.resetToDefaults() }, 'Restore gesture defaults'),
     );
   }
