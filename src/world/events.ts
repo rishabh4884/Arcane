@@ -23,6 +23,7 @@ export type GameEvent =
   | { type: 'boss'; kind: CreatureKind; phase: number; name: string; title: string }
   | { type: 'boss-arrive'; kind: CreatureKind; position: THREE.Vector3; pan: number }
   | { type: 'goblin-call'; text: string; pan: number }
+  | { type: 'boss-memory'; scene: string }
   | { type: 'boss-dialogue'; kind: CreatureKind; speaker: string; text: string; pan: number; tense: boolean }
   | { type: 'gust'; position: THREE.Vector3; color: string }
   | { type: 'darkness'; seconds: number }

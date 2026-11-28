@@ -643,6 +643,23 @@ export class Regions {
           const ph = rng() * 6;
           this.animated.push((t) => { g.rotation.z = Math.sin(t * 0.6 + ph) * 0.05; g.rotation.x = Math.cos(t * 0.45 + ph) * 0.04; });
         }
+        if (piece === 'bower') {
+          const pot = this.add(new THREE.Group());
+          pot.position.set(-2.8,terrainHeight(-2.8,-8.5),-8.5);
+          const shell = lathe([[0.46,0.13],[0.71,0.19],[0.84,0.46],[0.79,0.82],[0.68,0.91],[0.72,0.96],[0.67,0.97],[0.63,0.85]],{segments:40});
+          pot.add(new THREE.Mesh(shell,std('#46352f',{side:THREE.DoubleSide})));
+          for(const sign of [-1,1]){
+            const handle = new THREE.Mesh(new THREE.TorusGeometry(0.16,0.035,7,18),wood);
+            handle.position.set(sign*0.77,0.72,0);pot.add(handle);
+          }
+          const broth = new THREE.Mesh(new THREE.CircleGeometry(0.677,40),std('#705739'));
+          broth.rotation.x=-Math.PI/2;broth.position.y=0.84;pot.add(broth);
+          const bowls = [[0.04,0.02],[0.12,0.04],[0.19,0.16],[0.17,0.17],[0.08,0.06]] as const;
+          for(let i=0;i<4;i++){
+            const bowl=new THREE.Mesh(lathe(bowls,{segments:20}),std('#997457',{side:THREE.DoubleSide}));
+            bowl.position.set(-0.9+i*0.48,0,1.2+Math.sin(i)*0.14);pot.add(bowl);
+          }
+        }
         if (piece === 'loom') this.webs(rng, 7);
         break;
       }

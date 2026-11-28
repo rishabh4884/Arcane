@@ -3,7 +3,7 @@ import { EYE_HEIGHT, moveOnGround, SPAWN, terrainHeight, type Obstacle } from '.
 
 export function worldInputBlocked():boolean {
   const c=document.body.classList;
-  return document.hidden||c.contains('is-intro')||c.contains('is-menu')||c.contains('is-paused')||c.contains('is-cutscene')
+  return c.contains('vision-onset')||document.hidden||c.contains('is-intro')||c.contains('is-menu')||c.contains('is-paused')||c.contains('is-cutscene')
     ||document.querySelector<HTMLElement>('#spellbook')?.hidden===false;
 }
 

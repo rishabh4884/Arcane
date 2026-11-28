@@ -634,7 +634,9 @@ export class World {
   stage(): { scene: THREE.Scene; camera: THREE.PerspectiveCamera } { return { scene: this.scene, camera: this.camera }; }
 
   /** Hand the camera and the stage to a cutscene. */
+  private cinematicCamera?: {position: THREE.Vector3; rotation: THREE.Quaternion; fov: number};
   beginCinematic(): Stage {
+    this.cinematicCamera = {position:this.camera.position.clone(), rotation:this.camera.quaternion.clone(), fov:this.camera.fov};
     this.encounter.group.visible = false;
     this.ambient = false;
     const stage: Stage = {
@@ -657,7 +659,14 @@ export class World {
     if (!this.cinematic) return;
     this.cinematic = null;
     this.encounter.group.visible = true;
-    this.controls.reset();
+    const saved = this.cinematicCamera;
+    if (saved) {
+      this.camera.position.copy(saved.position);
+      this.camera.quaternion.copy(saved.rotation);
+      this.camera.fov = saved.fov;
+      this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld();
+      this.cinematicCamera = undefined;
+    }
   }
 
   /** Remaining per-spell recovery (seconds) and its full length, for the HUD. */
@@ -1057,7 +1066,7 @@ export class World {
       const crack = this.secrets.get('darshil');
       if (crack && this.encounter.active && !this.encounter.currentLevel?.trial) this.camera.position.y += crack.crossingHeight(this.camera.position);
     }
-    this.encounter.update(dt, paused, this.reducedMotion.matches);
+    this.encounter.update(dt, paused || !!this.cinematic, this.reducedMotion.matches);
     const simulationDt = paused ? 0 : dt;
     for (const side of SIDES) { if (this.cinematic || this.ambient) this.wisps[side].cursor = null; this.updateWisp(this.wisps[side], dt); }
 

@@ -49,6 +49,7 @@ export interface LevelDef {
   before?: string;
   /** Memories encountered before the present-day opening. */
   visions?: readonly string[];
+  bossVision?: string;
   /** Cutscene played after the level is won. */
   after?: string;
   /** A line the wood leaves you with when the level is won. */
@@ -122,7 +123,7 @@ const AFTER: Record<number, string> = {
 };
 const BEFORE: Record<number, string> = { 1: 'intro', 10: 'matron', 40: 'king' };
 const VISIONS: Partial<Record<number, readonly string[]>> = {
-  9: ['empty-bowls'], 20: ['grael-memory'], 28: ['keepers-memory'], 30: ['widow-memory'], 39: ['herald-memory'], 40: ['gathering', 'light-hunger'],
+  9: ['empty-bowls'], 20: ['grael-memory'], 28: ['keepers-memory'], 30: ['widow-memory'], 40: ['gathering', 'light-hunger'],
 };
 
 const INSERTS: Partial<Record<number, readonly { name: string; whisper: string }[]>> = {
@@ -230,7 +231,7 @@ function buildJourney(): LevelDef[] {
     for (const insert of INSERTS[legacyId] ?? []) levels.push(next(insert.name, insert.whisper, 'normal'));
     const level = next(name, WHISPERS[i], kind);
     if (boss === 'herald') level.waves = [[{ kind: 'wraith', count: 1 }, { kind: 'hollow', count: 1 }]];
-    levels.push({ ...level, legacyId, boss, before: BEFORE[legacyId], visions: VISIONS[legacyId], after: AFTER[legacyId], reward: REWARDS[legacyId], tip: TIPS[legacyId] });
+    levels.push({ ...level, legacyId, boss, bossVision: boss === 'herald' ? 'herald-memory' : undefined, before: BEFORE[legacyId], visions: VISIONS[legacyId], after: AFTER[legacyId], reward: REWARDS[legacyId], tip: TIPS[legacyId] });
   });
   return levels;
 }
@@ -240,7 +241,7 @@ export const LEVELS: readonly LevelDef[] = buildJourney();
 /** A throwaway level for fighting one creature alone, on the region of the level it belongs to. */
 export function trialLevel(kind: CreatureKind): LevelDef {
   const home = LEVELS.find((l) => l.boss === kind) ?? LEVELS.find((l) => l.waves.some((w) => w.some((g) => g.kind === kind))) ?? LEVELS[0];
-  return { ...home, name: `Trial · ${CREATURE_SPECS[kind].name}`, waves: [], boss: kind, scaling: NO_SCALING, before: undefined, visions: undefined, after: undefined, reward: undefined, tip: undefined, trial: true };
+  return { ...home, name: `Trial · ${CREATURE_SPECS[kind].name}`, waves: [], boss: kind, scaling: NO_SCALING, before: undefined, bossVision: undefined, visions: undefined, after: undefined, reward: undefined, tip: undefined, trial: true };
 }
 
 export const levelById = (id: number): LevelDef | undefined => LEVELS.find((l) => l.id === id);

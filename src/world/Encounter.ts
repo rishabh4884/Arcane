@@ -355,7 +355,8 @@ export class Encounter {
     this.hazards.length = 0;
     this.queued.length = 0;
     this.summons.clear();
-    this.pendingSpawns.push({ at: this.time + (level.kind === 'final' ? 0.6 : 2.4), kind: level.boss!, from: 'front', slot: 0, boss: true });
+    if (level.bossVision && !level.trial) this.fx.events?.emit({type:'boss-memory', scene:level.bossVision});
+    this.pendingSpawns.push({ at: this.time + (level.bossVision ? 0 : level.kind === 'final' ? 0.6 : 2.4), kind: level.boss!, from: 'front', slot: 0, boss: true });
     // The two surviving eggs sit sheltered under opposite sides of the old root.
     if (level.boss === 'widow' && !level.trial) {
       for (const [i, x] of [-3.65, -2.15].entries()) {
@@ -462,7 +463,7 @@ export class Encounter {
     if (kind === 'herald' && boss && !level?.trial) position.set(-0.66, terrainHeight(-0.66, -10), -10);
     figure.group.position.copy(position);
     figure.setYaw(Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z));
-    figure.awaken(boss ? 2.6 : 1.4);
+    figure.awaken(kind === 'herald' && !level?.trial ? 0.12 : boss ? 2.6 : 1.4);
     this.group.add(figure.group);
     const warning = new THREE.Mesh(this.ringGeometry, new THREE.MeshBasicMaterial({ color: '#dfb47f', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     warning.rotation.x = -Math.PI / 2;

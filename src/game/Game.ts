@@ -300,6 +300,9 @@ export class Game {
       case 'goblin-call':
         this.hud.speak('Bramble Goblin', e.text, 2.4);
         break;
+      case 'boss-memory':
+        void this.bossMemory(e.scene);
+        break;
       case 'boss-dialogue':
         this.hud.hideTip();
         this.hud.speak(e.speaker, e.text);
@@ -317,6 +320,17 @@ export class Game {
         else if (e.mode === 'lost') this.lost();
         break;
     }
+  }
+
+  private async bossMemory(scene: string): Promise<void> {
+    const run = this.run;
+    this.hud.hide();
+    this.setBody('cutscene');
+    await this.cutscenes.play(SCRIPTS[scene]);
+    if (this.run !== run) return;
+    this.progress.markSeen(scene);
+    this.setBody('level');
+    this.hud.root.hidden = false;
   }
 
   private async won(): Promise<void> {
