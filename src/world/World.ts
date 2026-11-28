@@ -7,7 +7,6 @@ import { createArrowMesh, createSpellAnimation, type SpellAnimation } from './ef
 import { GameEvents } from './events.ts';
 import { ParticleSystem } from './particles.ts';
 import { PostFX } from './PostFX.ts';
-import { Foreground } from './Foreground.ts';
 import { makeLabelTexture } from './textures.ts';
 import { AUTHORED_WORLD, ForestEnvironment, PAINTED_WORLD } from './ForestEnvironment.ts';
 import { DRAWN_LOOK } from './authored.ts';
@@ -184,7 +183,6 @@ export class World {
   private readonly encounter: Encounter;
   /** The place the wood has become around the caster. */
   private readonly regions: Regions;
-  private readonly foreground = new Foreground();
   /**
    * The hush: every so often the whole wood holds its breath. Wind, grass, fog and fireflies run
    * down almost to nothing, the crickets stop, every spirit freezes and stares, and the frame dims.
@@ -278,7 +276,6 @@ export class World {
     this.renderer.domElement.dataset.world = 'ready';
     // The near frame rides with the eye.
     this.scene.add(this.camera);
-    this.camera.add(this.foreground.group);
 
     const params = new URLSearchParams(window.location.search);
     this.post = new PostFX(this.renderer, this.scene, this.camera, params.get('post') !== '0', AUTHORED_WORLD || PAINTED_WORLD, DRAWN_LOOK);
@@ -374,7 +371,6 @@ export class World {
       animation.dispose();
     }
     this.spellAnimations.length = 0;
-    this.foreground.dispose();
     this.post.dispose();
     this.gpuTimer.dispose();
     this.screenFx.dispose();
@@ -625,7 +621,6 @@ export class World {
   /** Hand the camera and the stage to a cutscene. */
   beginCinematic(): Stage {
     this.encounter.group.visible = false;
-    this.foreground.group.visible = false;
     this.ambient = false;
     const stage: Stage = {
       scene: this.scene, camera: this.camera, particles: this.particles, mist: this.mist,
@@ -647,7 +642,6 @@ export class World {
     if (!this.cinematic) return;
     this.cinematic = null;
     this.encounter.group.visible = true;
-    this.foreground.group.visible = true;
     this.controls.reset();
   }
 
@@ -1054,17 +1048,14 @@ export class World {
     this.updateMood(dt);
     if (this.ambient && !this.cinematic) this.driftCamera(dt);
     if (!paused && !this.cinematic && !this.ambient && this.encounter.active && !this.encounter.currentLevel?.trial) {
-      if (this.controls.canLookAside) {
-        const flank = this.encounter.flankBearing();
-        if (flank !== null) this.controls.lookAside(flank);
-      }
+      const bearing = this.encounter.flankBearing();
+      this.controls.lookAside(bearing ?? 0);
       this.controls.update(dt, this.environment.obstacles, this.reducedMotion.matches, this.encounter.groundThreat());
     }
     this.updateHush(paused ? 0 : dt);
     // In a hush the wood slows almost to a stop rather than freezing: the stillness feels held.
     const stillness = 1 - this.hush * 0.93;
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
-    this.foreground.update(dt * stillness, this.camera, this.reducedMotion.matches);
     this.regions.update(dt * stillness);
     this.encounter.update(dt, paused, this.reducedMotion.matches);
     const simulationDt = paused ? 0 : dt;

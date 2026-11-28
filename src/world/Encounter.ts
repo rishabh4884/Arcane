@@ -153,6 +153,7 @@ export class Encounter {
   private nextId = 0;
   private boss: Actor | null = null;
   private flankSeen = false;
+  private flankTarget?: Actor;
   private dialogueIndex = -1;
   private dialogueUntil = 0;
   private pendingSpawns: Array<{ at: number; kind: CreatureKind; from: WaveGroup['from']; slot: number; boss?: boolean }> = [];
@@ -267,6 +268,7 @@ export class Encounter {
     const level = this.level!;
     this.waveIndex = index;
     this.flankSeen = false;
+    this.flankTarget = undefined;
     this.setMode('wave');
     const groups = level.waves[index];
     let slot = 0, at = this.time + 0.2;
@@ -281,20 +283,27 @@ export class Encounter {
 
   /** One motivated look per wave, before an approaching flanker is in attack range. */
   flankBearing(): number | null {
-    if (this.mode !== 'wave' || this.flankSeen) return null;
-    let best: number | null = null;
+    if (this.mode !== 'wave' || (this.flankSeen && !this.flankTarget?.state.alive)) return null;
+    let best: Actor | undefined;
     let nearest = 36;
     for (const a of this.actors) {
       if (!a.state.alive || a.figure.fade > 0.42) continue;
       const p = a.figure.group.position;
       const dx = p.x - this.camera.position.x, dz = p.z - this.camera.position.z;
       const distance = Math.hypot(dx, dz);
-      if (distance < 9 || a.state.pose === 'windup' || a.state.pose === 'strike') return null;
+      if (a === this.flankTarget) continue;
+      if (distance < 9 || a.state.pose === 'windup' || a.state.pose === 'strike') {
+        this.flankTarget = undefined;
+        return null;
+      }
       const angle = Math.atan2(dx, -dz);
-      if (Math.abs(angle) > 0.47 && distance < nearest) { best = angle; nearest = distance; }
+      if (Math.abs(angle) > 0.47 && distance < nearest) { best = a; nearest = distance; }
     }
-    if (best !== null) this.flankSeen = true;
-    return best;
+    this.flankTarget ??= best;
+    if (!this.flankTarget) return null;
+    this.flankSeen = true;
+    const target = this.flankTarget.figure.group.position;
+    return Math.atan2(target.x - this.camera.position.x, this.camera.position.z - target.z);
   }
 
   /** Tilt toward low threats before they pass under the edge of the frame. */
