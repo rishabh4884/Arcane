@@ -60,13 +60,17 @@ const widowGift: Script = {
       a.rig.pos('hips', 0, -0.62, 0).rot('abd', 0.15).rot('spine', 0.26, 0, -0.13)
         .rot('head', -0.21 * lookToBrood, -0.43 * lookToBrood, -0.11 * surrender)
         .rotPair('fang', Math.sin(t * 19) * 0.08 * (lookToBrood + bump(10.3, 15.7, t)));
+      const shelter=bump(1.1,8.3,t);
+      a.rig.rot('shoulderR',-.61*shelter,-.2*shelter,-.75*shelter)
+        .rot('elbowR',-.48*shelter).rot('wristR',.41*shelter,0,.28*shelter);
+      for(let i=0;i<3;i++) a.rig.rot('claw'+i+'R',.16*shelter-.49*surrender);
       for (let leg = 1; leg <= 4; leg++) a.rig.rotPair(`leg${leg}`, 0.18, 0.2 - leg * 0.07, 0.12)
         .rotPair(`knee${leg}`, -0.24 - leg * 0.045, 0, 0.27);
     };
     s.act('hands', 'strike', smooth(8.5, 11, t));
     s.actors.get('hands')!.input.extra = (a) => a.rig.rotPair('wrist', -0.16 * lookToBrood, 0.21 * surrender)
       .rot('wristR', Math.sin(t * 24) * 0.13 * bump(12.8, 16.3, t));
-    const from = s.at(0, -7.5, 0.58), to = palm(s);
+    const from = s.get('widow').bones.chest.localToWorld(new THREE.Vector3(0,.08,.16)), to = palm(s);
     widowDrops.get(s)?.forEach(({ bead, ribbon }, i) => {
       const start = 11.4 + i * 0.14;
       const end = 14.6 + i * 0.11;
@@ -162,15 +166,22 @@ const stagFall: Script = {
     body.overrides.dissolve = smooth(5.5, 11, t);
     const spirit = s.get('spirit');
     spirit.overrides.dissolve = 1 - smooth(1.5, 5, t) * (1 - smooth(11.5, 14, t));
-    spirit.u.uExposure.value = 2.6;
+    spirit.u.uExposure.value = 1.32;
     spirit.u.uEyeColor.value.set('#ffffff');
     spirit.u.uMist.value = 0;
-    spirit.overrides.flash = 0.7 + 0.12 * Math.sin(t * 7);
-    spirit.u.uFlashColor.value.set('#c0e8ff');
-    s.hover('spirit', 0.55 * bump(2, 9, t));
+    spirit.overrides.flash = 0.46 + 0.045 * Math.sin(t * 3.4);
+    spirit.u.uFlashColor.value.set('#88bce3');
+    const stand=smooth(1.7,4.6,t), pause=bump(4.2,8.6,t);
+    spirit.lift.rotation.z=(1-stand)*1.26;
+    s.hover('spirit',0.32*bump(1.8,5.1,t));
     s.act('spirit', t > 10.2 ? 'strike' : 'idle', 0.5, 'charge');
     const bow = bump(4.5, 8.9, t);
-    s.actors.get('spirit')!.input.extra = (a) => a.rig.rot('neck', 0.29 * bow).rot('head', 0.21 * bow);
+    s.actors.get('spirit')!.input.extra = (a) => a.rig.pos('hips',.12*(1-stand),-.42*(1-stand),0)
+      .rotPair('fthigh',-.54*(1-stand)).rotPair('fknee',-.78*(1-stand))
+      .rot('spine',.12*bow,-.13*pause).rot('neck',.29*bow,.21*pause).rot('head',.21*bow,-.12*pause)
+      .rot('fthighL',-.29*bump(8.2,9.7,t)).rot('fkneeL',-.34*bump(8.45,9.9,t));
+    if(t<9.2) s.look('spirit',s.camera.position);
+    else s.look('spirit',s.at(-7,-19,2));
     s.travel('spirit', [0, -9], [-7, -19], 10.2, 14);
   },
 };
@@ -180,8 +191,8 @@ const riverSouls = new WeakMap<Shot, ReturnType<typeof waterSerpent>>();
 const fenwyrmFall: Script = {
   id: 'fenwyrm-fall', region: 'coils', mood: 'fen', duration: 15,
   camera: [
-    { t: 0, p: G(3.6, 1.55, -1), l: G(0, 0.8, -8), fov: 58 },
-    { t: 8, p: G(1.8, 1.4, -3), l: G(-2.4, 2.2, -9), fov: 57 },
+    { t: 0, p: G(5.8, 1.75, -3.8), l: G(0, 0.85, -8.1), fov: 58 },
+    { t: 8, p: G(4.8, 1.55, -3.1), l: G(-2, 1.85, -9), fov: 57 },
     { t: 15, p: G(1.8, 1.4, -3), l: G(0, 1.1, -8), fov: 52 },
   ],
   lines: [
@@ -204,11 +215,17 @@ const fenwyrmFall: Script = {
     const serpent = riverSouls.get(s)!;
     const wrist = palm(s);
     const size = 1 - bind * 0.97;
+    const struggle=bump(7.65,10.65,t);
+    s.actors.get('hands')!.input.extra=({rig})=>rig.rot('wristR',-.27*struggle,.41*struggle)
+      .rot('elbowR',-.19*struggle).rot('wristL',.23*bind,-.21*bind);
     serpent.centres.forEach((joint, i) => {
       const u = i / (serpent.centres.length - 1);
       const phase = t * 2.3 - u * 5;
       joint.copy(s.at(-4 * leave + u * 3.6, -8 - 3 * leave + Math.sin(phase) * 0.68, 0.4 + 2.4 * leave + Math.cos(phase) * 0.32));
-      joint.lerp(wrist, smooth(7.7 + u * 1.1, 12 + u * 0.8, t));
+      // The head pulls for open water first. The snare tightens from the tail,
+      // leaving a travelling bow through the spine before the head turns inward.
+      joint.x-=struggle*(1-u)*1.65; joint.y+=struggle*Math.sin(u*6-t*4)*.57;
+      joint.lerp(wrist, smooth(7.9 + (1-u)*1.25, 12 + (1-u)*0.55, t));
       joint.y += Math.sin(bind * Math.PI) * (1 - u) * 0.85;
     });
     serpent.draw(t, smooth(1.4, 3.8, t) * (1 - smooth(11.7, 12.8, t)), 0.56 * size);

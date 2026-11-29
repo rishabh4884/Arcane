@@ -742,7 +742,8 @@ export const WIDOW: Design = {
       .bone('eyes', 'head', [0, 3.86, 0.75])
       .pairBone('shoulderL', 'chest', [0.35, 3.25, 0.45])
       .pairBone('elbowL', 'shoulderL', [0.62, 2.78, 0.75])
-      .pairBone('handL', 'elbowL', [0.68, 2.35, 0.98], [0.7, 2.2, 1.05])
+      .pairBone('wristL','elbowL',[0.67,2.43,.94])
+      .pairBone('handL', 'wristL', [0.68, 2.35, 0.98], [0.7, 2.2, 1.05])
       .pairBone('fangL', 'head', [0.08, 3.72, 0.72], [0.06, 3.55, 0.88])
       .pairBone('palpL', 'chest', [0.16, 3.0, 0.75], [0.3, 2.55, 1.15])
       .bone('spin', 'abd', [0, 1.7, -2.35], [0, 1.55, -2.5]);
@@ -803,7 +804,12 @@ export const WIDOW: Design = {
     b.pair(tube([[0.68,2.45,0.95],[0.68,2.34,0.99],[0.68,2.29,1.01]], [0.05,0.057,0.034], {radial:9}),
       {color:'#ac9c8c',shade:'#766a65',surface:'bone',bones:['handL']});
     b.pair(tube([[0.32, 3.28, 0.45], [0.62, 2.78, 0.75], [0.68, 2.38, 0.98]], [0.08, 0.07, 0.09], { radial: 9, capEnd: false }), { color: '#3a3342', shade: '#16121b', surface: 'cloth', bones: ['shoulderL', 'elbowL', 'handL', 'chest'] });
-    for (const dx of [-0.025, 0, 0.025]) b.pair(tube([[0.68 + dx, 2.32, 1.0], [0.69 + dx * 1.4, 2.18, 1.06], [0.7 + dx * 1.6, 2.06, 1.1]], [0.012, 0.009, 0.002], { radial: 4 }), { color: '#cfc8ba', surface: 'bone', bones: ['handL'] });
+    for(const [i,dx] of [-.035,0,.034].entries()){
+      const base:V3=[.68+dx,2.32,1],tip:V3=[.70+dx*1.6,2.06+i*.015,1.1];
+      b.pairBone('claw'+i+'L','handL',base,tip);
+      b.pair(tube([base,[.69+dx*1.4,2.18,1.06],tip],[.016,.012,.003],{radial:7}),
+        {color:'#cfc8ba',shade:'#766a65',surface:'bone',bones:['claw'+i+'L']});
+    }
     // Eight legs in plated segments: a swollen femur, a knuckled knee, a thin tibia and tarsus
     // ending in a hooked claw. Bristles rake backwards along each one.
     for (const k of LEGS) {
@@ -829,6 +835,9 @@ export const WIDOW: Design = {
   },
   animate(a: Anim) {
     const r = a.rig;
+    const gather=a.pose==='windup'?smooth(.08,.86,a.progress):0;
+    for(let i=0;i<3;i++) r.rotPair('claw'+i,-.13-i*.09-.49*gather);
+    r.rotPair('wrist',-.12-.3*gather,.16*gather);
     // A spider's gait: two alternating sets of four legs; it skitters sideways as easily as forward.
     const rage = a.anger ?? 0;
     const w = a.move * a.life, ph = a.phase * TAU;

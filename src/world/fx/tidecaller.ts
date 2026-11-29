@@ -60,7 +60,7 @@ function foamMaterial(): THREE.ShaderMaterial {
       uniform float uTime; uniform float uFade; uniform vec3 uFoam; varying vec2 vUv;
       void main() {
         float lace = 0.55 + 0.45 * sin(vUv.x * 90.0 - uTime * 16.0 + vUv.y * 9.0);
-        float edge = smoothstep(1.0, 0.55, vUv.y) * smoothstep(0.0, 0.12, vUv.y);
+        float edge = (1.0-smoothstep(0.55,1.0,vUv.y)) * smoothstep(0.0, 0.12, vUv.y);
         float tail = 1.0 - smoothstep(0.6, 1.0, vUv.x);
         gl_FragColor = vec4(uFoam, edge * lace * tail * 0.8 * uFade);
         #include <colorspace_fragment>
@@ -68,18 +68,18 @@ function foamMaterial(): THREE.ShaderMaterial {
   });
 }
 
-function grid(rows: number, cols: number): THREE.BufferGeometry {
+function grid(rows: number, cols: number, stripRows=rows): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   const count = rows * cols;
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
   const uv = new Float32Array(count * 2), index: number[] = [];
   for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
-    uv[(i * cols + j) * 2] = i / (rows - 1);
+    uv[(i * cols + j) * 2] = (i%stripRows) / (stripRows - 1);
     uv[(i * cols + j) * 2 + 1] = j / (cols - 1);
-    if (i < rows - 1 && j < cols - 1) {
+    if (i%stripRows < stripRows - 1 && j < cols - 1) {
       const a = i * cols + j, b = a + cols;
-      index.push(a, b, a + 1, a + 1, b, b + 1);
+      index.push(a,a+1,b,a+1,b+1,b);
     }
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -91,11 +91,16 @@ export function waterSerpent(color: THREE.Color) {
   const group = new THREE.Group();
   const water = waterMaterial(color), foam = foamMaterial();
   const body = new THREE.Mesh(grid(RINGS, RADIAL + 1), water);
-  const crests = new THREE.Mesh(grid(RINGS * 3, 2), foam);
+  const crests = new THREE.Mesh(grid(RINGS * 3, 2,RINGS), foam);
   body.frustumCulled = crests.frustumCulled = false;
   body.renderOrder = 4; crests.renderOrder = 5;
   const eyes = [glowSprite('#e6fffb', 0.34, undefined, 1), glowSprite('#e6fffb', 0.34, undefined, 1)];
   const headGlow = glowSprite(color.clone().lerp(WHITE, 0.3), 2.4, undefined, 0.35);
+  // Behind each eye a translucent gill fan flares when the current turns.
+  const fans=[-1,1].map(sign=>{
+    const fan=new THREE.Mesh(grid(8,3),foam);fan.renderOrder=5;fan.frustumCulled=false;group.add(fan);
+    return {sign,fan};
+  });
   group.add(body, crests, headGlow, ...eyes);
 
   const centres = Array.from({ length: RINGS }, () => new THREE.Vector3());
@@ -153,6 +158,21 @@ export function waterSerpent(color: THREE.Color) {
     tangent.subVectors(centres[0], centres[4]).normalize();
     side.crossVectors(tangent, WORLD_UP).normalize();
     up.crossVectors(side, tangent).normalize();
+    for(const {sign,fan} of fans){
+      const pts=fan.geometry.attributes.position;
+      for(let j=0;j<8;j++){
+        const u=j/7, sweep=Math.sin(u*Math.PI);
+        const root=centres[3].clone().lerp(centres[7],u);
+        root.addScaledVector(side,sign*thickness*.4);
+        const tip=root.clone().addScaledVector(side,sign*thickness*(.22+sweep*.61))
+          .addScaledVector(up,thickness*(.52-u*.9+.08*Math.sin(age*3+u*4)))
+          .addScaledVector(tangent,-thickness*(.23+.38*u));
+        pts.setXYZ(j*3,root.x,root.y,root.z);
+        pts.setXYZ(j*3+1,(root.x+tip.x)*.5,(root.y+tip.y)*.5+sweep*.04*thickness,(root.z+tip.z)*.5);
+        pts.setXYZ(j*3+2,tip.x,tip.y,tip.z);
+      }
+      pts.needsUpdate=true;
+    }
     eyes.forEach((eye, k) => {
       eye.position.copy(head).addScaledVector(side, (k ? 1 : -1) * 0.38 * thickness).addScaledVector(up, 0.26 * thickness);
       eye.material.opacity = fade * (head.y > terrainHeight(head.x, head.z) ? 1 : 0);
