@@ -54,6 +54,7 @@ export class Shot {
   readonly root = new THREE.Group();
   readonly actors = new Map<string, ActorState>();
   readonly trails: Trail[] = [];
+  afterPose?:()=>void;
   private readonly disposers: Array<() => void> = [];
   private readonly cues = new Set<string>();
   private readonly lookAt = new THREE.Vector3();
@@ -157,6 +158,7 @@ export class Shot {
       a.figure.update(dt, a.input);
       a.figure.lift.position.y += a.hover;
     }
+    this.afterPose?.();
     for (const t of this.trails) t.update(dt, this.camera.position);
   }
 

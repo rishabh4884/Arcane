@@ -56,6 +56,7 @@ export function namedRegion(name: string): RegionSpec {
     origin: { key: 'throne', depth: 0.4, set: 'origin', seed: 35 }, throne: { key: 'throne', depth: 1, set: 'throne', seed: 40 },
     dawn: { key: 'dawn', depth: 0, seed: 41 },
     bellfields: { key: 'throne', depth: 0.63, set: 'bellfields', seed: 39 },
+    bellrest: {key:'throne',depth:.64,seed:39},
     antlerhall: { key: 'deeps', depth: 0.85, set: 'antlerhall', seed: 29 },
     coils: { key: 'fen', depth: 0.9, set: 'coils', seed: 19 },
   };

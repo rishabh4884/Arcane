@@ -916,7 +916,7 @@ export class Encounter {
     const drop = THREE.MathUtils.clamp((this.modeTime - 5.4) / 1.02, 0, 1);
     if (descending) {
       p.set(-0.66,0,-10 + drop * 3.2).applyMatrix4(this.placement);
-      p.y = THREE.MathUtils.lerp(p.y,terrainHeight(p.x,p.z),drop) + 6.45 * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
+      p.y = THREE.MathUtils.lerp(p.y,terrainHeight(p.x,p.z),drop) + 4.88 * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
       a.altitude = 0;
     }
     const pin = a.snared > 0 ? Math.min(1, ((a.boss ? 1.25 : 3.65) - a.snared) * 5, a.snared * 3.6) : 0;

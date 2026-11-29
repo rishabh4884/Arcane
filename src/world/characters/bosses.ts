@@ -441,7 +441,18 @@ export const PALE_HERALD: Design = {
     b.pair(tube([[0.3, 3.34, 0.02], [0.5, 2.75, 0.12], [0.55, 2.28, 0.3]], [0.1, 0.09, 0.12], { radial: 10, capEnd: false }),
       { color: PALE, shade: '#7a756c', surface: 'cloth', bones: ['shoulderL', 'elbowL', 'wristL', 'chest'] });
     b.pair(ellipsoid([0.56, 2.14, 0.33], [0.04, 0.06, 0.03]), { color: '#9d978b', surface: 'bone', bones: ['handL'] });
-    for (const dx of [-0.025, 0, 0.025]) b.pair(tube([[0.56 + dx, 2.1, 0.35], [0.56 + dx * 1.4, 1.96, 0.4], [0.56 + dx * 1.6, 1.86, 0.42]], [0.011, 0.008, 0.002], { radial: 5 }), { color: '#a8a295', surface: 'bone', bones: ['handL'] });
+    // The taper of each phalanx carries through the knuckle as it curls round a cord.
+    for(const [i,dx] of [-0.047,-0.016,0.016,0.045].entries()){
+      const x=0.56+dx, length=[0.15,0.17,0.145,0.11][i];
+      const knuckle:V3=[x,2.105,0.345], mid:V3=[x+dx*.13,2.105-length*.53,0.36];
+      const tip:V3=[x+dx*.19,2.105-length,0.384];
+      b.pairBone('digit'+i+'L','handL',knuckle,mid).pairBone('tip'+i+'L','digit'+i+'L',mid,tip);
+      b.pair(tube([knuckle,mid,tip],[.016,.013,.006],{radial:7}),
+        {color:'#b9aea0',shade:'#827776',surface:'bone',bones:['digit'+i+'L','tip'+i+'L'],falloff:5});
+    }
+    b.pairBone('thumbL','handL',[.52,2.15,.34],[.487,2.07,.40]);
+    b.pair(tube([[.53,2.15,.34],[.49,2.11,.36],[.479,2.05,.39]],[.022,.017,.009],{radial:7}),
+      {color:'#b9aea0',surface:'bone',bones:['thumbL']});
     // The staff and its great bell.
     b.part(tube([[-0.56, 1.2, 0.34], [-0.57, 3.0, 0.38], [-0.58, 4.62, 0.42]], [0.03, 0.028, 0.025], { radial: 7, wobble: 0.1 }), { color: '#3b3229', surface: 'bark', bones: ['staff'] });
     b.part(tube([[-0.58, 4.62, 0.42], [-0.58, 4.66, 0.5], [-0.58, 4.58, 0.56]], [0.022, 0.02, 0.015], { radial: 6 }), { color: '#3b3229', surface: 'bark', bones: ['staff'] });
@@ -455,6 +466,10 @@ export const PALE_HERALD: Design = {
     r.pos('hips', 0, 0.15 + Math.sin(a.t * 0.9 + a.seed * 4) * 0.06 * a.life, 0);
     r.rot('spine', 0.1 * a.fwd * a.move, 0, -0.15 * a.side * a.move - a.turn * 0.04);
     r.rot('tail1', 0.25 * a.fwd * a.move - a.swayF * 0.4, 0, 0.3 * a.side * a.move + a.swayS * 0.4).rot('tail2', 0.25 * a.fwd * a.move - a.swayF * 0.5, 0, 0.3 * a.side * a.move + a.swayS * 0.5);
+    for(let i=0;i<4;i++){
+      r.rot('digit'+i+'R',-.48-i*.08).rot('tip'+i+'R',-.38);
+      r.rot('digit'+i+'L',-.09-i*.065-.07*Math.sin(a.t*1.6+i)*a.life);
+    }
     idleLife(a, 0.6);
     lookAt(a, 1, 0.7);
     blink(a, 99);
