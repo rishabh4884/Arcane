@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { butterflies, flowerField, hangingLantern, lanternFlower, rootThrone } from '../cutscene/cast.ts';
 import { LEVELS, type LevelDef, type Mood } from '../game/campaign.ts';
 import type { ForestEnvironment } from './ForestEnvironment.ts';
-import type { ParticleSystem } from './particles.ts';
+import type { Particle, ParticleSystem } from './particles.ts';
 import { ellipsoid, fbm3, lathe, mulberry, tube, type V3 } from './rig/Body.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
 import { terrainHeight, type Obstacle } from './spatial.ts';
@@ -190,6 +190,12 @@ export class Regions {
     if (spec.set) this.set(spec.set, rng);
     if (spec.route) this.trail(spec, spec.route, rng);
     if (DRAWN_LOOK) drawn(this.group);
+  }
+
+  placeLandmark(piece:SetPiece, seed:number, matrix:THREE.Matrix4):void {
+    this.set(piece,mulberry(seed));
+    if (DRAWN_LOOK) drawn(this.group);
+    this.group.applyMatrix4(matrix);
   }
 
   update(dt: number): void {
@@ -550,6 +556,11 @@ export class Regions {
 
   /* ── set pieces ── */
 
+  private landmarkParticle(particle:Particle):void {
+    const p=this.group.localToWorld(new THREE.Vector3(particle.x,particle.y,particle.z));
+    this.particles.emit({...particle,x:p.x,y:p.y,z:p.z});
+  }
+
   private set(piece: SetPiece, rng: () => number): void {
     const wood = std('#4a3826'), cloth = std('#6a3a34', { side: THREE.DoubleSide }), stone = std('#6e6b66', { flat: true });
     switch (piece) {
@@ -613,7 +624,7 @@ export class Regions {
         fire.position.set(fx, fy + 0.9, fz);
         this.add(fire);
         this.animated.push((t) => { fire.material.opacity = 0.65 + Math.sin(t * 13) * 0.1 + Math.sin(t * 7.3) * 0.08; });
-        this.emitter(30, (r) => this.particles.emit({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
+        this.emitter(30, (r) => this.landmarkParticle({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
         break;
       }
       case 'bower': case 'loom': {
@@ -715,7 +726,7 @@ export class Regions {
       }
       case 'gallery': {
         // Extra glowworms in a low cloud over the clearing.
-        this.emitter(20, (r) => { const q = ringPoint(r, 0, 20, false); this.particles.emit({ x: q.x, y: q.y + 3 + r() * 5, z: q.z, vx: 0, vy: 0.02, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.05, sizeEnd: 0.02, ttl: 5, drag: 0.1, style: 'glow', fadeIn: 1 }); });
+        this.emitter(20, (r) => { const q = ringPoint(r, 0, 20, false); this.landmarkParticle({ x: q.x, y: q.y + 3 + r() * 5, z: q.z, vx: 0, vy: 0.02, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.05, sizeEnd: 0.02, ttl: 5, drag: 0.1, style: 'glow', fadeIn: 1 }); });
         break;
       }
       case 'lanterns': {
@@ -739,7 +750,7 @@ export class Regions {
           this.add(f);
           const ph = rng() * 6;
           this.animated.push((t) => { f.material.opacity = 0.45 + Math.sin(t * 9 + ph) * 0.12; f.scale.setScalar(1.4 + Math.sin(t * 6 + ph) * 0.15); });
-          this.emitter(5, (r) => this.particles.emit({ x: p.x + (r() - 0.5) * 0.4, y: p.y + 0.5, z: p.z + (r() - 0.5) * 0.4, vx: 0, vy: 0.9 + r(), vz: 0, color: new THREE.Color('#bfeeff'), size: 0.12, sizeEnd: 0.01, ttl: 1, drag: 0.5, style: 'glow' }));
+          this.emitter(5, (r) => this.landmarkParticle({ x: p.x + (r() - 0.5) * 0.4, y: p.y + 0.5, z: p.z + (r() - 0.5) * 0.4, vx: 0, vy: 0.9 + r(), vz: 0, color: new THREE.Color('#bfeeff'), size: 0.12, sizeEnd: 0.01, ttl: 1, drag: 0.5, style: 'glow' }));
         }
         break;
       }

@@ -239,7 +239,10 @@ export class Encounter {
     return true;
   }
 
-  startLevel(level: LevelDef): void {
+  private readonly placement=new THREE.Matrix4();
+  private heading=0;
+  startLevel(level: LevelDef, placement?:THREE.Matrix4, heading=0): void {
+    this.placement.identity(); if(placement) this.placement.copy(placement); this.heading=heading;
     if (this.disposed) return;
     this.stop();
     this.level = level;
@@ -320,14 +323,16 @@ export class Encounter {
         this.flankTarget = undefined;
         return null;
       }
-      const angle = Math.atan2(dx, -dz);
+      const raw = Math.atan2(dx, -dz)-this.heading;
+      const angle = Math.atan2(Math.sin(raw),Math.cos(raw));
       if (Math.abs(angle) > 0.47 && distance < nearest) { best = a; nearest = distance; }
     }
     this.flankTarget ??= best;
     if (!this.flankTarget) return null;
     this.flankSeen = true;
     const target = this.flankTarget.figure.group.position;
-    return Math.atan2(target.x - this.camera.position.x, this.camera.position.z - target.z);
+    const raw=Math.atan2(target.x - this.camera.position.x, this.camera.position.z - target.z)-this.heading;
+    return Math.atan2(Math.sin(raw),Math.cos(raw));
   }
 
   /** Tilt toward low threats before they pass under the edge of the frame. */
@@ -360,7 +365,7 @@ export class Encounter {
     // The two surviving eggs sit sheltered under opposite sides of the old root.
     if (level.boss === 'widow' && !level.trial) {
       for (const [i, x] of [-3.65, -2.15].entries()) {
-        const at = new THREE.Vector3(x, 0, -7.8 - i * 0.8);
+        const at = new THREE.Vector3(x, 0, -7.8 - i * 0.8).applyMatrix4(this.placement);
         moveOnGround(at, 0, 0, this.obstacles);
         at.y -= EYE_HEIGHT;
         this.spawn('egg', 'front', 900 + i, false, at);
@@ -440,7 +445,7 @@ export class Encounter {
     else if (boss) { x = (r() - 0.5) * 4; z = -24 - r() * 4; }
     else if (from === 'left' || from === 'right') { x = (from === 'left' ? -1 : 1) * (22 + r() * 5); z = -10 + r() * 16; }
     else { x = (r() - 0.5) * 30; z = -18 - r() * 18; }
-    const p = new THREE.Vector3(x, 0, z);
+    const p = new THREE.Vector3(x, 0, z).applyMatrix4(this.placement);
     moveOnGround(p, 0, 0, this.obstacles);
     for (const o of this.obstacles) {
       const d = Math.hypot(p.x - o.x, p.z - o.z), min = o.radius + radius + 0.6;
@@ -460,7 +465,7 @@ export class Encounter {
     const figure = new Character(DESIGNS[kind], Math.random());
     if (elder) { figure.group.scale.setScalar(1.18); figure.overrides.eyes = 2.4; }
     const position = at?.clone() ?? this.spawnPoint(from, slot, spec.radius, boss);
-    if (kind === 'herald' && boss && !level?.trial) position.set(-0.66, terrainHeight(-0.66, -10), -10);
+    if (kind === 'herald' && boss && !level?.trial) position.set(-0.66, 0, -10).applyMatrix4(this.placement);
     figure.group.position.copy(position);
     figure.setYaw(Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z));
     figure.awaken(kind === 'herald' && !level?.trial ? 0.12 : boss ? 2.6 : 1.4);
@@ -877,9 +882,9 @@ export class Encounter {
     let faceYaw: number | null = Math.atan2(dx, dz);
     const speaking = a === this.boss && a.state.alive && this.mode === 'boss-intro' && !this.level?.trial;
     const line = speaking ? BOSS_DIALOGUE[a.kind]?.[this.dialogueIndex] : undefined;
-    const entering = speaking && a.kind === 'widow' && this.dialogueIndex < 2 && p.x > 3.2;
+    const entering = speaking && a.kind === 'widow' && this.dialogueIndex < 2 && this.scratch.copy(p).sub(this.camera.position).dot(this.scratch2.set(Math.cos(this.heading),0,Math.sin(this.heading))) > 3.2;
     if (entering) {
-      a.velocity.set(-1.48, 0, 0.58);
+      a.velocity.set(-1.48, 0, 0.58).applyAxisAngle(UP,-this.heading);
       moveOnGround(p, a.velocity.x * dt, a.velocity.z * dt, this.obstacles);
       p.y -= EYE_HEIGHT;
       faceYaw = Math.atan2(a.velocity.x, a.velocity.z);
@@ -910,8 +915,8 @@ export class Encounter {
     const descending = speaking && a.kind === 'herald' && this.modeTime < 7.2;
     const drop = THREE.MathUtils.clamp((this.modeTime - 5.4) / 1.02, 0, 1);
     if (descending) {
-      p.z = -10 + drop * 3.2;
-      p.y = terrainHeight(p.x,p.z) + 6.45 * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
+      p.set(-0.66,0,-10 + drop * 3.2).applyMatrix4(this.placement);
+      p.y = THREE.MathUtils.lerp(p.y,terrainHeight(p.x,p.z),drop) + 6.45 * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
       a.altitude = 0;
     }
     const pin = a.snared > 0 ? Math.min(1, ((a.boss ? 1.25 : 3.65) - a.snared) * 5, a.snared * 3.6) : 0;
@@ -1120,7 +1125,7 @@ export class Encounter {
       }
       case 'blink': {
         const r = Math.random();
-        const to = new THREE.Vector3((r - 0.5) * 20, 0, -8 - Math.random() * 14);
+        const to = new THREE.Vector3((r - 0.5) * 20, 0, -8 - Math.random() * 14).applyMatrix4(this.placement);
         moveOnGround(to, 0, 0, this.obstacles);
         to.y = terrainHeight(to.x, to.z);
         a.blink = { age: 0, to, moved: false };

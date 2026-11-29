@@ -361,8 +361,10 @@ export class Game {
       this.progress.markSeen(level.after);
     }
     const next = levelById(level.id + 1);
-    if (next) await this.playLevel(next);
-    else this.toMenu();
+    if (!next) { this.toMenu(); return; }
+    this.setBody('level');
+    await this.deps.world.followRoad(next,()=>this.run===run,()=>this.state!=='level'||document.hidden);
+    if(this.run===run) await this.playLevel(next);
   }
 
   private lost(): void {

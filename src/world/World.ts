@@ -21,7 +21,8 @@ import { CasterView, worldInputBlocked } from './CasterView.ts';
 import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from './spatial.ts';
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
 import { SPELL_LIGHT_COUNT } from './LanternLighting.ts';
-import { trailPoint, chapterOf, type LevelDef, type Mood } from '../game/campaign.ts';
+import { checkpointProgress, encounterMatrix, trailFrame, trailTread } from './journeyFrame.ts';
+import { LEVELS, chapterOf, type LevelDef, type Mood } from '../game/campaign.ts';
 import type { EncounterSnapshot } from './Encounter.ts';
 import { lerpMood, MOODS, moodState, type MoodState } from './moods.ts';
 import { namedRegion, regionFor, Regions, INK_LIGHT, paintedAir } from './regions.ts';
@@ -252,7 +253,7 @@ export class World {
     this.moonCatcher = moon.find((o) => o.name === 'Moon shadow catcher') ?? null;
     this.scene.add(...moon);
     this.regions = new Regions(this.environment, this.particles, this.mist);
-    this.scene.add(this.regions.group);
+    this.scene.add(this.regions.group,this.tread);
     // A fixed pool of spell lights: adding or removing lights would recompile every lit shader.
     for (let i = 0; i < LIGHT_POOL; i++) {
       const light = new THREE.PointLight('#ffffff', 0, 10, 2);
@@ -303,7 +304,8 @@ export class World {
         this.shake(0.2 + event.anger * 0.3);
       } else if (event.type === 'wave-clear' && !this.encounter.currentLevel?.trial) {
         const hop = (event.index + (this.encounter.currentLevel?.id ?? 0)) % 3 === 0;
-        this.controls.advance(hop ? 6.4 : 4.3, hop ? 2.05 : 2.65, hop);
+        this.controls.advance(0, hop ? 2.05 : 2.65, hop);
+        this.roadGoal=Math.min(this.roadEnd,this.roadGoal+0.17/(LEVELS.length-1));
       } else if (event.type === 'encounter' && event.mode === 'active') {
         this.clearStuckArrows();
       }
@@ -340,6 +342,8 @@ export class World {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
     this.secrets.forEach(s => s.dispose());
+    for(const landmark of this.landmarks.values()) landmark.clear();
+    this.tread.geometry.dispose(); this.tread.material.dispose();
     this.controls.dispose();
     this.encounter.dispose();
     this.environment.dispose();
@@ -548,13 +552,20 @@ export class World {
     this.endCinematic();
     this.ambient = false;
     this.controls.reset();
-    if (!level.trial && level.kind !== 'final') this.controls.advance(level.id === 1 ? 1.5 : 3.7, 2.5, false);
     this.clearStuckArrows();
     this.setMood(mood, 1.5);
-    this.regions.apply(regionFor(level));
-    // Remnants belong to the clearing where they landed.
-    this.secrets.forEach(s => s.dispose()); this.secrets.clear();
-    this.encounter.startLevel(level);
+    if (level.trial) {
+      this.hideJourney(); this.regions.apply(regionFor(level));
+      this.encounter.startLevel(level); return;
+    }
+    const progress=checkpointProgress(level.id);
+    this.roadNow=this.roadGoal=progress;
+    this.roadEnd=Math.min(1,progress+0.65/(LEVELS.length-1));
+    this.stageRoad(level,progress);
+    const frame=trailFrame(progress);
+    this.controls.anchor(frame.x,frame.z,frame.heading);
+    this.controls.update(0,[],true,0);
+    this.encounter.startLevel(level,encounterMatrix(progress),frame.heading);
   }
 
   stopLevel(): void { this.encounter.stop(); this.clearStuckArrows(); }
@@ -579,21 +590,75 @@ export class World {
     return true;
   }
 
-  private walkCheckpoint = 0;
-  exploreTrail(progress: number, yaw: number, level: LevelDef): void {
-    if (this.walkCheckpoint !== level.id || this.regions.key !== this.walkRegion) {
-      this.regions.apply(regionFor(level)); this.setMood(chapterOf(level).mood, 1.6);
-      this.walkCheckpoint = level.id; this.walkRegion = this.regions.key;
+  private readonly tread=trailTread();
+  private roadNow=0;
+  private roadGoal=0;
+  private roadEnd=0;
+  private roadLevel?:LevelDef;
+  private landmarks=new Map<number,Regions>();
+
+  private hideJourney():void {
+    this.roadLevel=undefined; this.tread.visible=false;
+    for(const landmark of this.landmarks.values()) landmark.group.visible=false;
+  }
+
+  private stageRoad(level:LevelDef,progress:number):void {
+    const region=regionFor(level);
+    this.regions.apply({key:region.key,depth:0.45,seed:level.chapter*7919});
+    if(this.roadLevel?.chapter!==level.chapter) this.setMood(chapterOf(level).mood,1.6);
+    this.roadLevel=level; this.tread.visible=true;
+    const camera=trailFrame(progress);
+    for(const stop of LEVELS) {
+      const key=regionFor(stop).set;
+      if(!key) continue;
+      const matrix=encounterMatrix(checkpointProgress(stop.id));
+      if(stop.boss!=='herald') {
+        const frame=trailFrame(checkpointProgress(stop.id));
+        const scale=stop.kind==='final'?0.67:0.42;
+        matrix.scale(new THREE.Vector3(scale,scale,scale));
+        const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
+        matrix.elements[13]=terrainHeight(centre.x,centre.z);
+        // Small landmarks sit beside their reach, leaving the tread free.
+        matrix.elements[12]+=Math.cos(frame.heading)*3.8;
+        matrix.elements[14]+=Math.sin(frame.heading)*3.8;
+      }
+      const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
+      const near=Math.hypot(centre.x-camera.x,centre.z-camera.z)<30;
+      let landmark=this.landmarks.get(stop.id);
+      if(near && !landmark){
+        landmark=new Regions(this.environment,this.particles,this.mist);
+        landmark.placeLandmark(key,stop.id*7919,matrix);
+        this.landmarks.set(stop.id,landmark); this.scene.add(landmark.group);
+      }
+      if(landmark) landmark.group.visible=near;
     }
-    const [x,z] = trailPoint(progress), [aheadX,aheadZ] = trailPoint(Math.min(1,progress+0.0002));
-    const [backX,backZ] = trailPoint(Math.max(0,progress-0.0002));
-    const heading = Math.atan2(aheadX-backX, backZ-aheadZ) + yaw;
-    const p = this.camera.position;
-    p.set((x-50)*1.24,0,(z-50)*1.24); p.y = terrainHeight(p.x,p.z)+1.85;
-    this.camera.lookAt(p.x+Math.sin(heading)*12,p.y-0.25,p.z-Math.cos(heading)*12);
+  }
+
+  exploreTrail(progress:number,yaw:number,level:LevelDef):void {
+    if(this.roadLevel!==level) this.stageRoad(level,progress);
+    const frame=trailFrame(progress);
+    const p=this.camera.position;
+    p.set(frame.x,terrainHeight(frame.x,frame.z)+1.85,frame.z);
+    p.y+=this.secrets.get('darshil')?.crossingHeight(p) ?? 0;
+    this.camera.lookAt(p.x+Math.sin(frame.heading+yaw)*12,p.y-0.25,p.z-Math.cos(frame.heading+yaw)*12);
     this.camera.updateMatrixWorld(true);
   }
-  private walkRegion = '';
+
+  async followRoad(next:LevelDef,active:()=>boolean,paused:()=>boolean):Promise<void> {
+    const from=this.roadNow,to=checkpointProgress(next.id);
+    let t=0,last=performance.now();
+    while(t<1 && active()){
+      const now=await new Promise<number>(resolve=>requestAnimationFrame(resolve));
+      if(!active()) return;
+      if(!paused()) {
+        t=Math.min(1,t+Math.min(0.1,(now-last)/1000)/3.6);
+        this.roadNow=THREE.MathUtils.lerp(from,to,t*t*(3-2*t));
+        const level=LEVELS[Math.round(this.roadNow*(LEVELS.length-1))];
+        this.exploreTrail(this.roadNow,0,level);
+      }
+      last=now;
+    }
+  }
 
   snapshot(): EncounterSnapshot { return this.encounter.snapshot(); }
 
@@ -612,7 +677,10 @@ export class World {
   /** The menu's slow drift through the wood. */
   setAmbient(on: boolean): void {
     this.ambient = on;
-    if (on) this.immunity = 0;
+    if (on) {
+      this.immunity=0; this.hideJourney();
+      this.secrets.forEach(s=>s.dispose()); this.secrets.clear();
+    }
     if (!on) this.controls.reset();
   }
 
@@ -637,6 +705,8 @@ export class World {
   private cinematicCamera?: {position: THREE.Vector3; rotation: THREE.Quaternion; fov: number};
   beginCinematic(): Stage {
     this.cinematicCamera = {position:this.camera.position.clone(), rotation:this.camera.quaternion.clone(), fov:this.camera.fov};
+    this.tread.visible=false;
+    for(const landmark of this.landmarks.values()) landmark.group.visible=false;
     this.encounter.group.visible = false;
     this.ambient = false;
     const stage: Stage = {
@@ -658,6 +728,7 @@ export class World {
   endCinematic(): void {
     if (!this.cinematic) return;
     this.cinematic = null;
+    if(this.roadLevel) this.stageRoad(this.roadLevel,this.roadNow);
     this.encounter.group.visible = true;
     const saved = this.cinematicCamera;
     if (saved) {
@@ -1046,6 +1117,9 @@ export class World {
     this.updateMood(dt);
     if (this.ambient && !this.cinematic) this.driftCamera(dt);
     if (!paused && !this.cinematic && !this.ambient && this.encounter.active && !this.encounter.currentLevel?.trial) {
+      this.roadNow=THREE.MathUtils.damp(this.roadNow,this.roadGoal,1.6,dt);
+      const frame=trailFrame(this.roadNow);
+      this.controls.anchor(frame.x,frame.z,frame.heading);
       const bearing = this.encounter.flankBearing();
       this.controls.lookAside(bearing ?? 0);
       this.controls.update(dt, this.environment.obstacles, this.reducedMotion.matches, this.encounter.groundThreat() - this.encounter.treetopGaze * 2);
@@ -1055,9 +1129,10 @@ export class World {
     const stillness = 1 - this.hush * 0.93;
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
     this.regions.update(dt * stillness);
+    for(const landmark of this.landmarks.values()) if(landmark.group.visible) landmark.update(dt*stillness);
     const field = !this.ambient && !this.cinematic && !!this.encounter.currentLevel;
     for (const secret of this.secrets.values()) {
-      secret.group.visible = field;
+      secret.group.visible = !this.cinematic && !this.ambient && (!!this.roadLevel || field);
       if (field && !paused) secret.update(dt);
     }
     if (field && !paused) {
