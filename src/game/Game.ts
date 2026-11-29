@@ -356,7 +356,7 @@ export class Game {
     this.deps.world.stopLevel();
     if (level.after && SCRIPTS[level.after]) {
       this.setBody('cutscene');
-      await this.cutscenes.play(SCRIPTS[level.after]);
+      await this.cutscenes.play(SCRIPTS[level.after], true);
       if (this.run !== run) return;
       this.progress.markSeen(level.after);
     }

@@ -22,6 +22,8 @@ import { CasterView, worldInputBlocked } from './CasterView.ts';
 import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from './spatial.ts';
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
 import { SPELL_LIGHT_COUNT } from './LanternLighting.ts';
+import type { CameraKey } from '../cutscene/Cutscene.ts';
+import { fieldStage } from '../cutscene/fieldStage.ts';
 import { trailPlants } from './trailPlants.ts';
 import { checkpointProgress, encounterMatrix, trailFrame, trailTread } from './journeyFrame.ts';
 import { LEVELS, chapterOf, type LevelDef, type Mood } from '../game/campaign.ts';
@@ -73,8 +75,9 @@ function createMoonShadows(): THREE.Object3D[] {
 export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  particles: Particles;
-  mist: Particles;
+  particles: Pick<Particles,'emit'|'burst'>;
+  mist: Pick<Particles,'emit'|'burst'>;
+  field?: {ground(x:number,z:number):number;begin():void;finish():void;dispose():void};
   light(position: THREE.Vector3, color: THREE.Color, intensity: number, duration: number, distance?: number): void;
   illuminate(slot: number, position: THREE.Vector3, color: THREE.Color, level: number, radius: number): void;
   shake(amount: number): void;
@@ -293,6 +296,7 @@ export class World {
         this.hitStop = Math.max(this.hitStop, event.critical ? 0.07 : 0.05);
         this.shake(event.critical ? 0.12 : 0.08);
       } else if (event.type === 'enemy-death') {
+        if(event.boss && this.roadLevel) this.fallen=event.position.clone();
         this.hitStop = Math.max(this.hitStop, event.boss ? 0.35 : 0.06);
         this.releaseSpirit(event.position, event.height);
       } else if (event.type === 'screech' && event.source === 'widow') {
@@ -562,6 +566,7 @@ export class World {
       this.encounter.startLevel(level); return;
     }
     const progress=checkpointProgress(level.id);
+    this.fallen=undefined;
     this.roadNow=this.roadGoal=progress;
     this.roadEnd=Math.min(1,progress+0.65/(LEVELS.length-1));
     this.stageRoad(level,progress);
@@ -613,6 +618,7 @@ export class World {
   private roadGoal=0;
   private roadEnd=0;
   private roadLevel?:LevelDef;
+  private fallen?:THREE.Vector3;
   private landmarks=new Map<number,Regions>();
 
   private hideJourney():void {
@@ -721,10 +727,13 @@ export class World {
 
   /** Hand the camera and the stage to a cutscene. */
   private cinematicCamera?: {position: THREE.Vector3; rotation: THREE.Quaternion; fov: number};
-  beginCinematic(): Stage {
+  beginCinematic(focus?:readonly [number,number],shots:readonly CameraKey[]=[]): Stage {
+    const onTrail=focus && this.roadLevel && this.fallen;
     this.cinematicCamera = {position:this.camera.position.clone(), rotation:this.camera.quaternion.clone(), fov:this.camera.fov};
-    this.tread.visible=this.understory.visible=false;
-    for(const landmark of this.landmarks.values()) landmark.group.visible=false;
+    if(!onTrail){
+      this.tread.visible=this.understory.visible=false;
+      for(const landmark of this.landmarks.values()) landmark.group.visible=false;
+    }
     this.encounter.group.visible = false;
     this.ambient = false;
     const stage: Stage = {
@@ -739,12 +748,13 @@ export class World {
       flash: (color, strength) => this.feedback.flash(color, strength),
       setMood: (mood, seconds) => this.setMood(mood, seconds),
     };
-    this.cinematic = stage;
-    return stage;
+    this.cinematic = onTrail ? fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,[...this.landmarks.values()].filter(l=>l.group.visible).map(l=>l.group)) : stage;
+    return this.cinematic;
   }
 
   endCinematic(): void {
     if (!this.cinematic) return;
+    this.cinematic.field?.dispose();
     this.cinematic = null;
     if(this.roadLevel) this.stageRoad(this.roadLevel,this.roadNow);
     this.encounter.group.visible = true;
@@ -1151,7 +1161,7 @@ export class World {
     fracture.value.z=0;
     const field = !this.ambient && !this.cinematic && !!this.encounter.currentLevel;
     for (const secret of this.secrets.values()) {
-      secret.group.visible = !this.cinematic && !this.ambient && (!!this.roadLevel || field);
+      secret.group.visible = (!this.cinematic || !!this.cinematic.field) && !this.ambient && (!!this.roadLevel || field);
       if (field && !paused) secret.update(dt);
       if(secret.group.visible && secret.kind==='darshil') fracture.value.set(secret.site.x,secret.site.z,secret.aperture);
     }

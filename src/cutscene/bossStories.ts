@@ -25,7 +25,7 @@ const palm = (s: Shot) => s.get('hands').bones.handR.localToWorld(new THREE.Vect
 const luminance = new THREE.Color('#ffd684');
 
 const widowGift: Script = {
-  id: 'widow-gift', region: 'loom', mood: 'deeps', duration: 18,
+  id: 'widow-gift', fallenAt:[0,-9], region: 'loom', mood: 'deeps', duration: 18,
   camera: [
     { t: 0, p: G(1.65, 1.07, -3.2), l: G(0, 1.2, -8.7), fov: 58 },
     { t: 8, p: G(1.4, 0.91, -4.2), l: G(0, 1.15, -8.4), fov: 54 },
@@ -90,7 +90,7 @@ const widowGift: Script = {
 const widowDrops = new WeakMap<Shot, Array<{ bead: THREE.Mesh; ribbon: Trail }>>();
 
 const graelGift: Script = {
-  id: 'grael-gift', region: 'heartwood', mood: 'fen', duration: 17,
+  id: 'grael-gift', fallenAt:[0,-11], region: 'heartwood', mood: 'fen', duration: 17,
   camera: [
     { t: 0, p: G(3, 2.1, -1), l: G(0, 2.9, -11), fov: 58 },
     { t: 6.5, p: G(1.8, 1.55, -1.7), l: G(0, 1.03, -10), fov: 55 },
@@ -145,7 +145,7 @@ const graelGift: Script = {
 const blooms = new WeakMap<Shot, { garden: Array<ReturnType<typeof lanternFlower>>; from: THREE.Vector3; honey: ReturnType<Shot['lumen']> }>();
 
 const stagFall: Script = {
-  id: 'stag-fall', region: 'antlerhall', mood: 'deeps', duration: 14,
+  id: 'stag-fall', fallenAt:[0,-9], region: 'antlerhall', mood: 'deeps', duration: 14,
   camera: [
     { t: 0, p: G(4.1, 1.1, -3), l: G(0, 1.1, -9), fov: 57 },
     { t: 9, p: G(3.2, 1.7, -4), l: G(0, 3.3, -9), fov: 55 },
@@ -189,7 +189,7 @@ const stagFall: Script = {
 const riverSouls = new WeakMap<Shot, ReturnType<typeof waterSerpent>>();
 
 const fenwyrmFall: Script = {
-  id: 'fenwyrm-fall', region: 'coils', mood: 'fen', duration: 15,
+  id: 'fenwyrm-fall', fallenAt:[0,-8], region: 'coils', mood: 'fen', duration: 15,
   camera: [
     { t: 0, p: G(5.8, 1.75, -3.8), l: G(0, 0.85, -8.1), fov: 58 },
     { t: 8, p: G(4.8, 1.55, -3.1), l: G(-2, 1.85, -9), fov: 57 },
@@ -273,7 +273,7 @@ const emptyBowls: Script = {
 };
 
 const gorrikFall: Script = {
-  id: 'gorrik-fall', region: 'edge', mood: 'edge', duration: 12,
+  id: 'gorrik-fall', fallenAt:[0,-8], region: 'edge', mood: 'edge', duration: 12,
   camera: [
     { t: 0, p: G(2.3, 1.6, -3.9), l: G(0, 1.5, -8), fov: 53 },
     { t: 12, p: G(1.4, 1.15, -4.8), l: G(0, 0.8, -8), fov: 50 },
@@ -354,7 +354,7 @@ const heraldMemory: Script = {
 };
 
 const heraldFall: Script = {
-  id: 'herald-fall', region: 'bellrest', mood: 'throne', duration: 15,
+  id: 'herald-fall', fallenAt:[.24,-9.25], region: 'bellrest', mood: 'throne', duration: 15,
   camera: [
     { t:0, p:G(2.9,1.22,-4.6), l:G(0,0.6,-7.4), fov:52 },
     { t:4.9, p:G(2.35,1.10,-4.75), l:G(-0.04,0.65,-7.35), fov:48 },

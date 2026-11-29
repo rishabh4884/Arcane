@@ -202,7 +202,7 @@ const MATRON: Script = {
 };
 
 const MATRON_FALL: Script = {
-  id: 'matron-fall', region: 'bower', duration: 21, mood: 'edge',
+  id: 'matron-fall', fallenAt:[0,-11], region: 'bower', duration: 21, mood: 'edge',
   camera: [
     { t: 0, p: G(0, 1.7, -3), l: G(0, 2.6, -11), fov: 48 },
     { t: 6, p: G(0.5, 1.8, -4.5), l: G(0, 2.6, -11), fov: 42 },
@@ -617,7 +617,7 @@ const KING: Script = {
 /* ═══════════════════════════════════ THE ENDING ═══════════════════════════════════ */
 
 const ENDING: Script = {
-  id: 'ending', region: 'throne', duration: 48, mood: 'throne', toMood: { mood: 'dawn', at: 11, seconds: 8 }, fadeOut: false,
+  id: 'ending', fallenAt:[0,-12], region: 'throne', duration: 48, mood: 'throne', toMood: { mood: 'dawn', at: 11, seconds: 8 }, fadeOut: false,
   camera: [
     { t: 0, p: G(0, 1.8, 2), l: G(0, 5, -12), fov: 50 },
     { t: 10, p: G(0, 2.6, 8), l: G(0, 9, -12), fov: 58 },

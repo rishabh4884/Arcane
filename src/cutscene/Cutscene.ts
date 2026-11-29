@@ -31,6 +31,7 @@ export interface Script {
   /** The place it is staged in (see world/regions.ts). */
   region?: string;
   memory?: boolean;
+  fallenAt?:readonly [number,number];
   sounds?: Array<{ at: number; kind: StorySound }>;
   /** Mood to settle into while it plays (the ending turns to dawn). */
   toMood?: { mood: Mood; at: number; seconds: number };
@@ -67,8 +68,8 @@ export class Shot {
 
   get camera(): THREE.PerspectiveCamera { return this.stage.camera; }
 
-  ground(x: number, z: number): number { return terrainHeight(x, z); }
-  at(x: number, z: number, lift = 0): THREE.Vector3 { return new THREE.Vector3(x, terrainHeight(x, z) + lift, z); }
+  ground(x: number, z: number): number { return this.stage.field?.ground(x,z) ?? terrainHeight(x,z); }
+  at(x: number, z: number, lift = 0): THREE.Vector3 { return new THREE.Vector3(x, this.ground(x,z) + lift, z); }
 
   /** Place a character on the ground (or hovering) facing `yaw`. */
   actor(key: string, design: Design, x: number, z: number, yaw = 0, hover = 0, seed = Math.random()): Character {
@@ -108,7 +109,7 @@ export class Shot {
     const distance = u < ramp ? u*u/(2*ramp) : u > 1-ramp ? 1-ramp-(1-u)**2/(2*ramp) : u-ramp/2;
     const fraction = distance/(1-ramp);
     const x = from[0] + (to[0] - from[0]) * fraction, z = from[1] + (to[1] - from[1]) * fraction;
-    a.figure.group.position.set(x, terrainHeight(x, z), z);
+    a.figure.group.position.set(x, this.ground(x,z), z);
     const moving = this.t > t0 && this.t < t1;
     const speed = Math.hypot(to[0] - from[0], to[1] - from[1]) / (t1 - t0);
     if (moving) {
@@ -145,6 +146,10 @@ export class Shot {
     const cam = this.camera;
     cam.position.set(a.p[0] + (b.p[0] - a.p[0]) * u, a.p[1] + (b.p[1] - a.p[1]) * u, a.p[2] + (b.p[2] - a.p[2]) * u);
     this.lookAt.set(a.l[0] + (b.l[0] - a.l[0]) * u, a.l[1] + (b.l[1] - a.l[1]) * u, a.l[2] + (b.l[2] - a.l[2]) * u);
+    if(this.stage.field){
+      // Hold the lens above uphill terrain without moving the action off its mark.
+      cam.position.y=Math.max(cam.position.y,this.ground(cam.position.x,cam.position.z)+.43);
+    }
     const fov = (a.fov ?? 50) + ((b.fov ?? a.fov ?? 50) - (a.fov ?? 50)) * u;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     cam.lookAt(this.lookAt);
@@ -154,7 +159,7 @@ export class Shot {
   update(dt: number): void {
     for (const a of this.actors.values()) {
       const p = a.figure.group.position;
-      a.input.groundY = terrainHeight(p.x, p.z) + a.hover;
+      a.input.groundY = this.ground(p.x,p.z) + a.hover;
       a.figure.update(dt, a.input);
       a.figure.lift.position.y += a.hover;
     }
@@ -221,7 +226,7 @@ export class CutscenePlayer {
 
   get active(): boolean { return this.playing; }
 
-  async play(script: Script): Promise<void> {
+  async play(script: Script, atEncounter = false): Promise<void> {
     if (this.playing) return Promise.resolve();
     // `?nocutscenes` (and benchmark runs) go straight from level to level.
     if (SKIP_ALL) return Promise.resolve();
@@ -240,10 +245,10 @@ export class CutscenePlayer {
     this.title.replaceChildren();
     this.onUi?.('story');
     // The scene's own painted backgrounds start loading at once; the opening fade covers them.
-    const backgrounds = Promise.race([this.world.preparePaintedShots(script.id), new Promise<void>((r) => window.setTimeout(r, 4000))]);
-    const stage = this.world.beginCinematic();
+    const stage = this.world.beginCinematic(atEncounter ? script.fallenAt : undefined,script.camera);
+    const backgrounds = stage.field ? Promise.resolve() : Promise.race([this.world.preparePaintedShots(script.id), new Promise<void>((r) => window.setTimeout(r, 4000))]);
     stage.setMood(script.mood, 0.01);
-    this.world.setRegion(script.region ?? 'edge');
+    if(!stage.field) this.world.setRegion(script.region ?? 'edge');
     const shot = new Shot(stage);
     script.build(shot);
     const fadeIn = script.fadeIn ?? 1.4;
@@ -278,9 +283,11 @@ export class CutscenePlayer {
         // After the end the scene keeps breathing (actors idle, camera holds) until you move on.
         shot.t = Math.min(shot.t + dt, script.duration + 30);
         const t = Math.min(shot.t, script.duration);
+        stage.field?.begin();
         shot.camera_(script.camera, t);
         script.tick(shot, t, dt);
         shot.update(dt);
+        stage.field?.finish();
         script.sounds?.forEach(({ at, kind }, i) => {
           if (t >= at) shot.cue(`sound-${i}`, () => this.onSound?.(kind));
         });
