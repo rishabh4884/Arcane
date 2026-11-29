@@ -8,10 +8,13 @@ import type { GameEvents } from './events.ts';
 import { GnomeSummons } from './GnomeSummons.ts';
 import type { ParticleSystem } from './particles.ts';
 import { Character } from './rig/Character.ts';
-import { aimAssistRadius, EYE_HEIGHT, moveOnGround, SPAWN, terrainHeight, type Obstacle } from './spatial.ts';
-import { glowSprite, Trail } from './vfx.ts';
+import { aimAssistRadius, EYE_HEIGHT, moveOnGround, SPAWN, SPELL_RANGE, terrainHeight, type Obstacle } from './spatial.ts';
+import { Trail } from './vfx.ts';
+import type { EmberContact } from './rig/emberBrand.ts';
+import { BOSS_SNARE_SECONDS, SNARE_RADIUS, SNARE_SECONDS, snareCinch, snareWrapTime, type SnareCatch } from '../spells/snare.ts';
 import { EnemyIndicators } from '../ui/EnemyIndicators.ts';
 import { createCreatureProjectile, animateCreatureProjectile, type ProjectileStyle } from './fx/creatureProjectiles.ts';
+import { crossWard, WARD_RADIUS, type Ward } from './ward.ts';
 
 /**
  * THE ENCOUNTER
@@ -39,10 +42,10 @@ interface Actor extends Foe {
   lastPose: string;
   warning: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   /** A charge or dive in progress. */
-  rush: { dir: THREE.Vector3; speed: number; hit: boolean; from?: THREE.Vector3 } | null;
+  rush: { dir: THREE.Vector3; speed: number; hit: boolean; from?: THREE.Vector3; remainder?: number } | null;
   /** Current hover height for fliers. */
   altitude: number;
-  burnTick: number;
+  ember?: EmberContact;
   bossPhase: number;
   haste: number;
   blink: { age: number; to: THREE.Vector3; moved: boolean } | null;
@@ -50,7 +53,7 @@ interface Actor extends Foe {
   elder: boolean;
   /** Thrown back by a scream: slides away from the caster, slowing. */
   knock: { dir: THREE.Vector3; speed: number } | null;
-  snared: number;
+  stormDrop: number;
   dazzled: number;
   /** 0..1 lasting rage (the Widow, for every egg of hers broken). */
   anger: number;
@@ -110,6 +113,7 @@ export interface LevelStats { time: number; damageTaken: number; casts: number; 
 export interface EncounterFx { particles?: ParticleSystem; mist?: ParticleSystem; events?: GameEvents }
 
 const PLAYER_GROUND = new THREE.Vector3();
+const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
 const COLORS: Record<ProjectileStyle, string> = {
   ember: '#ffb066', bile: '#a8e05a', boulder: '#7c766a', lantern: '#ffc36a', moth: '#c9a8ff', pale: '#cfe6ff', cold: '#8fdcff', star: '#b59cff', wisp: '#9ff0d4',
@@ -136,6 +140,13 @@ export class Encounter {
   private readonly indicators = new EnemyIndicators();
   private readonly summons: GnomeSummons;
   private readonly ray = new THREE.Ray();
+  private ward?: Ward;
+  private readonly wardRest = new THREE.Vector3();
+  private readonly wardFacing = new THREE.Vector3();
+  private wardYield = 0;
+  private lastSnareRelease = -Infinity;
+  private lastSnareCinch = -Infinity;
+  private gathering?: { foe: Foe; pressure: number; until: number };
   private readonly scratch = new THREE.Vector3();
   private readonly scratch2 = new THREE.Vector3();
   private readonly hitBox = new THREE.Box3();
@@ -256,6 +267,10 @@ export class Encounter {
 
   /** Clear the field (leaving a level, returning to the menu). */
   stop(): void {
+    this.ward = undefined;
+    this.lastSnareRelease = -Infinity;
+    this.lastSnareCinch = -Infinity;
+    this.gathering = undefined;
     for (const a of this.actors) { a.figure.dispose(); a.warning.removeFromParent(); }
     this.actors.length = 0;
     this.clearProjectiles();
@@ -477,8 +492,8 @@ export class Encounter {
     const actor: Actor = {
       id: this.nextId++, kind, spec, figure, state: new CreatureState(kind, scaling, this.nextId * 7919 + this.generation), boss: spec.rank !== 'normal',
       velocity: new THREE.Vector3(), phase: Math.random() * 10, strafe: Math.random() < 0.5 ? -1 : 1, strafeTimer: 1 + Math.random() * 2,
-      lastPose: 'idle', warning, rush: null, altitude: spec.hover ?? 0, burnTick: 0, bossPhase: 0, haste: 1, blink: null, removeAt: -1,
-      elder, knock: null, anger: 0, snared: 0, dazzled: 0,
+      lastPose: 'idle', warning, rush: null, altitude: spec.hover ?? 0, bossPhase: 0, haste: 1, blink: null, removeAt: -1,
+      elder, knock: null, anger: 0, stormDrop: 0, dazzled: 0,
     };
     if ((boss && level?.trial) || kind === 'egg') actor.state.passive = true;
     this.actors.push(actor);
@@ -496,14 +511,73 @@ export class Encounter {
 
   /* ─────────────────────────────── player ─────────────────────────────── */
 
-  private damage(amount: number, source?: string): void {
-    if (!this.active) return;
-    const result = this.player.damage(Math.round(amount));
-    if (result === 'ignored') return;
-    if (result === 'hurt') this.stats.damageTaken += amount;
-    this.fx.events?.emit(result === 'blocked' ? { type: 'player-blocked' } : { type: 'player-hurt', amount, source });
+  private damage(amount: number, source?: string, position?: THREE.Vector3, guarded = true): number {
+    if (!this.active) return 0;
+    const shield = this.player.shield;
+    const health = this.player.health;
+    const result = this.player.damage(Math.round(amount), guarded);
+    if (result === 'ignored') return 0;
+    const absorbed = shield - this.player.shield;
+    if (absorbed && this.ward) this.wardImpact(this.ward, position ?? this.ward.center, absorbed);
+    if (result === 'hurt') {
+      const lost = health - this.player.health;
+      this.stats.damageTaken += lost;
+      this.fx.events?.emit({ type: 'player-hurt', amount: lost, source });
+    } else if (!absorbed) this.fx.events?.emit({ type: 'player-blocked' });
     if (!this.player.alive) { if (this.level?.trial) this.player.health = 1; else this.lose(); }
+    return absorbed;
   }
+
+  raiseWard(aim: THREE.Ray): Ward {
+    const center = aim.at(3.0, new THREE.Vector3());
+    this.wardRest.copy(center); this.wardFacing.copy(aim.direction); this.wardYield = 0;
+    const ward = this.ward = { center, normal: aim.direction.clone(), contact: center.clone(), strikes: 0 };
+    // Driving the ward forward catches a foe in the space it actually sweeps. Bosses give less ground.
+    for (const a of this.actors) {
+      if (!a.state.alive || a.kind === 'egg' || a.figure.fade > 0.6) continue;
+      const p = this.centre(a, new THREE.Vector3());
+      const along = this.scratch.subVectors(p, aim.origin).dot(aim.direction);
+      if (along <= 0 || along > 3 + a.spec.radius || aim.distanceToPoint(p) > WARD_RADIUS + a.spec.radius || !this.lineOfSight(a)) continue;
+      this.recoil(a, a.boss ? 4 : 13);
+      this.wardImpact(ward, p, 0);
+    }
+    return ward;
+  }
+
+  aimWard(aim: THREE.Ray): void {
+    if (!this.ward || this.player.shield <= 0) return;
+    aim.at(3, this.wardRest); this.wardFacing.copy(aim.direction);
+  }
+
+  gatherFrost(ray: THREE.Ray, pressure: number): void {
+    // Broad phase first: a sign pointing into empty sky should never march the terrain or test trees.
+    let nearest = SPELL_RANGE, foe: Actor | undefined;
+    for (const actor of this.actors) {
+      if (!actor.state.alive || actor.figure.fade >= 0.6) continue;
+      const hit = this.intersectFoe(actor, ray, this.scratch);
+      if (hit !== null && hit < nearest) { nearest = hit; foe = actor; }
+    }
+    const block = foe && foe.kind !== 'egg' ? this.intersectEnvironment(ray, nearest) : null;
+    if (!foe || foe.kind === 'egg' || (block !== null && block <= nearest)) { this.gathering = undefined; return; }
+    // Short lease: a lost tracking result cannot leave a creature permanently slowed.
+    this.gathering ??= { foe, pressure, until: 0 };
+    this.gathering.foe = foe; this.gathering.pressure = pressure; this.gathering.until = this.time + 0.105;
+  }
+
+  private recoil(a: Actor, speed: number): void {
+    if (a.state.freeze > 0) return;
+    a.blink = null; a.rush = null;
+    a.state.stunFor(speed > 10 ? 0.85 : 0.45);
+    a.knock = { dir: a.figure.group.position.clone().sub(this.camera.position).setY(0).normalize(), speed };
+  }
+
+  private wardImpact(ward: Ward, point: THREE.Vector3, absorbed: number): void {
+    ward.contact.copy(point); ward.strikes++;
+    this.wardYield = Math.min(0.48, this.wardYield + absorbed * 0.019);
+    this.fx.events?.emit({ type: 'ward-impact', position: point.clone(), remaining: this.player.shield / 45, absorbed, pan: this.pan(point) });
+  }
+
+  wardStrength(ward: Ward): number { return this.active && this.player.alive && this.ward === ward ? this.player.shield / 45 : 0; }
 
   /** The wood holds its breath: every spirit that is only watching or prowling stops and stares. */
   hush(seconds: number): void { for (const a of this.actors) if (a.state.alive) a.figure.still(seconds); }
@@ -651,9 +725,8 @@ export class Encounter {
     switch (effect) {
       case 'roots': {
         const at = aimFoe ? (aimFoe as Actor).figure.group.position.clone() : aimPoint.clone().setY(terrainHeight(aimPoint.x, aimPoint.z));
-        points.push(at.clone());
-        delays.push(0.32);
-        for (const a of this.actors) if (a.state.alive && a.figure.group.position.distanceTo(at) < 2.6 + a.spec.radius) this.queued.push({ foe: a, effect, at: this.time + 0.32, point: this.centre(a, new THREE.Vector3()), generation: this.generation });
+        if (aimFoe) at.y = terrainHeight(at.x, at.z);
+        points.push(at);
         return { points, delays };
       }
       case 'blade': case 'quake': case 'stag': {
@@ -695,16 +768,33 @@ export class Encounter {
     }
   }
 
-  /** A single-target spell reaches its creature. */
-  impact(foe: Foe, effect: SpellEffect, point: THREE.Vector3): () => void {
+  /** The disturbed soil is a tell, not a lock-on. Check who is still inside when it snaps. */
+  snareImpact(at: THREE.Vector3, catches: SnareCatch[]): () => void {
     const generation = this.generation;
-    return () => { if (generation === this.generation) this.hitFoe(foe as Actor, effect, point); };
+    return () => {
+      if (generation !== this.generation) return;
+      for (const a of this.actors) {
+        if (!a.state.alive || a.figure.fade >= 0.6) continue;
+        const p = a.figure.group.position, radius = a.spec.radius * a.figure.group.scale.x;
+        if (Math.hypot(p.x - at.x, p.z - at.z) > SNARE_RADIUS + radius) continue;
+        this.hitFoe(a, 'roots', this.centre(a, new THREE.Vector3()));
+        if (a.state.snare > 0) catches.push({ foot: p.clone().setY(terrainHeight(p.x, p.z)), radius, height: a.spec.height * a.figure.group.scale.y,
+          remaining: () => this.active && this.generation === generation && a.state.alive ? a.state.snare : 0 });
+      }
+    };
   }
 
-  private hitFoe(a: Actor, effect: SpellEffect, point: THREE.Vector3, amount?: number): void {
+  /** A single-target spell reaches its creature. */
+  impact(foe: Foe, effect: SpellEffect, point: THREE.Vector3, power = 1, contact?: EmberContact): () => void {
+    const generation = this.generation;
+    return () => { if (generation === this.generation) this.hitFoe(foe as Actor, effect, contact?.point(point) ?? point, undefined, power, contact); };
+  }
+
+  private hitFoe(a: Actor, effect: SpellEffect, point: THREE.Vector3, amount?: number, power = 1, contact?: EmberContact): void {
     if (this.disposed || !a.state.alive || !this.active || (this.mode === 'boss-intro' && !this.level?.trial)) return;
     const before = a.state.health;
     let base = amount ?? SPELL_DAMAGE[effect] ?? 0;
+    if (effect === 'arrow') base = Math.max(1, Math.round(base * (0.5 + 0.5 * power)));
     // An egg counts blows, not their weight: any five break it, a burn's ticks do not.
     if (a.kind === 'egg') { if (amount !== undefined || !base) return; base = 1; }
     // A precise shot to the head or upper body strikes deeper.
@@ -712,21 +802,42 @@ export class Encounter {
     const bodyBase = a.figure.group.position.y + (a.spec.hover ? a.altitude : 0);
     const critical = aimed && a.kind !== 'egg' && amount === undefined && (point.y - bodyBase) / (a.spec.height * a.figure.group.scale.y) > 0.74;
     if (critical) base = Math.round(base * 1.6);
+    const shatter = a.kind !== 'egg' && effect === 'arrow' && power >= 0.8 && a.state.freeze > 0;
+    const arrest = effect === 'frost' && a.kind !== 'egg' && (a.rush !== null || a.state.pose === 'windup');
+    if (shatter) { a.state.shatter(); base += 24; }
     if (!a.state.hit(effect, base)) {
       if (effect === 'flare' || effect === 'stillness') a.state.stunFor(1.8);
       return;
     }
     this.stats.hits++;
-    if (effect === 'fire' && a.kind !== 'egg') { a.state.burn = 4; a.burnTick = 1; }
-    if (effect === 'roots' || effect === 'quake') a.state.rootFor(effect === 'roots' ? 4 : 1.2);
+    if (shatter || (effect === 'frost' && a.kind !== 'egg' && a.state.alive)) {
+      this.fx.events?.emit({ type: 'ice-contact', beat: shatter ? 'shatter' : 'bind', arrested: arrest && (a.state.freeze > 0 || a.state.pose === 'recover'), position: point.clone(), pan: this.pan(point) });
+      if (shatter && a.state.alive) this.recoil(a, 12);
+    }
+    if (effect === 'fire' && contact && a.kind !== 'egg') {
+      a.ember = contact;
+      const marks = a.figure.u.uBrand.value, p = contact.rest;
+      marks[2].copy(marks[1]); marks[1].copy(marks[0]);
+      marks[0].set(p.x, p.y, p.z, THREE.MathUtils.clamp(a.spec.height * 0.12, 0.14, 0.55));
+      a.figure.u.uBrandHeat.value = 1;
+    }
+    if (effect === 'quake') a.state.rootFor(1.2);
     if (effect === 'flare' || effect === 'quake') a.state.stunFor(effect === 'flare' ? 1.8 : 1);
     if (a.state.alive && a.kind !== 'egg') {
-      if (effect === 'roots') {
-        a.snared = a.boss ? 1.25 : 3.65;
-        a.state.stunFor(a.boss ? 2.5 : a.snared);
+      if (effect === 'arrow' && power >= 0.85 && !a.boss && !shatter) this.recoil(a, 5.5 * power);
+      if (effect === 'frost' && a.state.freeze > 0) {
         a.rush = null;
         a.blink = null;
         a.knock = null;
+      }
+      if (effect === 'roots') {
+        a.rush = null;
+        a.blink = null;
+        a.knock = null;
+      }
+      if (effect === 'lightning' && a.state.freeze <= 0) {
+        a.stormDrop = 0.56;
+        if (!a.boss) { a.rush = null; a.blink = null; a.knock = null; }
       }
       if (effect === 'flare') {
         a.dazzled = a.boss ? 0.9 : 1.8;
@@ -746,7 +857,7 @@ export class Encounter {
       a.knock = { dir, speed: a.boss ? 12 : 29 };
     }
     a.figure.hit(Math.min(2, a.kind === 'egg' ? 0.6 : base / 40));
-    if (effect === 'frost') a.figure.u.uFlashColor.value.set('#bfe3ff');
+    if (effect === 'frost' || effect === 'lightning') a.figure.u.uFlashColor.value.set('#bfe3ff');
     else if (effect === 'fire') a.figure.u.uFlashColor.value.set('#ffb066');
     else a.figure.u.uFlashColor.value.set('#fff2d8');
     const top = a.figure.group.position.clone();
@@ -804,6 +915,7 @@ export class Encounter {
   }
 
   private push(a: Actor, metres: number): void {
+    if (a.state.snare > 0) return;
     const p = a.figure.group.position;
     const away = this.scratch.set(p.x - this.camera.position.x, 0, p.z - this.camera.position.z).normalize();
     moveOnGround(p, away.x * metres, away.z * metres, this.obstacles);
@@ -818,6 +930,13 @@ export class Encounter {
     this.time += dt;
     if (this.active) this.stats.time += dt;
     this.player.update(dt);
+    if (this.ward && this.player.shield > 0) {
+      const follow = 1 - Math.exp(-15 * dt);
+      this.wardYield *= Math.exp(-7 * dt);
+      this.ward.normal.lerp(this.wardFacing, follow).normalize();
+      this.ward.center.lerp(this.scratch.copy(this.wardRest).addScaledVector(this.ward.normal, -this.wardYield), follow);
+    }
+    if (this.gathering && (this.time >= this.gathering.until || this.player.cooldowns.frost > 0)) this.gathering = undefined;
     if (this.player.darkness > 0 && this.active) {
       // The King's darkness drains the caster slowly until it lifts or light breaks it.
       this.player.health = Math.max(1, this.player.health - 2.2 * dt);
@@ -857,26 +976,53 @@ export class Encounter {
     const distance = Math.hypot(dx, dz) || 0.001;
     dx /= distance; dz /= distance;
     const emerging = a.figure.fade > 0.25 && a.state.alive;
-    a.snared = Math.max(0, a.snared - dt);
+    a.stormDrop = Math.max(0, a.stormDrop - dt);
     a.dazzled = Math.max(0, a.dazzled - dt);
     const los = this.lineOfSight(a);
     const inView = this.inView(a);
-    const strike = !emerging && a.state.update(dt * a.haste, inView ? distance : Infinity, los, fighting || !a.state.alive);
+    const frozen = a.state.freeze > 0;
+    const slowed = a.state.slow > 0;
+    const pressure = fighting && a.state.alive && !frozen && this.gathering?.foe === a ? this.gathering.pressure : 0;
+    const motionDt = dt * (1 - pressure * (a.boss ? 0.25 : 0.72));
+    const previousSnare = a.state.snare;
+    const strike = !emerging && a.state.update(motionDt * a.haste, inView ? distance : Infinity, los, fighting || !a.state.alive, dt);
+    const bound = a.state.snare > 0;
+    if (previousSnare > 0 && !bound && a.state.alive && inView && this.time - this.lastSnareRelease >= 0.12) {
+      this.lastSnareRelease = this.time;
+      this.fx.events?.emit({ type: 'snare-release', pan: this.pan(p) });
+    }
+    const wrapTime = bound ? snareWrapTime(spec.height * a.figure.group.scale.y, spec.radius * a.figure.group.scale.x) : 1;
+    const hold = a.boss ? BOSS_SNARE_SECONDS : SNARE_SECONDS;
+    const wrap = bound ? (hold - a.state.snare) / wrapTime : 0;
+    const pressureBeat = 0.83;
+    if (bound && inView && wrap >= pressureBeat && (hold - previousSnare) / wrapTime < pressureBeat && this.time - this.lastSnareCinch > 0.14) {
+      this.lastSnareCinch = this.time;
+      this.fx.events?.emit({ type: 'snare-cinch', pan: this.pan(p), large: wrapTime > 0.75 });
+    }
+    if (a.state.alive && ((frozen && a.state.freeze <= 0) || (slowed && a.state.slow <= 0))) {
+      const point = this.centre(a, new THREE.Vector3());
+      this.fx.events?.emit({ type: 'frost-thaw', position: point, pan: this.pan(point) });
+      this.fx.particles?.burst(point, 24, { speed: 2.6, color: new THREE.Color('#d8f5ff'), size: 0.08, ttl: 0.7, gravity: 8, drag: 0.6, style: 'spark' });
+    }
     if (a.state.pose !== a.lastPose) {
       if (a.state.pose === 'windup') this.windup(a);
       a.lastPose = a.state.pose;
     }
-    // Burning.
-    if (a.state.burn > 0 && a.state.alive) {
-      a.state.burn = Math.max(0, a.state.burn - dt);
-      a.burnTick -= dt;
-      if (Math.random() < dt * 30) {
-        const c = this.centre(a, this.scratch);
-        this.fx.particles?.emit({ x: c.x + (Math.random() - 0.5) * spec.radius, y: c.y + (Math.random() - 0.3) * spec.height * 0.5, z: c.z + (Math.random() - 0.5) * spec.radius, vx: 0, vy: 1 + Math.random(), vz: 0, color: new THREE.Color(Math.random() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.12, sizeEnd: 0.01, ttl: 0.6, drag: 1, gravity: -1, style: 'glow' });
+    if (a.ember) a.figure.u.uBrandHeat.value = Math.max(a.state.burn > 0 ? 0.23 : 0, a.figure.u.uBrandHeat.value - dt * 2.6);
+    const scorch = fighting ? a.state.tickBurn(dt) : 0;
+    if (scorch > 0) {
+      const at = a.ember?.point(this.scratch2) ?? this.centre(a, this.scratch2);
+      a.figure.u.uBrandHeat.value = 1;
+      this.indicators.hit(a.id, at, scorch, 'fire');
+      const last = a.state.burn === 0;
+      if (inView && a.ember && !reducedMotion) {
+        if (last) this.fx.mist?.emit({ x: at.x, y: at.y, z: at.z, vx: 0, vy: 0.65, vz: 0, size: 0.14, sizeEnd: 0.45, ttl: 0.58, color: ASH, alpha: 0.38, style: 'mist' });
+        else this.fx.particles?.burst(at, 2, { speed: 0.85, direction: UP, spread: 0.6, size: 0.055, ttl: 0.3, color: COAL, style: 'spark' });
       }
-      if (a.burnTick <= 0) { a.burnTick = 1; this.hitFoe(a, 'fire', this.centre(a, new THREE.Vector3()), 6); }
+      this.fx.events?.emit({ type: 'ember-pulse', pan: this.pan(at), last });
+      if (a.state.alive) this.checkPhase(a); else this.release(a);
     }
-    if (strike && fighting && inView) this.strike(a, distance, los);
+    if (strike && fighting && inView && a.state.alive) this.strike(a, distance, los);
     // Movement.
     a.velocity.set(0, 0, 0);
     let faceYaw: number | null = Math.atan2(dx, dz);
@@ -889,15 +1035,16 @@ export class Encounter {
       p.y -= EYE_HEIGHT;
       faceYaw = Math.atan2(a.velocity.x, a.velocity.z);
     }
+    if (bound) { a.knock = null; a.blink = null; a.rush = null; faceYaw = null; }
     if (a.knock) this.updateKnock(a, dt);
     if (a.blink) this.updateBlink(a, dt);
     else if (a.knock) faceYaw = null;
     else if (a.rush && a.state.pose === 'strike') {
-      if (inView) this.updateRush(a, dt, distance);
+      if (inView) this.updateRush(a, motionDt, distance);
       else a.rush = null;
     }
     else if (fighting && a.state.alive && a.state.mobile && a.state.pose === 'walk' && !emerging && !this.level?.trial) {
-      this.steer(a, distance, dx, dz, dt, inView);
+      this.steer(a, distance, dx, dz, motionDt, inView);
       const speed = Math.hypot(a.velocity.x, a.velocity.z);
       // At a distance, a creature faces where it is going, so its flanking and side-stepping read
       // as movement across the wood; close in, it squares up to the caster and steps sideways.
@@ -907,10 +1054,13 @@ export class Encounter {
     if (a.state.pose === 'recover' && a.rush) a.rush = null;
     // Fliers rise and fall; a dive brings them down to the caster.
     if (spec.hover) {
-      const want = a.state.pose === 'windup' ? spec.hover + 0.9 : a.state.pose === 'strike' && a.rush ? 0.8 : spec.hover + Math.sin(this.time * 0.9 + a.phase) * 0.5;
-      a.altitude += (want - a.altitude) * Math.min(1, dt * (a.state.pose === 'strike' ? 5 : 1.5));
-      if (!a.state.alive) a.altitude = Math.max(0.2, a.altitude - dt * 1.5);
-      if (a.snared > 0) a.altitude = Math.max(0, a.altitude - dt * 14);
+      if (bound) a.altitude = Math.max(0, a.altitude - dt * (4 + 11 * Math.min(1, wrap) + spec.hover));
+      else if (a.state.freeze <= 0) {
+        const want = a.state.pose === 'windup' ? spec.hover + 0.9 : a.state.pose === 'strike' && a.rush ? 0.8 : spec.hover + Math.sin(this.time * 0.9 + a.phase) * 0.5;
+        a.altitude += (want - a.altitude) * Math.min(1, dt * (a.state.pose === 'strike' ? 5 : 1.5));
+        if (!a.state.alive) a.altitude = Math.max(0.2, a.altitude - dt * 1.5);
+        else if (a.stormDrop > 0 && !a.boss) a.altitude = Math.max(0, a.altitude - dt * (7 + spec.hover * 2));
+      }
     }
     const descending = speaking && a.kind === 'herald' && this.modeTime < 7.2;
     const drop = THREE.MathUtils.clamp((this.modeTime - 5.4) / 1.02, 0, 1);
@@ -919,10 +1069,13 @@ export class Encounter {
       p.y = THREE.MathUtils.lerp(p.y,terrainHeight(p.x,p.z),drop) + 4.88 * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
       a.altitude = 0;
     }
-    const pin = a.snared > 0 ? Math.min(1, ((a.boss ? 1.25 : 3.65) - a.snared) * 5, a.snared * 3.6) : 0;
+    const pin = Math.min(1, wrap * 3.8);
+    const crush = snareCinch(wrap) * (a.boss ? 0.50 : 1);
+    const struggle = reducedMotion ? 0 : pin * (1 - crush * 0.73) * Math.sin((this.time + a.phase) * 7.5);
+    const buckle = a.stormDrop > 0 ? Math.min(1, (0.56 - a.stormDrop) * 16, a.stormDrop * 3.7) * (a.boss ? 0.23 : 1) : 0;
     const search = a.dazzled > 0 ? Math.sin((1.8 - a.dazzled) * 6) * Math.min(1, a.dazzled * 4) : 0;
-    a.figure.update(dt, {
-      pose: entering ? 'walk' : a.state.alive && (a.dazzled > 0 || a.snared > 0) ? 'idle' : a.state.pose,
+    a.figure.update(motionDt, {
+      pose: entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose,
       progress: a.state.progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
       look: this.camera.position, groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
       extra: descending ? ({rig}) => {
@@ -932,11 +1085,23 @@ export class Encounter {
           .rot('tail2',0.68*crouch-0.49*settle).rot('spine',0.22*crouch+0.4*settle)
           .rotPair('shoulder',-0.24,0,Math.sin(Math.PI*drop)*0.92).rot('head',-0.25*crouch+0.28*settle);
       } : line ? (pose) => actBossDialogue(a.kind, this.dialogueIndex, 1 - (this.dialogueUntil - this.modeTime) / line.seconds, pose)
+        : a.state.alive && (pin > 0 || buckle > 0) ? ({rig}) => {
+          rig.pos('hips', 0, -spec.height * (buckle * 0.12 + pin * 0.022 + crush * 0.074), 0)
+            .rotPair('knee', buckle * 0.66 + pin * 0.12 + crush * 0.35).rotPair('thigh', -buckle * 0.38 - pin * 0.07 - crush * 0.19)
+            .rot('spine', 0.26 * buckle + 0.12 * pin + crush * 0.24, struggle * 0.20, struggle * 0.16)
+            .rot('chest', 0.31 * buckle + 0.18 * crush, -struggle * 0.20)
+            .scl('chest', -crush * 0.07, -crush * 0.035, -crush * 0.055)
+            .rot('head', 0.21 * buckle + 0.09 * pin + 0.15 * crush)
+            .rotPair('shoulder', -0.25 * buckle + struggle * 0.22 + 0.25 * crush, 0, 0.30 * pin - 0.34 * crush);
+        }
         : search && a.state.alive ? (pose) => pose.rig.rot('head', -0.18, search * 0.72, search * 0.19)
           .rot('neck', 0, search * 0.19).rot('spine', -0.11, search * 0.18).rotPair('shoulder', -0.31, 0, 0.3) : undefined,
     });
-    a.figure.lift.rotation.x = pin * (a.boss ? 0.29 : 1.44);
-    if (pin > 0) a.figure.lift.position.y += pin * (a.boss ? -0.2 : 0.1);
+    if (pressure > 0) a.figure.u.uFrost.value = Math.max(a.figure.u.uFrost.value, pressure * 0.72);
+    // Bosses keep their moving rig; the existing crystalline body shader marks the slow instead.
+    if (a.state.alive && a.state.slow > 0) a.figure.u.uFrost.value = Math.max(a.figure.u.uFrost.value, 0.65);
+    a.figure.lift.rotation.x = spec.hover ? (pin * 0.20 + buckle * 0.15) : 0;
+    if (a.state.alive && !spec.hover) a.figure.lift.position.y -= buckle * Math.min(0.18, spec.height * 0.05);
     if (spec.hover) a.figure.lift.position.y += a.altitude;
     if (a.blink) a.figure.u.uDissolve.value = a.blink.age < 0.45 ? a.blink.age / 0.45 : Math.max(0, 1 - (a.blink.age - 0.45) / 0.45);
     // Wind-up warning on the ground.
@@ -1051,7 +1216,7 @@ export class Encounter {
       case 'melee': {
         const facing = this.scratch.set(Math.sin(a.figure.yaw), 0, Math.cos(a.figure.yaw));
         const toward = this.scratch2.set(this.camera.position.x - p.x, 0, this.camera.position.z - p.z).normalize();
-        if (distance <= attack.range[1] + 0.4 && los && facing.dot(toward) > 0.4) this.damage(damage, a.kind);
+        if (distance <= attack.range[1] + 0.4 && los && facing.dot(toward) > 0.4 && this.damage(damage, a.kind, p) > 0) this.recoil(a, a.boss ? 3 : 9);
         if (a.boss) this.groundBurst(p.clone().addScaledVector(facing, a.spec.radius + 1), color, 0.8);
         break;
       }
@@ -1087,7 +1252,7 @@ export class Encounter {
           const v = this.camera.position.clone().sub(o).normalize().multiplyScalar(9 + Math.random() * 4);
           this.fx.mist?.emit({ x: o.x, y: o.y, z: o.z, vx: v.x, vy: v.y, vz: v.z, color: new THREE.Color('#8a8070'), size: 0.8, sizeEnd: 2.6, alpha: 0.3, ttl: 1.8, drag: 0.4, style: 'mist' });
         }
-        this.queueDamage(distance / 12, damage);
+        this.queueDamage(distance / 12, damage, p);
         break;
       }
       case 'stars': {
@@ -1147,15 +1312,26 @@ export class Encounter {
   private updateRush(a: Actor, dt: number, distance: number): void {
     const r = a.rush!;
     const p = a.figure.group.position;
-    const step = r.speed * dt;
+    const step = r.speed * dt * (a.state.slow > 0 ? 0.5 : 1);
     a.velocity.copy(r.dir).multiplyScalar(r.speed);
+    // Use the leading edge of a travelling body, just like a bolt crossing the ward plane.
+    if (!r.hit && r.remainder === undefined && this.ward && this.player.shield > 0 && this.player.veil <= 0) {
+      const front = this.centre(a, this.scratch).addScaledVector(r.dir, a.spec.radius);
+      const next = this.scratch2.copy(front).addScaledVector(r.dir, step);
+      if (crossWard(this.ward, front, next, this.viewPoint)) {
+        const absorbed = this.player.absorb(a.state.damage);
+        this.wardImpact(this.ward, this.viewPoint, absorbed);
+        if (absorbed >= a.state.damage) { this.recoil(a, a.boss ? 5 : 16); return; }
+        r.remainder = a.state.damage - absorbed;
+      }
+    }
     if (distance > a.spec.radius + 0.9) {
       moveOnGround(p, r.dir.x * step, r.dir.z * step, this.obstacles);
       p.y -= EYE_HEIGHT;
     }
     if (!r.hit && distance < a.spec.radius + 1.5) {
       r.hit = true;
-      this.damage(a.state.damage, a.kind);
+      if (this.damage(r.remainder ?? a.state.damage, a.kind, p) > 0) this.recoil(a, a.boss ? 5 : 16);
       this.groundBurst(p.clone(), new THREE.Color(BOSS_COLOR[a.kind] ?? '#c9b48a'), a.boss ? 1 : 0.5);
     }
     if (Math.random() < dt * 30) this.fx.mist?.emit({ x: p.x, y: p.y + 0.2, z: p.z, vx: 0, vy: 0.4, vz: 0, color: new THREE.Color('#5d5448'), size: 0.6, sizeEnd: 1.4, alpha: 0.3, ttl: 0.8, drag: 2, style: 'mist' });
@@ -1250,17 +1426,29 @@ export class Encounter {
         pr.mode = 'straight';
         const back = pr.source && pr.source.state.alive ? this.centre(pr.source, new THREE.Vector3()) : p.clone().add(pr.velocity.clone().negate().multiplyScalar(10));
         pr.velocity.copy(back.sub(p).normalize().multiplyScalar(14));
-        this.fx.events?.emit({ type: 'player-blocked' });
+        this.fx.events?.emit({ type: 'projectile-return', position: p.clone(), pan: this.pan(p) });
+        this.fx.particles?.burst(p, 12, { speed: 1.5, color: new THREE.Color('#e5c8ff'), size: 0.08, ttl: 0.5, style: 'spark' });
       }
       let done = pr.age > pr.ttl;
+      if (!done && this.ward && this.player.shield > 0 && this.player.veil <= 0 && !pr.reflected && pr.damage > 0 && crossWard(this.ward, from, p, this.viewPoint)) {
+        const contact = this.viewPoint.clone();
+        this.ray.set(from, this.scratch.copy(contact).sub(from).normalize());
+        if (this.intersectEnvironment(this.ray, contact.distanceTo(from)) === null) {
+          const absorbed = this.player.absorb(pr.damage);
+          pr.damage -= absorbed;
+          this.wardImpact(this.ward, contact, absorbed);
+          if (pr.damage <= 0) { this.removeProjectile(i); continue; }
+        }
+      }
       if (pr.reflected && pr.source && pr.source.state.alive && p.distanceTo(this.centre(pr.source, this.scratch)) < pr.source.spec.radius + 0.8) {
         this.hitFoe(pr.source, 'blade', p.clone(), 25);
         done = true;
       }
-      if (!pr.reflected && pr.mode !== 'fall' && near < (pr.style === 'boulder' ? 1.3 : 0.8)) { this.damage(pr.damage, 'projectile'); done = true; }
+      // A bolt that missed the disc (or punched through it) has a clear path to the caster.
+      if (!pr.reflected && pr.mode !== 'fall' && near < (pr.style === 'boulder' ? 1.3 : 0.8)) { this.damage(pr.damage, 'projectile', from, false); done = true; }
       if (pr.mode === 'fall' && pr.target && p.y <= pr.target.y + 0.2) {
         this.groundBurst(pr.target.clone(), pr.color, 0.9);
-        if (pr.damage > 0 && pr.target.distanceTo(PLAYER_GROUND) < 2.2) this.damage(pr.damage, 'star');
+        if (pr.damage > 0 && pr.target.distanceTo(PLAYER_GROUND) < 2.2) this.damage(pr.damage, 'star', p);
         done = true;
       }
       if (!done && pr.mode !== 'fall') {
@@ -1367,8 +1555,8 @@ export class Encounter {
     this.hazards.push({ kind: 'spikes', object: holder, age: 0, life: reach / 11 + 1.4, origin: from, dir, reach, speed: 11, damage, hit: false, color, spikes, source: a });
   }
 
-  private queueDamage(delay: number, damage: number): void {
-    this.hazards.push({ kind: 'telegraph', object: new THREE.Object3D(), age: 0, life: delay, origin: new THREE.Vector3(), dir: new THREE.Vector3(), reach: 0, speed: 0, damage, hit: false, color: new THREE.Color(), source: null });
+  private queueDamage(delay: number, damage: number, origin: THREE.Vector3): void {
+    this.hazards.push({ kind: 'telegraph', object: new THREE.Object3D(), age: 0, life: delay, origin: origin.clone(), dir: new THREE.Vector3(), reach: 0, speed: 0, damage, hit: false, color: new THREE.Color(), source: null });
   }
 
   private groundBurst(at: THREE.Vector3, color: THREE.Color, force: number): void {
@@ -1388,7 +1576,7 @@ export class Encounter {
       if (h.kind === 'telegraph') {
         const m = (h.object as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
         if (m?.uniforms) { m.uniforms.uAlpha.value = Math.min(1, t * 3) * (1 - Math.max(0, t - 0.85) / 0.15) * 0.7; m.uniforms.uTime.value = h.age; }
-        if (!h.hit && t >= 1) { h.hit = true; this.damage(h.damage, 'gust'); }
+        if (!h.hit && t >= 1) { h.hit = true; this.damage(h.damage, 'gust', h.origin); }
       } else if (h.kind === 'star-mark') {
         const m = (h.object as THREE.Mesh).material as THREE.MeshBasicMaterial;
         m.opacity = Math.min(1, t * 2) * 0.7 * (0.7 + 0.3 * Math.sin(h.age * 18));
@@ -1404,7 +1592,7 @@ export class Encounter {
           q.y = terrainHeight(q.x, q.z) + 0.1;
           this.fx.mist?.emit({ x: q.x, y: q.y, z: q.z, vx: Math.cos(a) * 2, vy: 0.8, vz: Math.sin(a) * 2, color: new THREE.Color('#5d5448'), size: 0.7, sizeEnd: 1.6, alpha: 0.3, ttl: 0.9, drag: 2, style: 'mist' });
         }
-        if (!h.hit && radius >= d) { h.hit = true; this.damage(h.damage, 'shockwave'); }
+        if (!h.hit && radius >= d) { h.hit = true; this.damage(h.damage, 'shockwave', h.origin); }
       } else if (h.kind === 'spikes') {
         const front = h.age * h.speed;
         h.spikes!.forEach((s, k) => {
@@ -1413,7 +1601,7 @@ export class Encounter {
           s.position.y = s.userData.base + rise * 2.2;
           if (rise > 0 && rise < 0.2 && Math.random() < 0.3) this.groundBurst(s.position.clone(), h.color, 0.25);
         });
-        if (!h.hit && front >= h.reach) { h.hit = true; this.damage(h.damage, 'spikes'); }
+        if (!h.hit && front >= h.reach) { h.hit = true; this.damage(h.damage, 'spikes', h.origin); }
       }
       if (h.age >= h.life + (h.kind === 'spikes' ? 0 : 0.05)) {
         this.disposeHazard(h);

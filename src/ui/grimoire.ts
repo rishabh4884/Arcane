@@ -7,6 +7,7 @@ import { el } from './dom.ts';
 import { createGestureDiagram } from './gesture-diagram.ts';
 import { button, conceal, noop, screen, type Ui } from './screens.ts';
 import { createSpellIcon } from './spell-icons.ts';
+import { drawPower } from '../spells/draw.ts';
 import './grimoire.css';
 
 /**
@@ -52,6 +53,7 @@ export class GrimoireScreen {
   private camera: string | null = 'Starting camera…';
   private framed = false;
   private notice: { text: string; until: number } | null = null;
+  private outcome: { effect: string; until: number; success: boolean; power: number } | null = null;
 
   constructor(private readonly book: SpellBook, onBack: () => void, private readonly ui: Ui = noop) {
     this.root.append(
@@ -97,7 +99,7 @@ export class GrimoireScreen {
     this.meter.style.setProperty('--p', progress.toFixed(3));
 
     for (const f of out.fired) {
-      if (f.gestureId === g.id) this.cast(now);
+      if (f.gestureId === g.id) this.cast(now, f.detail);
       else {
         const other = this.book.gestures.find((x) => x.id === f.gestureId), spell = this.book.spellFor(f.gestureId);
         if (other && spell) this.notice = { text: `That was ${other.name}, which casts ${spell.name}.`, until: now + NOTICE_MS };
@@ -105,18 +107,28 @@ export class GrimoireScreen {
     }
     if (this.notice && now > this.notice.until) this.notice = null;
     const hands = out.hands.filter((h) => h.landmarks).length, two = isDualGesture(g);
+    const phase = (now % 4000) / 4000;
+    const drill = this.selected.effect === 'frost' ? (phase < 0.5 ? 'The practice creature is preparing to lunge.' : 'Lunge! Interrupt it now.')
+      : this.selected.effect === 'shield' ? (phase < 0.5 ? 'A practice blow is coming.' : 'The blow is here: raise your ward!') : null;
     this.say(this.notice?.text
       ?? (!hands ? (two ? 'Raise both hands where the camera can see them.' : 'Raise a hand where the camera can see it.')
         : two && hands < 2 ? 'This one takes both hands.'
           : progress > 0 ? 'Hold it…'
-            : `Now: ${g.hint.charAt(0).toLowerCase()}${g.hint.slice(1)}`));
+            : drill ? `${drill} ${g.hint}` : `Now: ${g.hint.charAt(0).toLowerCase()}${g.hint.slice(1)}`));
   }
 
-  private cast(now: number): void {
+  private cast(now: number, detail?: string): void {
     this.book.practise(this.selected.id);
     this.ui('ready');
     const n = this.book.practised(this.selected.id);
     this.notice = { text: n >= CAST_CAP ? 'Cast! You know this one by heart.' : 'Cast! Again.', until: now + NOTICE_MS };
+    const phase = (now % 4000) / 4000;
+    if (this.selected.effect === 'arrow' || this.selected.effect === 'frost' || this.selected.effect === 'shield') {
+      this.outcome = { effect: this.selected.effect, until: now + NOTICE_MS, success: this.selected.effect === 'arrow' ? drawPower(detail) >= 0.9 : phase >= 0.5, power: drawPower(detail) };
+    }
+    if (this.selected.effect === 'arrow') this.notice.text = !detail?.includes('% draw') ? 'The practice arrow lands with a steady draw.' : drawPower(detail) >= 0.9 ? 'Full draw: the practice arrow lands deep.' : 'The arrow lands. Draw further for a stronger shot.';
+    if (this.selected.effect === 'frost') this.notice.text = phase >= 0.5 ? 'The lunge stops in ice.' : 'Ice lands before the lunge. Try again as it lunges.';
+    if (this.selected.effect === 'shield') this.notice.text = phase >= 0.5 ? 'The ward catches the practice blow.' : 'The ward rises early. Try again as the blow arrives.';
     this.renderTally();
     this.frame.classList.remove('is-cast');
     void this.frame.offsetWidth; // restart the CSS animation
@@ -185,6 +197,49 @@ export class GrimoireScreen {
       ctx.fillStyle = '#f2ead8';
       for (const p of lm) { const [x, y] = px(p); ctx.beginPath(); ctx.arc(x, y, 3.6, 0, Math.PI * 2); ctx.fill(); }
     }
+    this.drawOutcome(ctx, now);
+  }
+
+  /** A small, repeatable illustration sits beside the hand rather than replacing gesture guidance. */
+  private drawOutcome(ctx: CanvasRenderingContext2D, now: number): void {
+    const effect = this.selected.effect;
+    if (effect !== 'arrow' && effect !== 'frost' && effect !== 'shield') return;
+    const outcome = this.outcome?.effect === effect && now < this.outcome.until ? this.outcome : null;
+    const phase = (now % 4000) / 4000;
+    ctx.save();
+    ctx.translate(W - 114, 18);
+    ctx.fillStyle = 'rgba(24, 30, 28, .8)';
+    ctx.fillRect(0, 0, 100, 92);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#e8ddc5';
+    ctx.fillStyle = '#e8ddc5';
+    if (effect === 'arrow') {
+      ctx.beginPath(); ctx.arc(70, 46, 21, 0, Math.PI * 2); ctx.arc(70, 46, 10, 0, Math.PI * 2); ctx.stroke();
+      if (outcome) {
+        const tip = 63 + outcome.power * 7;
+        ctx.strokeStyle = '#f4c477';
+        ctx.beginPath(); ctx.moveTo(tip - 40, 46); ctx.lineTo(tip, 46); ctx.lineTo(tip - 6, 42); ctx.moveTo(tip, 46); ctx.lineTo(tip - 6, 50); ctx.moveTo(tip - 34, 46); ctx.lineTo(tip - 40, 41); ctx.moveTo(tip - 34, 46); ctx.lineTo(tip - 40, 51); ctx.stroke();
+      }
+    } else if (effect === 'frost') {
+      const arrested = !!outcome && outcome.success;
+      const x = arrested ? 57 : 72 - (phase >= 0.5 ? (phase - 0.5) * 46 : 0);
+      ctx.beginPath(); ctx.arc(x, 34, 9, 0, Math.PI * 2); ctx.moveTo(x, 43); ctx.lineTo(x - 8, 62); ctx.lineTo(x - 19, 69); ctx.moveTo(x - 8, 62); ctx.lineTo(x + 6, 70); ctx.moveTo(x - 3, 50); ctx.lineTo(x - 22, 47); ctx.stroke();
+      if (outcome) {
+        ctx.strokeStyle = '#9cdae7';
+        ctx.beginPath(); ctx.moveTo(x - 24, 72); ctx.lineTo(x - 17, 47); ctx.lineTo(x - 8, 52); ctx.lineTo(x, 20); ctx.lineTo(x + 11, 45); ctx.lineTo(x + 17, 72); ctx.closePath(); ctx.stroke();
+      }
+    } else {
+      ctx.strokeStyle = '#e7c78c';
+      ctx.beginPath(); ctx.arc(47, 46, 25, -Math.PI * 0.55, Math.PI * 0.55); ctx.stroke();
+      const blow = outcome ? 68 : 91 - (phase >= 0.5 ? (phase - 0.5) * 42 : 0);
+      ctx.strokeStyle = '#e8ddc5';
+      ctx.beginPath(); ctx.moveTo(blow + 16, 36); ctx.lineTo(blow, 46); ctx.lineTo(blow + 16, 56); ctx.stroke();
+      if (outcome && outcome.success) {
+        ctx.strokeStyle = '#c8eef2';
+        ctx.beginPath(); ctx.moveTo(69, 46); ctx.lineTo(60, 38); ctx.moveTo(69, 46); ctx.lineTo(59, 52); ctx.moveTo(69, 46); ctx.lineTo(72, 34); ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   /** Arrow keys walk the index; the page follows focus. */
@@ -203,6 +258,7 @@ export class GrimoireScreen {
     this.ui('hover');
     this.selected = spell;
     this.notice = null;
+    this.outcome = null;
     this.trails.clear();
     this.view = null;
     this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height);

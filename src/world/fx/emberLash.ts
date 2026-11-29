@@ -1,27 +1,10 @@
 import * as THREE from 'three';
 import { animate, type SpellAnimation, type SpellContext } from '../effects.ts';
 import { terrainHeight } from '../spatial.ts';
-import { clamp01, easeOutCubic, glowSprite } from '../vfx.ts';
+import { clamp01, easeOutCubic } from '../vfx.ts';
 import { INK } from '../render/InkPaint.ts';
 
-/**
- * EMBER LASH
- * ──────────
- * Fire as an effects animator draws it, in the same ink and paint as the cast: designed flame shapes
- * in flat bands (a deep red edge, orange, a pale-gold core) inside a dark ink line, redrawn on twos so
- * the flame boils like drawings rather than flowing like a simulation; smoke as cel-shaded puffs that
- * break apart instead of fading; the crack of the impact a starburst held for three drawings on ones.
- *
- *   anticipation  a coal of flame gathers at the casting hand, sparks drawn in toward it
- *   release       the coal flares and the lash uncoils from it
- *   travel        a whip of flame rolls out along a curve, licks peeling off its back edge,
- *                 a loop travelling down it toward the tip
- *   impact        the tip cracks (starburst); tongues of flame stand up and toss off flame bits;
- *                 the ground scorches; warm light flickers on everything near
- *   recovery      the tongues burn down to nothing, smoke puffs climb and break up, the scorch cools
- *
- * Fire rises and flickers; it never bursts outward like a firework.
- */
+/** An inked ribbon with a travelling loop. Fire and smoke rise from the contact, not radially. */
 
 const VERT = /* glsl */`
   varying vec2 vUv;
@@ -58,31 +41,29 @@ const DRAWN = /* glsl */`
 /** The lash: a camera-facing ribbon; uv.x runs hand → tip, uv.y across. */
 function whipMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uLine: { value: 2.6 }, uResolution: INK.uResolution, uBurn: { value: 0 }, uFront: { value: 0 } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+    uniforms: { uTime: { value: 0 }, uLine: { value: 1.8 }, uResolution: INK.uResolution, uBurn: { value: 0 }, uTension: { value: 0 } },
     vertexShader: VERT,
     fragmentShader: /* glsl */`
-      uniform float uBurn; uniform float uFront;
+      uniform float uBurn; uniform float uTension;
       varying vec2 vUv;
       ${DRAWN}
       void main() {
-        float d = drawingOf(12.0);
-        vec2 sd = drawingSeed(d);
+        vec2 sd = drawingSeed(drawingOf(12.0));
         float x = vUv.x;
-        float across = abs(vUv.y - 0.5) * 2.0;
-        // A ragged edge, redrawn every drawing; licks peel back off one side like teeth of flame.
-        float edge = 0.6 + 0.24 * fn(vec2(x * 7.0, 0.0) + sd) + 0.1 * fn(vec2(x * 19.0, 3.0) + sd * 1.7);
-        float k = x * 8.0 + fn(vec2(x * 3.0, 9.0) + sd) * 0.8;
-        float t = fract(k);
-        float tooth = (1.0 - t) * smoothstep(0.0, 0.18, t) * (0.55 + 0.6 * fh(vec2(floor(k), sd.x)));
-        edge += tooth * 0.6 * step(0.5, vUv.y);
-        float s = (edge - across) / edge;
-        // The newest flame, near the front, burns biggest and hottest.
-        s = s * (0.82 + 0.38 * smoothstep(uFront - 0.3, uFront, x)) * smoothstep(0.0, 0.05, x);
-        // Burning out: the shape erodes away in pieces, never fades.
-        s -= uBurn * (0.55 + 0.6 * fn(vec2(x * 11.0, 5.0) + sd));
+        float y = vUv.y * 2.0 - 1.0;
+        float grain = fn(vec2(x * 12.0, 3.0) + sd);
+        float k = x * 13.0 - uTime * 17.0 + grain * 0.65;
+        float tuft = (1.0 - fract(k)) * smoothstep(0.0, 0.16, fract(k));
+        float edge = 0.50 + 0.22 * grain + tuft * 0.33 * step(0.0, y);
+        float s = 1.0 - abs(y + (grain - 0.5) * 0.26) / edge;
+        // Strongest at the moving bend, thinning to a fine point rather than a round bolt head.
+        s *= 0.80 + 0.40 * smoothstep(0.52, 0.93, x);
+        s -= 0.9 * smoothstep(0.94, 1.0, x);
+        s -= uBurn * (0.64 + 0.37 * grain + 0.42 * smoothstep(0.1, 0.9, x));
         vec4 c = inkFire(s);
         if (c.a < 0.01) discard;
+        c.rgb += srgb(vec3(1.0, 0.68, 0.27)) * (0.22 + 0.38 * uTension) * smoothstep(0.52, 0.91, s);
         gl_FragColor = c;
         #include <colorspace_fragment>
       }`,
@@ -130,7 +111,7 @@ function tongueMaterial(seed: number): THREE.ShaderMaterial {
   });
 }
 
-/** The crack of the impact: a starburst redrawn on ones, held for three drawings. */
+/** A small, long snap drawn across the direction of the tip. */
 function burstMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
@@ -146,7 +127,7 @@ function burstMaterial(): THREE.ShaderMaterial {
         vec2 p = (vUv - 0.5) * 2.0;
         float a = atan(p.y, p.x);
         float r = length(p);
-        float spikes = 9.0;
+        float spikes = 6.0;
         float k = a / 6.28318 * spikes + sd.x;
         float t = abs(fract(k) - 0.5) * 2.0;
         float reach = mix(0.95, 0.42, t) * (0.75 + 0.35 * fh(vec2(floor(k), sd.y)));
@@ -159,58 +140,15 @@ function burstMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** Smoke as drawn puffs: a cluster of round lobes in two tones of smoke with an ink line, lit from the
- * fire below while it burns; growing, climbing, and breaking apart from drawing to drawing. */
-function puffMaterial(seed: number): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uLine: { value: 2.2 }, uResolution: INK.uResolution, uAge: { value: 0 }, uSeed: { value: seed }, uWarm: { value: 1 } },
-    vertexShader: VERT,
-    fragmentShader: /* glsl */`
-      uniform float uAge; uniform float uSeed; uniform float uWarm;
-      varying vec2 vUv;
-      ${DRAWN}
-      void main() {
-        vec2 p = (vUv - 0.5) * 2.0;
-        float s = -1.0;
-        vec2 lit = vec2(0.0);
-        for (int i = 0; i < 5; i++) {
-          float fi = float(i);
-          vec2 c = vec2(fh(vec2(fi, uSeed)) - 0.5, fh(vec2(uSeed, fi)) - 0.5) * 0.9;
-          float r = 0.32 + 0.22 * fh(vec2(fi + 3.0, uSeed));
-          // Breaking up: lobes shrink apart as the puff ages.
-          c *= 1.0 + uAge * 0.7;
-          r *= 1.0 - uAge * (0.55 + 0.4 * fh(vec2(fi, uSeed + 9.0)));
-          float si = (r - length(p - c)) / 0.5;
-          if (si > s) { s = si; lit = (p - c) / max(r, 0.01); }
-        }
-        float px = max(fwidth(s), 1e-5);
-        float dpx = s / px;
-        float body = clamp(dpx + 0.5, 0.0, 1.0);
-        float ink = body * (1.0 - clamp(dpx - uLine * max(uResolution.y / 1080.0, 0.6) + 0.5, 0.0, 1.0));
-        // Two tones: the side toward the fire (below) and the moon (up and left) lighter.
-        float side = dot(normalize(lit + vec2(0.0, 1e-4)), normalize(vec2(-0.5, 0.6)));
-        float light = smoothstep(-0.1 - px, -0.1 + px, side);
-        vec3 shade = mix(srgb(vec3(0.24, 0.23, 0.23)), srgb(vec3(0.42, 0.41, 0.4)), light);
-        float under = smoothstep(0.0, -0.6, lit.y) * uWarm;
-        shade = mix(shade, srgb(vec3(0.62, 0.3, 0.12)), under * 0.55);
-        vec3 col = mix(shade, srgb(vec3(0.1, 0.09, 0.09)), ink);
-        if (body < 0.01) discard;
-        gl_FragColor = vec4(col, body * 0.92);
-        #include <colorspace_fragment>
-      }`,
-  });
-}
-
 /** The scorch: a hard-edged char with an ink rim, embers winking in it while it is hot. */
 function scorchMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -4,
-    uniforms: { uTime: { value: 0 }, uLine: { value: 2 }, uResolution: INK.uResolution, uHeat: { value: 0 }, uSpread: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uLine: { value: 2 }, uResolution: INK.uResolution, uHeat: { value: 0 }, uSpread: { value: 0 }, uOpacity: { value: 1 } },
     vertexShader: VERT,
     fragmentShader: /* glsl */`
-      uniform float uHeat; uniform float uSpread;
+      uniform float uHeat; uniform float uSpread; uniform float uOpacity;
       varying vec2 vUv;
       ${DRAWN}
       void main() {
@@ -228,7 +166,7 @@ function scorchMaterial(): THREE.ShaderMaterial {
         vec2 cell = floor(vUv * 26.0);
         float coal = step(0.9 - uHeat * 0.12, fh(cell + d * 0.013)) * step(length(fract(vUv * 26.0) - 0.5), 0.28) * step(0.25, s);
         col = mix(col, mix(srgb(vec3(0.85, 0.25, 0.05)), srgb(vec3(1.0, 0.7, 0.3)), fh(cell)), coal * uHeat);
-        gl_FragColor = vec4(col, body * 0.86);
+        gl_FragColor = vec4(col, body * uOpacity * 0.86);
         #include <colorspace_fragment>
       }`,
   });
@@ -240,51 +178,31 @@ function below(ctx: SpellContext, depth: number, side: number): THREE.Vector3 {
   return cam.clone().add(new THREE.Vector3(side * half * 0.45, -half * 0.9, -depth).applyQuaternion(ctx.cameraQuaternion));
 }
 
-const SEGMENTS = 56;
-const EMBER = new THREE.Color('#ffb04a');
-const EMBER_DEEP = new THREE.Color('#ff5a1a');
-
-interface Puff { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; born: number; life: number; size: number; vx: number; vz: number; rise: number; base: THREE.Vector3 }
+const SEGMENTS = 48;
+const LOAD = 0.032, RECOIL = 0.25;
+const HOT = new THREE.Color('#ffc077'), COAL = new THREE.Color('#ff732b'), ASH = new THREE.Color('#8b7668');
+const UP = new THREE.Vector3(0, 1, 0);
 
 export function emberLash(origin: THREE.Vector3, target: THREE.Vector3, _color: THREE.Color, ctx: SpellContext): SpellAnimation {
   const group = new THREE.Group();
-  const side = ctx.hand === 'left' ? -1 : 1;
-  const hand = ctx.cameraPosition ? below(ctx, 1.15, side) : origin.clone();
-  const camQ = ctx.cameraQuaternion;
-  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camQ);
-  const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camQ);
-  // The lash curls out to the casting side and up, then cracks down onto the target.
-  const c1 = hand.clone().lerp(target, 0.3).addScaledVector(camRight, side * 2.4).addScaledVector(camUp, 1.6);
-  const c2 = hand.clone().lerp(target, 0.72).addScaledVector(camRight, side * 0.6).addScaledVector(camUp, 2.2);
-  const curve = new THREE.CubicBezierCurve3(hand, c1, c2, target);
-  const gather = 0.26;
-  const flight = THREE.MathUtils.clamp(hand.distanceTo(target) / 40, 0.22, 0.48);
-  const strike = gather + flight;
-  const total = strike + 2.2;
-  const materials: THREE.ShaderMaterial[] = [];
-  const geometries: THREE.BufferGeometry[] = [];
-  const own = <T extends THREE.ShaderMaterial>(m: T) => { materials.push(m); return m; };
-  const billboard = (w: number, h: number, mat: THREE.ShaderMaterial, anchorBottom = true) => {
-    const g = new THREE.PlaneGeometry(w, h);
-    if (anchorBottom) g.translate(0, h / 2, 0);
-    geometries.push(g);
-    const m = new THREE.Mesh(g, mat);
-    m.quaternion.copy(camQ);
-    m.frustumCulled = false;
-    return m;
-  };
-
-  // A soft warm glow behind the drawings: the light the fire throws, not the fire itself.
-  const glow = glowSprite('#ff9a40', 0.05, undefined, 0);
-  glow.position.copy(hand);
-  group.add(glow);
-  // The coal: a small drawn flame at the hand.
-  const coalMat = own(tongueMaterial(0.71));
-  const coal = billboard(0.32, 0.42, coalMat);
-  coal.position.copy(hand).addScaledVector(camUp, -0.12);
-  coal.renderOrder = 9;
-  group.add(coal);
-  // The whip ribbon.
+  const handSide = ctx.hand === 'left' ? -1 : 1;
+  const hand = ctx.lash || !ctx.cameraPosition ? origin.clone() : below(ctx, 1.15, handSide);
+  const eye = ctx.cameraPosition?.clone() ?? new THREE.Vector3(0, 1.8, 10);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(ctx.cameraQuaternion);
+  const up = UP.clone().applyQuaternion(ctx.cameraQuaternion);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(ctx.cameraQuaternion);
+  const fov = Math.tan(THREE.MathUtils.degToRad((ctx.fov ?? 64) / 2));
+  const toTip = target.clone().sub(eye);
+  const depth = ctx.depth ?? Math.max(1, toTip.dot(forward));
+  const rayX = toTip.dot(right) / (depth * fov), rayY = toTip.dot(up) / (depth * fov);
+  const side = rayX * handSide > 0.44 ? -handSide : handSide;
+  const lift = rayY > 0.48 ? -1 : 1;
+  const surface = ctx.lash?.surface ?? 'ground';
+  const grounded = surface === 'ground', solid = surface !== 'air';
+  const strike = LOAD + THREE.MathUtils.clamp(hand.distanceTo(target) / 180, 0.119, 0.184);
+  const total = strike + (grounded ? 1.85 : solid ? 0.62 : RECOIL);
+  const impactSize = THREE.MathUtils.clamp(depth * 0.065, 0.42, 1.9);
+  const centers = Array.from({ length: SEGMENTS + 1 }, () => new THREE.Vector3());
   const positions = new Float32Array((SEGMENTS + 1) * 2 * 3);
   const uvs = new Float32Array((SEGMENTS + 1) * 2 * 2);
   const index: number[] = [];
@@ -293,171 +211,153 @@ export function emberLash(origin: THREE.Vector3, target: THREE.Vector3, _color: 
     if (i < SEGMENTS) { const k = i * 2; index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
   }
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const vertices = new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('position', vertices);
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(index);
-  geometries.push(geometry);
-  const whipMat = own(whipMaterial());
+  const whipMat = whipMaterial();
   const whip = new THREE.Mesh(geometry, whipMat);
+  whip.name = 'Ember Lash ribbon';
   whip.frustumCulled = false;
   whip.renderOrder = 8;
   group.add(whip);
-  // The crack.
-  const burstMat = own(burstMaterial());
-  const burst = billboard(2.2, 2.2, burstMat, false);
-  burst.position.copy(target).setY(target.y + 0.6);
+
+  const burstMat = burstMaterial();
+  const burst = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), burstMat);
+  burst.name = 'Ember Lash snap';
   burst.visible = false;
   burst.renderOrder = 11;
   group.add(burst);
-  // Flame tongues, a scorch on the ground.
-  const tongues: Array<{ mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; h: number; delay: number }> = [];
-  for (let i = 0; i < 6; i++) {
-    const mat = own(tongueMaterial(i * 0.37 + 0.11));
-    const h = 1.2 + Math.random() * 1.2;
-    const mesh = billboard(0.95, 1, mat);
-    const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
-    mesh.position.copy(target).add(new THREE.Vector3(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42));
-    mesh.position.y = terrainHeight(mesh.position.x, mesh.position.z) - 0.04;
-    mesh.visible = false;
-    mesh.renderOrder = 10 + (i % 2);
-    group.add(mesh);
-    tongues.push({ mesh, h, delay: Math.random() * 0.1 });
-  }
-  const scorchMat = own(scorchMaterial());
-  const scorchGeo = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2);
-  geometries.push(scorchGeo);
-  const scorch = new THREE.Mesh(scorchGeo, scorchMat);
-  scorch.position.set(target.x, terrainHeight(target.x, target.z) + 0.04, target.z);
-  scorch.visible = false;
-  group.add(scorch);
-  // Smoke puffs, drawn.
-  const puffs: Puff[] = [];
-  let nextPuff = 0;
 
-  const p = new THREE.Vector3(), tan = new THREE.Vector3(), sideV = new THREE.Vector3(), view = new THREE.Vector3(), wave = new THREE.Vector3();
-  const cam = ctx.cameraPosition ?? new THREE.Vector3(0, 1.8, 10);
-  let time = 0;
-  let lastDrawing = -1;
-  return animate(group, total, (_t, age, dt) => {
-    time += dt;
-    for (const m of materials) m.uniforms.uTime.value = time;
-    // Motion is drawn on twos (strikes on ones): positions and sizes move a drawing at a time.
-    const drawing = Math.floor(time * 12);
-    const newDrawing = drawing !== lastDrawing;
-    lastDrawing = drawing;
-    // ── Anticipation: sparks drawn in to the hand; the coal swells. ──
-    if (age < gather) {
-      const k = age / gather;
-      coal.visible = true;
-      coalMat.uniforms.uLife.value = 0.3 + k * 0.7;
-      if (newDrawing) coal.scale.setScalar(0.5 + k * 0.7);
-      glow.material.opacity = k * 0.5;
-      glow.scale.setScalar(0.3 + k * 0.6);
-      if (newDrawing) {
-        for (let i = 0; i < 3; i++) {
-          const a = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 0.4;
-          const from = hand.clone().addScaledVector(camRight, Math.cos(a) * r).addScaledVector(camUp, Math.sin(a) * r * 0.7);
-          const v = hand.clone().sub(from).multiplyScalar(3.2);
-          ctx.particles?.emit({ x: from.x, y: from.y, z: from.z, vx: v.x, vy: v.y, vz: v.z, color: Math.random() < 0.5 ? EMBER : EMBER_DEEP, size: 0.05, sizeEnd: 0.01, ttl: 0.3, drag: 0.5, style: 'spark' });
-        }
-      }
-    } else {
-      const k = clamp01((age - gather) / 0.16);
-      coalMat.uniforms.uLife.value = 1 - k;
-      coal.visible = k < 1;
-      glow.material.opacity = 0.5 * (1 - k);
+  const flames = Array.from({ length: grounded ? 3 : solid ? 1 : 0 }, (_, i) => {
+    const flame = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), tongueMaterial(0.19 + i * 0.37));
+    flame.name = 'Ember Lash contact flame';
+    flame.visible = false;
+    flame.renderOrder = 10;
+    if (grounded) {
+      const angle = (i / 3) * Math.PI * 2;
+      flame.position.set(target.x + Math.cos(angle) * 0.32, 0, target.z + Math.sin(angle) * 0.32);
+      flame.position.y = terrainHeight(flame.position.x, flame.position.z) + 0.025;
     }
-    // ── Release and travel: the lash uncoils, a loop running down it toward the tip. ──
-    const front = clamp01((age - gather) / flight);
-    const ease = easeOutCubic(front);
-    const burn = age < strike ? 0 : clamp01((age - strike) / 0.4);
-    whipMat.uniforms.uFront.value = ease;
-    whipMat.uniforms.uBurn.value = burn;
-    whip.visible = age >= gather && burn < 1;
-    if (whip.visible && (newDrawing || age < strike)) {
-      for (let i = 0; i <= SEGMENTS; i++) {
-        const s = (i / SEGMENTS) * Math.max(ease, 0.02);
-        curve.getPoint(s, p);
-        curve.getTangent(s, tan);
-        view.copy(cam).sub(p).normalize();
-        sideV.crossVectors(tan, view).normalize();
-        const loop = Math.sin((s * 2.2 - age * 4.5) * Math.PI * 2) * 0.35 * (1 - s) * (1 - front * 0.6);
-        wave.copy(sideV).multiplyScalar(loop);
-        p.add(wave);
-        const near = p.distanceTo(cam);
-        const width = THREE.MathUtils.clamp(near * 0.045, 0.05, 0.34) * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, s * 1.5 + 0.12))) * (1 - s * 0.45);
-        positions.set([p.x + sideV.x * width, p.y + sideV.y * width, p.z + sideV.z * width, p.x - sideV.x * width, p.y - sideV.y * width, p.z - sideV.z * width], i * 6);
-        if (newDrawing && i % 9 === 0 && Math.random() < 0.3 && age < strike + 0.15) {
-          ctx.particles?.emit({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - 0.5) * 0.6, vy: 0.5 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 0.6, color: Math.random() < 0.6 ? EMBER : EMBER_DEEP, size: 0.04, sizeEnd: 0.005, ttl: 0.6, drag: 1.4, gravity: -1.2, style: 'spark' });
-        }
-      }
-      geometry.attributes.position.needsUpdate = true;
+    group.add(flame);
+    return flame;
+  });
+  const scorch = grounded ? new THREE.Mesh(new THREE.PlaneGeometry(2.25, 2.25).rotateX(-Math.PI / 2), scorchMaterial()) : null;
+  if (scorch) {
+    scorch.name = 'Ember Lash ground scorch';
+    scorch.position.set(target.x, ctx.groundY + 0.035, target.z);
+    scorch.visible = false;
+    group.add(scorch);
+  }
+
+  const toEye = new THREE.Vector3(), tangent = new THREE.Vector3(), normal = new THREE.Vector3();
+  const sparkAt = new THREE.Vector3(), sparkDir = new THREE.Vector3();
+  let snapAngle = 0, drawing = -1, smoked = false;
+  const contactPoint = () => {
+    ctx.lash?.contact?.point(target);
+    toEye.copy(ctx.cameraPosition ?? eye).sub(target).normalize();
+    // Keep the short flash/lick in front of the surface; the actual brand stays on the skin.
+    sparkAt.copy(target).addScaledVector(toEye, 0.04);
+    return sparkAt;
+  };
+  const drawRibbon = (age: number) => {
+    const travel = clamp01((age - LOAD) / (strike - LOAD));
+    const recoil = clamp01((age - strike) / RECOIL);
+    const reach = 0.09 + 0.91 * Math.pow(travel, 1.45) - 0.65 * easeOutCubic(recoil);
+    const gate = Math.sin(travel * Math.PI);
+    const coil = (0.40 + 0.60 * easeOutCubic(travel)) * (1 - 0.67 * recoil);
+    const tension = clamp01((travel - 0.72) / 0.28);
+    const tipX = 0.37 * gate + 0.09 * (1 - travel) - 0.19 * Math.sin(recoil * Math.PI);
+    const tipY = 0.22 * gate + 0.11 * (1 - travel) + 0.14 * Math.sin(recoil * Math.PI);
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const u = i / SEGMENTS;
+      const p = centers[i].lerpVectors(hand, target, u * reach);
+      // In view-sized units so the loop is legible even when hand and target are on the same ray.
+      const scale = Math.max(0.16, normal.subVectors(p, eye).dot(forward)) * fov;
+      const bend = Math.sin(u * Math.PI) * coil * (1 - tension * (0.12 + u * 0.42));
+      const phase = (1.09 * u - 0.74 * travel - 0.53 * recoil) * Math.PI * 2;
+      p.addScaledVector(right, side * scale * (bend * (0.21 + 0.31 * Math.cos(phase)) + u * u * tipX));
+      p.addScaledVector(up, lift * scale * (bend * (0.12 + 0.25 * Math.sin(phase)) + u * u * tipY));
     }
-    if (age >= gather && age < strike) {
-      curve.getPoint(ease, p);
-      ctx.illuminate?.(2, p, EMBER, 0.55, 5);
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const p = centers[i], u = i / SEGMENTS;
+      tangent.subVectors(centers[Math.min(i + 1, SEGMENTS)], centers[Math.max(i - 1, 0)]);
+      toEye.subVectors(ctx.cameraPosition ?? eye, p);
+      normal.crossVectors(tangent, toEye);
+      if (normal.lengthSq() < 1e-10) normal.copy(right);
+      const scale = Math.max(0.16, -toEye.dot(forward)) * fov;
+      const width = scale * (0.022 + 0.033 * Math.sin(u * Math.PI)) * (1 - 0.67 * u) * (1 - 0.28 * recoil);
+      normal.normalize().multiplyScalar(width);
+      vertices.setXYZ(i * 2, p.x + normal.x, p.y + normal.y, p.z + normal.z);
+      vertices.setXYZ(i * 2 + 1, p.x - normal.x, p.y - normal.y, p.z - normal.z);
     }
-    // ── Impact and recovery. ──
+    vertices.needsUpdate = true;
+    whipMat.uniforms.uTime.value = age;
+    whipMat.uniforms.uBurn.value = recoil;
+    whipMat.uniforms.uTension.value = tension * (1 - recoil);
+  };
+  drawRibbon(0);
+
+  return animate(group, total, (_t, age) => {
+    if (age >= total) return;
     const since = age - strike;
-    if (since >= 0) {
-      // The starburst: three drawings on ones, growing.
-      const bk = since * 24;
-      burst.visible = bk < 3;
-      burstMat.uniforms.uLife.value = 0.55 + Math.floor(bk) * 0.22;
-      burst.scale.setScalar(0.8 + Math.floor(bk) * 0.25);
-      glow.position.copy(target).setY(target.y + 0.7);
-      glow.material.opacity = 0.65 * clamp01(1 - since / 1.6);
-      glow.scale.setScalar(2.6 + Math.sin(time * 19) * 0.15);
+    contactPoint();
+    whip.visible = since < RECOIL;
+    if (whip.visible) {
+      drawRibbon(age);
+      const next = Math.floor(age * 12);
+      if (next !== drawing && age > LOAD && since < 0.16) {
+        drawing = next;
+        const bend = centers[Math.round(SEGMENTS * (0.36 + 0.35 * clamp01(age / strike)))];
+        ctx.particles?.emit({ x: bend.x, y: bend.y, z: bend.z, vx: right.x * side * 0.35, vy: 0.8, vz: right.z * side * 0.35, color: COAL, size: impactSize * 0.05, ttl: 0.31, gravity: -0.6, style: 'spark' });
+      }
+      if (since < 0) ctx.illuminate?.(2, centers[Math.round(SEGMENTS * 0.88)], COAL, 0.5, 5);
+    }
+    if (since < 0) return;
+
+    burst.visible = since < 0.105;
+    if (burst.visible) {
+      const t = since / 0.105, size = impactSize * (solid ? 1 : 0.55) * (0.80 + 0.55 * easeOutCubic(t));
+      burst.position.copy(sparkAt);
+      burst.quaternion.copy(ctx.cameraQuaternion);
+      burst.rotateZ(snapAngle);
+      burst.scale.set(size * 1.30, size * 0.76, 1);
+      burstMat.uniforms.uTime.value = since;
+      burstMat.uniforms.uLife.value = 1.10 - 0.57 * t;
+    }
+    for (let i = 0; i < flames.length; i++) {
+      const flame = flames[i], t = since - 0.032 * i, life = grounded ? 0.95 : 0.44;
+      flame.visible = t >= 0 && t < life;
+      if (!flame.visible) continue;
+      if (!grounded) flame.position.copy(sparkAt);
+      const heat = Math.min(1, 0.57 + t / 0.12) * clamp01(1 - (t - 0.06) / (life - 0.06));
+      flame.quaternion.copy(ctx.cameraQuaternion);
+      flame.scale.set(impactSize * (0.9 + i * 0.12), impactSize * (0.95 + i * 0.19) * (0.75 + 0.85 * heat), 1);
+      flame.material.uniforms.uTime.value = since;
+      flame.material.uniforms.uLife.value = heat;
+    }
+    if (scorch) {
       scorch.visible = true;
-      scorchMat.uniforms.uSpread.value = 0.6 + 0.4 * clamp01(since / 0.2);
-      scorchMat.uniforms.uHeat.value = clamp01(1 - since / 1.9);
-      for (const t of tongues) {
-        const k = since - t.delay;
-        t.mesh.visible = k > 0 && k < 1.5;
-        if (!t.mesh.visible) continue;
-        const life = k < 0.12 ? k / 0.12 : clamp01(1 - (k - 0.12) / 1.25);
-        t.mesh.material.uniforms.uLife.value = life;
-        if (newDrawing) t.mesh.scale.set(0.9 + Math.random() * 0.2, t.h * (0.5 + 0.5 * Math.min(1, k / 0.16)) * (0.55 + 0.45 * life), 1);
-      }
-      // Smoke climbs from the burning, puff by puff.
-      if (since > 0.15 && since < 1.6 && time >= nextPuff) {
-        nextPuff = time + 0.16 + Math.random() * 0.1;
-        const mat = own(puffMaterial(Math.random() * 50));
-        const size = 0.95 + Math.random() * 0.55;
-        const mesh = billboard(1, 1, mat, false);
-        const base = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, 0.9 + Math.random() * 0.4, (Math.random() - 0.5) * 0.7));
-        mesh.position.copy(base);
-        mesh.renderOrder = 7;
-        group.add(mesh);
-        puffs.push({ mesh, born: time, life: 1.6 + Math.random() * 0.8, size, vx: (Math.random() - 0.5) * 0.25, vz: (Math.random() - 0.5) * 0.25, rise: 0.6 + Math.random() * 0.4, base });
-      }
-      if (since < 1.2 && Math.random() < 0.45) {
-        ctx.particles?.emit({ x: target.x + (Math.random() - 0.5) * 0.6, y: target.y + Math.random() * 0.5, z: target.z + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 0.4, vy: 0.9 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 0.4, color: Math.random() < 0.5 ? EMBER : EMBER_DEEP, size: 0.035, sizeEnd: 0.004, ttl: 1.0, drag: 0.8, gravity: -0.6, style: 'spark' });
-      }
-      // The fire's light flickers, then dies down.
-      if (since < 1.6) {
-        p.copy(target).y += 0.8;
-        ctx.illuminate?.(2, p, EMBER, (0.55 + 0.06 * Math.sin(since * 9)) * clamp01(1 - since / 1.6), 7);
-      }
+      scorch.material.uniforms.uTime.value = since;
+      scorch.material.uniforms.uSpread.value = 0.57 + 0.43 * easeOutCubic(since / 0.27);
+      scorch.material.uniforms.uHeat.value = clamp01(1 - since / 1.19);
+      scorch.material.uniforms.uOpacity.value = clamp01((total - age) / 0.40);
     }
-    for (const pf of puffs) {
-      const a = (time - pf.born) / pf.life;
-      pf.mesh.visible = a < 1;
-      if (!pf.mesh.visible || !newDrawing) continue;
-      pf.mesh.material.uniforms.uAge.value = a;
-      pf.mesh.material.uniforms.uWarm.value = clamp01(1 - since / 1.4);
-      const k = time - pf.born;
-      pf.mesh.position.set(pf.base.x + pf.vx * k, pf.base.y + pf.rise * k, pf.base.z + pf.vz * k);
-      pf.mesh.scale.setScalar(pf.size * (0.6 + a * 1.1));
+    if (solid && !smoked && since >= 0.12) {
+      smoked = true;
+      ctx.mist?.burst(sparkAt, grounded ? 4 : 2, { direction: UP, spread: 0.35, speed: 0.68, radius: impactSize * 0.19, color: ASH, size: 0.30 * impactSize, sizeEnd: impactSize, alpha: 0.34, ttl: 0.66, style: 'mist' });
     }
+    if (solid && since < 0.5) ctx.illuminate?.(2, sparkAt, HOT, Math.exp(-since * 8) * 1.15, 7);
   }, strike, () => {
-    // The crack: a hard snap at the tip, a shove of heat, a shake.
-    ctx.particles?.burst(target, 18, { speed: 4.5, color: new THREE.Color('#ffe6b0'), size: 0.045, ttl: 0.3, drag: 2.5, gravity: 3, style: 'spark' });
-    ctx.light?.(target.clone().setY(target.y + 0.6), new THREE.Color('#ffc070'), 9, 0.35, 9);
-    ctx.screen?.shake(0.14);
-  }, () => {
-    for (const g of geometries) g.dispose();
-    for (const m of materials) m.dispose();
-    glow.material.dispose();
+    contactPoint();
+    drawRibbon(strike);
+    tangent.subVectors(centers[SEGMENTS], centers[SEGMENTS - 2]).normalize();
+    snapAngle = Math.atan2(tangent.dot(up), tangent.dot(right));
+    sparkDir.copy(tangent).multiplyScalar(0.55).addScaledVector(UP, 0.72).addScaledVector(toEye.copy(eye).sub(target).normalize(), 0.6).normalize();
+    ctx.particles?.burst(sparkAt, solid ? 9 : 3, { direction: sparkDir, spread: 0.44, speed: 3.4, color: HOT, size: impactSize * 0.10, ttl: 0.33, drag: 2, gravity: 2.5, style: 'spark' });
+    if (solid) {
+      ctx.light?.(sparkAt, HOT, 8.5, 0.24, 8);
+      ctx.screen?.shake(0.14);
+    }
   });
 }

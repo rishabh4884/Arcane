@@ -9,9 +9,16 @@ import type { AttackType, CreatureKind } from './EncounterState.ts';
 export type GameEvent =
   | { type: 'cast'; effect: SpellEffect; position: THREE.Vector3; pan: number; detail?: string }
   | { type: 'cast-refused'; effect: SpellEffect; pan: number }
-  | { type: 'spell-impact'; effect: SpellEffect; position: THREE.Vector3; pan: number }
+  | { type: 'spell-impact'; effect: SpellEffect; position: THREE.Vector3; pan: number; power?: number }
+  | { type: 'frost-thaw'; position: THREE.Vector3; pan: number }
+  | { type: 'ember-pulse'; pan: number; last: boolean }
+  | { type: 'snare-release'; pan: number }
+  | { type: 'snare-cinch'; pan: number; large: boolean }
+  | { type: 'ice-contact'; beat: 'bind' | 'shatter'; arrested: boolean; position: THREE.Vector3; pan: number }
+  | { type: 'projectile-return'; position: THREE.Vector3; pan: number }
   | { type: 'player-hurt'; amount: number; source?: string }
   | { type: 'player-blocked' }
+  | { type: 'ward-impact'; position: THREE.Vector3; remaining: number; absorbed: number; pan: number }
   | { type: 'enemy-windup'; kind: CreatureKind; position: THREE.Vector3; pan: number; attack?: AttackType; boss?: boolean }
   | { type: 'enemy-strike'; kind: CreatureKind; position: THREE.Vector3; pan: number; attack?: AttackType; attackId?: string; boss?: boolean }
   | { type: 'enemy-hit'; kind: CreatureKind; position: THREE.Vector3; pan: number; effect: SpellEffect; amount?: number; critical?: boolean }

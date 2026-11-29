@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { drawPower } from '../spells/draw.ts';
 import type { SpellDef } from '../config/spells.ts';
 import type { HandSide } from '../tracking/types.ts';
 import { ScreenFX } from '../ui/ScreenFX.ts';
 import { Encounter, type Foe } from './Encounter.ts';
-import { createArrowMesh, createSpellAnimation, type SpellAnimation } from './effects.ts';
+import { createArrowMesh, createSpellAnimation, disposeArrowGeometry, type SpellAnimation } from './effects.ts';
 import { fracture } from './fx/fracture.ts';
 import { ForestSecret } from './fx/forestSecrets.ts';
 import { GameEvents } from './events.ts';
@@ -36,6 +37,9 @@ import { DESIGNS } from './characters/index.ts';
 import { prepareBodies } from './rig/bakery.ts';
 import { publishPaintedLights, spellFlashLevel, type PaintedLight } from './SpellLight.ts';
 import { Character } from './rig/Character.ts';
+import { emberContact } from './rig/emberBrand.ts';
+import type { SnareCatch } from '../spells/snare.ts';
+import { stormFeedback } from '../spells/stormFeedback.ts';
 import { CursorGlide } from './cursorGlide.ts';
 import { SPELLS } from '../config/spells.ts';
 
@@ -210,6 +214,8 @@ export class World {
   private darkLevel = 0;
   /** Seconds of hit-stop left: time nearly halts for a beat when a heavy blow lands. */
   private hitStop = 0;
+  private wardHand?: HandSide;
+  private readonly guideRay = new THREE.Ray();
   /** Each spell's floating name, drawn once (a blurred canvas and a 1 MB upload) and reused. */
   /** Shader programs already held for the life of the game (see pinPrograms). */
   private readonly pinned = new WeakSet<object>();
@@ -248,6 +254,12 @@ export class World {
     container.appendChild(this.renderer.domElement);
     this.screenFx = new ScreenFX(container);
     this.feedback = this.screenFx.feedback((amount) => this.shake(amount));
+    this.feedback.storm = (position, color) => {
+      const shock = stormFeedback(position.distanceTo(this.camera.position));
+      const { x, y } = this.scratch.copy(position).project(this.camera);
+      this.shake(shock.shake);
+      this.screenFx.storm(THREE.MathUtils.clamp(50 + x * 50, 0, 100), THREE.MathUtils.clamp(50 - y * 50, 0, 100), color, shock);
+    };
     this.environment = new ForestEnvironment(this.scene);
     this.controls = new CasterView(this.camera, this.renderer.domElement);
 
@@ -292,9 +304,19 @@ export class World {
       } else if (event.type === 'player-blocked') {
         this.screenFx.edge('#c6d9ff', 0.35);
         this.shake(0.18);
+      } else if (event.type === 'ward-impact') {
+        const force = Math.min(1, event.absorbed / 25);
+        this.hitStop = Math.max(this.hitStop, 0.035 + 0.035 * force);
+        this.shake(0.10 + 0.17 * force);
+        this.flashLight(event.position, new THREE.Color('#e8c789'), 6, 0.2, 6);
+      } else if (event.type === 'ice-contact') {
+        const heavy = event.beat === 'shatter' || event.arrested;
+        this.hitStop = Math.max(this.hitStop, heavy ? 0.085 : 0.04);
+        this.shake(heavy ? 0.22 : 0.10);
+        if (event.beat === 'shatter') this.particles.burst(event.position, 32, { speed: 5.4, color: new THREE.Color('#d2eced'), size: 0.11, ttl: 0.55, gravity: 9, style: 'spark' });
       } else if (event.type === 'enemy-hit' && ((event.amount ?? 0) >= 45 || event.critical)) {
         this.hitStop = Math.max(this.hitStop, event.critical ? 0.07 : 0.05);
-        this.shake(event.critical ? 0.12 : 0.08);
+        if (event.effect !== 'lightning') this.shake(event.critical ? 0.12 : 0.08);
       } else if (event.type === 'enemy-death') {
         if(event.boss && this.roadLevel) this.fallen=event.position.clone();
         this.hitStop = Math.max(this.hitStop, event.boss ? 0.35 : 0.06);
@@ -370,6 +392,7 @@ export class World {
       animation.dispose();
     }
     this.spellAnimations.length = 0;
+    disposeArrowGeometry();
     this.post.dispose();
     this.gpuTimer.dispose();
     this.screenFx.dispose();
@@ -384,6 +407,21 @@ export class World {
       this.wisps[side].cursor = cursors[side] ?? null;
       this.wisps[side].glide.push(cursors[side] ?? null, now);
     }
+  }
+
+  /** Sample on the tracking clock; the encounter advances the actual bodies on its own clock. */
+  guideSpells(frost: { side: HandSide; progress: number } | undefined, palms: readonly HandSide[]): void {
+    const player = this.encounter.player;
+    if (!frost && !(this.wardHand && player.shield > 0)) return;
+    if (!this.encounter.active || !player.alive || this.cinematic || worldInputBlocked()) return;
+    if (this.wardHand && player.shield > 0 && palms.includes(this.wardHand)) this.encounter.aimWard(this.handRay(this.wardHand));
+    if (frost && player.cooldowns.frost <= 0 && this.wisps[frost.side].cursor) {
+      this.encounter.gatherFrost(this.handRay(frost.side), frost.progress);
+    }
+  }
+
+  private handRay(side: HandSide): THREE.Ray {
+    return this.guideRay.set(this.camera.position, this.castOrigin(side).sub(this.camera.position).normalize());
   }
 
   /**
@@ -782,11 +820,13 @@ export class World {
       return false;
     }
     this.camera.updateMatrixWorld(true);
-    this.scene.updateMatrixWorld(true);
     const color = new THREE.Color(spell.color);
     const origin = this.castOrigin(from).clone();
     const aim = new THREE.Ray(this.camera.position.clone(), origin.clone().sub(this.camera.position).normalize());
-    const selected = this.selectSpellTarget(aim);
+    if (spell.effect === 'arrow') origin.sub(this.camera.position).multiplyScalar(0.24).add(this.camera.position);
+    const ward = spell.effect === 'shield' ? this.encounter.raiseWard(aim) : undefined;
+    const blocker = ward ? null : this.environment.intersect(aim, SPELL_RANGE);
+    const selected = ward ? { point: ward.center.clone(), foe: null } : this.selectSpellTarget(aim, blocker);
     const target = selected.point;
     let foe = selected.foe;
     if (spell.effect === 'lightning' && !foe) {
@@ -795,27 +835,44 @@ export class World {
       const column = this.encounter.columnTarget(ndc.x, ndc.y);
       if (column) { foe = column.foe; target.copy(column.point); }
     }
-    if ((spell.effect === 'arrow' || spell.effect === 'fire' || spell.effect === 'frost') && foe) this.encounter.bodyPoint(foe, aim, target);
-    if (spell.effect === 'shield') this.placeWard(aim, foe, origin);
+    const contact = spell.effect === 'fire' && foe ? emberContact(foe.figure.mesh, aim, blocker ?? SPELL_RANGE) : null;
+    if (spell.effect === 'fire') {
+      // Launch at the tracked cursor, close to the camera rather than at its world-space depth.
+      origin.sub(this.camera.position).multiplyScalar(0.18).add(this.camera.position);
+      if (contact) contact.point(target);
+      else if (foe) { foe = null; aim.at(blocker ?? SPELL_RANGE, target); }
+    }
+    if ((spell.effect === 'arrow' || spell.effect === 'frost') && foe) this.encounter.bodyPoint(foe, aim, target);
+    if (ward) this.wardHand = from === 'left' || from === 'right' ? from : undefined;
+    if (ward) origin.copy(ward.center);
     const plan = this.encounter.resolve(spell.effect, aim, foe, target);
-    const effectTarget = spell.effect === 'summon' ? origin : target;
+    const effectTarget = spell.effect === 'summon' ? origin : spell.effect === 'roots' ? (plan.points[0] ?? target) : target;
+    const groundY = terrainHeight(effectTarget.x, effectTarget.z);
     const targetNdc = effectTarget.clone().project(this.camera);
     const cameraTarget = effectTarget.clone().applyMatrix4(this.camera.matrixWorldInverse);
     const lightningStart = new THREE.Vector3();
+    const snares: SnareCatch[] | undefined = spell.effect === 'roots' ? [] : undefined;
+    const snareHit = snares ? this.encounter.snareImpact(effectTarget, snares) : undefined;
+    const stormFoe = spell.effect === 'lightning' ? foe : null;
+    const stormOffset = stormFoe ? target.clone().sub(this.encounter.centre(stormFoe, new THREE.Vector3())) : undefined;
     if (spell.effect === 'lightning' && -cameraTarget.z > 0) {
       screenPointAtDepth(this.camera, THREE.MathUtils.clamp((targetNdc.x + 1) * 0.5, 0.01, 0.99), 0.015, -cameraTarget.z, lightningStart);
     }
     const animation = createSpellAnimation(spell.effect, origin, effectTarget, color, detail, {
-      groundY: terrainHeight(effectTarget.x, effectTarget.z),
+      groundY,
       cameraQuaternion: this.camera.quaternion,
       cameraPosition: this.camera.position,
       lightningStart: spell.effect === 'lightning' ? lightningStart : undefined,
+      stormContact: stormFoe && stormOffset ? (out) => { this.encounter.centre(stormFoe, out).add(stormOffset); } : undefined,
+      snares,
       depth: Math.max(0.5, -cameraTarget.z),
       hand: from,
       fov: this.camera.fov,
       targets: plan.points,
       delays: plan.delays,
       lane: plan.lane,
+      ward,
+      wardStrength: ward ? () => this.encounter.wardStrength(ward) : undefined,
       particles: this.particles,
       mist: this.mist,
       screen: this.feedback,
@@ -829,13 +886,25 @@ export class World {
         light.radius = radius;
       },
       onStick: spell.effect === 'arrow' ? (point, tip, scale) => this.stickArrow(point, tip, scale, color, foe) : undefined,
+      lash: spell.effect === 'fire' ? {
+        surface: foe ? 'body' : blocker === null ? 'air' : Math.abs(effectTarget.y - groundY) < 0.15 ? 'ground' : 'solid',
+        contact: contact ?? undefined,
+      } : undefined,
     });
     if (spell.effect === 'summon') this.encounter.summon(origin, target, foe);
     const impactPan = THREE.MathUtils.clamp(targetNdc.x, -1, 1);
-    const announceImpact = () => this.events.emit({ type: 'spell-impact', effect: spell.effect, position: effectTarget.clone(), pan: impactPan });
+    const power = drawPower(detail);
+    const announceImpact = () => this.events.emit({ type: 'spell-impact', effect: spell.effect, position: effectTarget.clone(), pan: impactPan, power });
     const single = spell.effect === 'arrow' || spell.effect === 'lightning' || spell.effect === 'frost' || spell.effect === 'fire';
-    if (foe && single) {
-      const hit = this.encounter.impact(foe, spell.effect, target.clone());
+    if (snareHit) {
+      animation.setImpactCallback(() => { snareHit(); announceImpact(); });
+    } else if (foe && spell.effect === 'frost') {
+      // The completed sign is the clamp. Don't let a lunging creature hit the player during
+      // the extra 120 ms the decorative ice takes to grow from the ground.
+      this.encounter.impact(foe, spell.effect, target.clone())();
+      animation.setImpactCallback(announceImpact);
+    } else if (foe && single) {
+      const hit = this.encounter.impact(foe, spell.effect, stormFoe ? target : target.clone(), power, contact ?? undefined);
       animation.setImpactCallback(() => { announceImpact(); hit(); });
     } else {
       animation.setImpactCallback(announceImpact);
@@ -1089,27 +1158,8 @@ export class World {
     return this.mid;
   }
 
-  /**
-   * The ward rises between you and the threat: just before the creature the cursor is on, or the
-   * nearest of those clustered along the aim. With nothing there it stays close, at arm's reach.
-   */
-  private placeWard(aim: THREE.Ray, aimed: Foe | null, origin: THREE.Vector3): void {
-    let foe = aimed?.kind === 'egg' ? null : aimed, best = Infinity;
-    if (!foe) {
-      for (const f of this.encounter.targets()) {
-        if (f.kind === 'egg') continue;
-        const to = f.figure.group.position.clone().setY(f.figure.group.position.y + f.spec.height * 0.5).sub(aim.origin);
-        const distance = to.length();
-        if (to.angleTo(aim.direction) < 0.21 && distance < best) { best = distance; foe = f; }
-      }
-    }
-    if (!foe) return;
-    const distance = foe.figure.group.position.clone().setY(aim.origin.y).distanceTo(aim.origin) - foe.spec.radius - 2;
-    origin.copy(aim.origin).addScaledVector(aim.direction, THREE.MathUtils.clamp(distance, 2.5, 13));
-  }
-
-  private selectSpellTarget(ray: THREE.Ray): { point: THREE.Vector3; foe: Foe | null } {
-    const chosen = chooseRayTarget(ray, SPELL_RANGE, this.environment.intersect(ray, SPELL_RANGE), this.encounter.targets(),
+  private selectSpellTarget(ray: THREE.Ray, blocker: number | null): { point: THREE.Vector3; foe: Foe | null } {
+    const chosen = chooseRayTarget(ray, SPELL_RANGE, blocker, this.encounter.targets(),
       (foe, aim, point) => this.encounter.intersectFoe(foe, aim, point));
     return { point: chosen.point, foe: chosen.enemy };
   }
@@ -1173,7 +1223,9 @@ export class World {
     }
     this.encounter.update(dt, paused || !!this.cinematic, this.reducedMotion.matches);
     const simulationDt = paused ? 0 : dt;
-    for (const side of SIDES) { if (this.cinematic || this.ambient) this.wisps[side].cursor = null; this.updateWisp(this.wisps[side], dt); }
+    // Impact slow-motion belongs to combat. Hand feedback follows the camera clock,
+    // once per displayed frame even if the simulation needed several substeps.
+    if (render) for (const side of SIDES) { if (this.cinematic || this.ambient) this.wisps[side].cursor = null; this.updateWisp(this.wisps[side], renderDt); }
 
     for (let i = this.spellAnimations.length - 1; i >= 0; i--) {
       const animation = this.spellAnimations[i];
@@ -1198,7 +1250,7 @@ export class World {
     this.updateStuckArrows(simulationDt);
     const p = this.encounter.player;
     this.screenFx.setLife(this.encounter.currentLevel ? p.health / p.maxHealth : 1);
-    this.screenFx.setWard(this.encounter.currentLevel && p.alive ? (p.shield > 0 ? p.shield / 45 : p.regen > 0 ? 0.35 : 0) : 0, p.shield > 0 ? '#c6d9ff' : '#9fd36b');
+    this.screenFx.setWard(this.encounter.currentLevel && p.alive && p.regen > 0 ? 0.35 : 0, '#9fd36b');
     if (render) this.render(renderDt);
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BRAND_GLSL, brandUniforms } from './emberBrand.ts';
 import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
 
 /**
@@ -17,7 +18,7 @@ import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
  * carry a soft sheen; chitin, bone, eyes and metal take a sharp highlight. Feet sink into the ground
  * mist, spells light the figure, frost glazes it, hits flash it, and death burns it away from the top.
  */
-export interface FigureUniforms {
+export interface FigureUniforms extends ReturnType<typeof brandUniforms> {
   uTime: { value: number };
   uDissolve: { value: number };
   uEdge: { value: THREE.Color };
@@ -51,6 +52,7 @@ export const FIGURE_LIGHT = {
 
 export function figureMaterial(edge = new THREE.Color('#ffb066')): { material: THREE.ShaderMaterial; u: FigureUniforms } {
   const u: FigureUniforms = {
+    ...brandUniforms(),
     uTime: { value: 0 },
     uDissolve: { value: 0 },
     uEdge: { value: edge },
@@ -125,6 +127,7 @@ export function figureMaterial(edge = new THREE.Color('#ffb066')): { material: T
       uniform vec3 uEyeColor; uniform float uEyes; uniform float uOpacity; uniform float uExposure;
       varying vec3 vColor; varying vec3 vWorld; varying vec3 vNormalW; varying vec3 vRest; varying vec2 vSurf; varying float vAO; varying float vCurv;
       ${SPELL_LIGHT_GLSL}
+      ${BRAND_GLSL}
       float h31(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float vnoise(vec3 x) {
         vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -345,6 +348,7 @@ export function figureMaterial(edge = new THREE.Color('#ffb066')): { material: T
           col = mix(col, ice, uFrost * 0.72);
         }
         col += uFlashColor * uFlash * (0.35 + rim * 1.2);
+        col = brandPaint(col, vRest);
         // Air and ground mist: distance softens the figure; mist swallows the feet.
         float air = 1.0 - exp(-dist * 0.016);
         float low = 1.0 - smoothstep(uGroundY - 0.05, uGroundY + uMist, vWorld.y);

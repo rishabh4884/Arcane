@@ -128,6 +128,14 @@ describe('SpellBook', () => {
     expect(new Set(ids).size).toBe(SPELLS.length);
   });
 
+  it.each(['wrath', 'lance'])('upgrades the old Ember %s default but preserves a later rebind', (old) => {
+    const store = memory({ 'arcane.spellbook.v1': JSON.stringify({ 'spell-8': old }) });
+    const book = new SpellBook(SPELLS, GESTURES, store);
+    expect(book.gestureFor('spell-8')?.id).toBe('finger-gun');
+    book.assign('spell-8', old);
+    expect(new SpellBook(SPELLS, GESTURES, store).gestureFor('spell-8')?.id).toBe(old);
+  });
+
   it('resets to defaults', () => {
     const book = new SpellBook(SPELLS, GESTURES, memory());
     book.assign('spell-1', 'rise');

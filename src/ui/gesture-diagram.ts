@@ -34,7 +34,7 @@ function node<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string
 const line = (points: readonly Pt[]): string => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
 
 /** One hand, upright, wrist at y 35 and fingertips near y -38. */
-function hand(shape: Shape, mirror = false): SVGGElement {
+function hand(shape: Shape, mirror = false, thumbUp = false): SVGGElement {
   const up = shape === 'pinch' ? [0, 0, 0, 0] : RAISED[shape];
   const splay = shape === 'victory' ? [-14, 8] : shape === 'horns' ? [-12, 0, 0, 16] : [];
   const fingers = FINGERS.map(([x, len, rest], i): readonly Pt[] => {
@@ -44,10 +44,10 @@ function hand(shape: Shape, mirror = false): SVGGElement {
   });
   if (shape === 'pinch') fingers[0] = [[-10.5, -9], [-15, -18], [-21, -17]];
   const thumbOut = shape === 'open' || shape === 'pinch';
-  const thumb: readonly Pt[] = shape === 'pinch' ? [[-13, 10], [-24, -4], [-21.5, -14]] : thumbOut ? [[-13, 10], [-27, -6]] : [[-11, 12], [-18.5, 1]];
+  const thumb: readonly Pt[] = thumbUp ? [[-13, 10], [-24, 8], [-32, 8]] : shape === 'pinch' ? [[-13, 10], [-24, -4], [-21.5, -14]] : thumbOut ? [[-13, 10], [-27, -6]] : [[-11, 12], [-18.5, 1]];
   const bones = [...fingers, thumb].map(line).join('');
   const palm = 'M-15 -7Q-15 -11 -11 -11H11Q15 -11 15 -7V12Q15 22 6 25V35H-6V25Q-15 22 -15 12Z';
-  return node('g', { class: 'gd-hand', transform: mirror ? 'scale(-1 1)' : '' },
+  return node('g', { class: 'gd-hand', transform: thumbUp ? 'rotate(90)' : mirror ? 'scale(-1 1)' : '' },
     node('path', { class: 'gd-bone', d: bones }),
     node('path', { class: 'gd-flesh', d: bones }),
     node('path', { class: 'gd-palm', d: palm }));
@@ -168,7 +168,7 @@ function twinShape(shape: string): SVGElement[] {
 /** An animated diagram of how to perform a gesture. Decorative: the hint text says it in words. */
 export function createGestureDiagram(g: GestureDef): SVGSVGElement {
   const parts: SVGElement[] =
-    g.kind === 'pose' ? [ring(46), place(hand(g.pose), [0, 4], 1.15)]
+    g.kind === 'pose' ? [ring(46), place(hand(g.pose, false, g.thumbUp), [0, 4], 1.15)]
     : g.kind === 'swipe' ? swipe(g.hand ?? (g.group === 'strike' ? 'fist' : 'open'), g.direction)
     : g.kind === 'circle' ? sigil(g.direction)
     : g.kind === 'dual-pose' ? [ring(34, [-46, 4]), ring(34, [46, 4]), place(hand(g.pose, true), [-46, 6], 0.82), place(hand(g.pose), [46, 6], 0.82)]

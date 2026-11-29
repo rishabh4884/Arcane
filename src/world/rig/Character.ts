@@ -216,6 +216,8 @@ export class Character {
     this.hitAt = -100;
     this.u.uDissolve.value = 1;
     this.u.uFrost.value = 0;
+    for (const brand of this.u.uBrand.value) brand.w = 0;
+    this.u.uBrandHeat.value = 0;
     this.group.visible = true;
     this.first = true;
   }

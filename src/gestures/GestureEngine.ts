@@ -3,7 +3,7 @@ import type { Tuning } from '../config/tuning.ts';
 import type { BowCharge } from './BowRecognizer.ts';
 import { LandmarkSmoother } from '../tracking/LandmarkSmoother.ts';
 import { LM, type HandFrame, type HandSide, type Vec3 } from '../tracking/types.ts';
-import { clamp01, fingerExtensions, handDirection, handScale, palmCenter, type FingerName } from './features.ts';
+import { clamp01, fingerExtensions, handDirection, handScale, palmCenter, raisedThumb, type FingerName } from './features.ts';
 import {
   CIRCLE_DEFAULTS,
   SWIPE_DEFAULTS,
@@ -32,6 +32,8 @@ export interface TrackedHand {
   fingers: Record<FingerName, number>;
   fingerStates: FingerStates;
   cursor: { x: number; y: number } | null;
+  /** The qualified finger-gun sign stays aimed from the fingertip even after its cast latches. */
+  emberSight?: { x: number; y: number };
   landmarks: Vec3[] | null;
   aspect: number;
   /** The shape this hand is currently charging, if any. */
@@ -160,6 +162,8 @@ export class GestureEngine {
   /** Last moment the palm or pointing fingertip moved enough to interrupt a hold. */
   private stillSince = 0;
   private uprightSince = 0;
+  private thumbSince: number | null = null;
+  private thumbLatched = false;
   /** Pose that already cast and has not been left yet (prevents machine-gun repeats). */
   private latched: PoseName | null = null;
   private lastFireAt = -Infinity;
@@ -228,6 +232,10 @@ export class GestureEngine {
     const ext = fingerExtensions(lm);
     const fingerStates = this.fingers.update(ext);
     const pose = classifyPose(fingerStates, ext);
+    const gun = pose === 'point' && !ctx?.suppressPointing && !ctx?.suppressHolds && raisedThumb(lm, scale)
+      && this.gestures.some(g => g.kind === 'pose' && g.thumbUp);
+    if (gun) this.thumbSince ??= now;
+    else { this.thumbSince = null; this.thumbLatched = false; }
     if (pose !== this.pose) {
       this.pose = pose;
       this.poseSince = now;
@@ -288,7 +296,8 @@ export class GestureEngine {
     for (const [index, g] of this.gestures.entries()) {
       if (fired.length) break;
       if (g.kind === 'pose') {
-        if (g.pose !== pose || this.latched === pose) continue;
+        if (g.pose !== pose || (g.thumbUp ? this.thumbLatched : this.latched === pose)) continue;
+        if (pose === 'point' && !!g.thumbUp !== gun) continue;
         if (ctx?.suppressPoses?.has(pose) || ctx?.suppressHolds || (ctx?.suppressPointing && pose === 'point')) continue;
         if (this.motionLatch?.pose === pose) continue;
         if (pose === 'open' && !upright) continue;
@@ -300,11 +309,13 @@ export class GestureEngine {
           // Not committed yet: show no charge, so a sweep's wind-up never looks like a ward filling.
           if (now < since) continue;
         }
+        if (g.thumbUp) since = Math.max(since, this.thumbSince!);
         const progress = clamp01(((now - since) * chargeRate) / (g.holdMs ?? this.tuning.poseHoldMs));
         hold = { gestureId: g.id, progress };
         if (progress >= 1 && ready) {
           fired.push({ gestureId: g.id });
           this.latched = pose;
+          if (g.thumbUp) this.thumbLatched = true;
         }
       } else if (ready && g.kind === 'swipe') {
         if (g.hand === 'point' && ctx?.suppressPointing) continue;
@@ -406,6 +417,7 @@ export class GestureEngine {
           fingers: ext,
           fingerStates,
           cursor,
+          emberSight: gun ? { x: clamp01(0.5 + (tip.x / frame.aspect - 0.5) * gain), y: clamp01(0.5 + (tip.y - 0.5) * gain) } : undefined,
           landmarks: lm,
           aspect: frame.aspect,
           hold: hold ? { gestureId: hold.gestureId, progress: hold.progress } : null,
@@ -457,6 +469,8 @@ export class GestureEngine {
   }
 
   reset(): void {
+    this.thumbSince = null;
+    this.thumbLatched = false;
     this.pendingSwipe = null;
     this.pendingStrike = null;
     this.strikeVetoUntil = -Infinity;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SpellEffect } from '../config/spells.ts';
 import {
   Trail, WHITE, clamp01, disposeGroup, easeInOut, easeOutBack, easeOutCubic, energy, flareTexture, glowSprite,
@@ -6,6 +7,10 @@ import {
 } from './vfx.ts';
 import { createSpellAnimation2 } from './effects2.ts';
 import { frostbind } from './fx/frostbind.ts';
+import { WARD_RADIUS, type Ward } from './ward.ts';
+import { drawPower } from '../spells/draw.ts';
+import type { SnareCatch } from '../spells/snare.ts';
+import { terrainHeight } from './spatial.ts';
 
 export interface SpellAnimation {
   group: THREE.Group;
@@ -20,9 +25,12 @@ export interface SpellAnimation {
 export type LightFlash = (position: THREE.Vector3, color: THREE.Color, intensity: number, duration: number, distance?: number) => void;
 
 export interface SpellContext extends FxContext {
+  lash?: { surface: 'body' | 'ground' | 'solid' | 'air'; contact?: { point(out: THREE.Vector3): THREE.Vector3 } };
   groundY: number;
   cameraQuaternion: THREE.Quaternion;
   lightningStart?: THREE.Vector3;
+  stormContact?: (out: THREE.Vector3) => void;
+  snares?: SnareCatch[];
   /** Camera-space depth of the target: bolt widths scale with it to keep a constant on-screen thickness. */
   depth?: number;
   hand?: 'left' | 'right' | 'both';
@@ -41,6 +49,9 @@ export interface SpellContext extends FxContext {
   lane?: { from: THREE.Vector3; to: THREE.Vector3 };
   /** Arrow only: called at impact with the point and the tip direction the arrow should stick at. */
   onStick?: (point: THREE.Vector3, tipDirection: THREE.Vector3, scale: number) => void;
+  /** Gameplay wards can end before the opening drawing finishes; previews omit this. */
+  ward?: Ward;
+  wardStrength?: () => number;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -177,44 +188,55 @@ function bladeShape(): THREE.Shape {
 export function createArrowMesh(color: THREE.Color): { root: THREE.Group; materials: THREE.Material[]; halo: THREE.Sprite } {
   const root = new THREE.Group();
   root.name = 'Arcane arrow';
-  const materials: THREE.Material[] = [];
   const hot = color.clone().lerp(WHITE, 0.6);
-  const keep = <M extends THREE.Material>(m: M): M => { m.transparent = true; materials.push(m); return m; };
+  const [body, light, feathers] = arrowGeometry ??= bakeArrowGeometry();
+  const wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.59, metalness: 0.12, emissive: '#160e08', transparent: true });
+  const rune = energy(hot, 0.42);
+  rune.forceSinglePass = true;
+  const feather = new THREE.MeshStandardMaterial({ map: featherTexture(), alphaTest: 0.35, side: THREE.DoubleSide, forceSinglePass: true, roughness: 0.9, transparent: true });
+  root.add(new THREE.Mesh(body, wood), new THREE.Mesh(light, rune), new THREE.Mesh(feathers, feather));
+  const halo = glowSprite(color, 0.26, undefined, 0.55);
+  halo.position.y = -0.03;
+  const ember = glowSprite(color, 0.07, undefined, 0.9);
+  ember.position.y = -1.04;
+  root.add(halo, ember);
+  return { root, materials: [wood, rune, feather, halo.material, ember.material], halo };
+}
+
+let arrowGeometry: THREE.BufferGeometry[] | undefined;
+export function disposeArrowGeometry(): void {
+  arrowGeometry?.forEach(g => g.dispose());
+  arrowGeometry = undefined;
+}
+
+/** Bake the three finishes once. Flying and embedded shafts borrow these buffers. */
+function bakeArrowGeometry(): THREE.BufferGeometry[] {
+  const solids: THREE.BufferGeometry[] = [], edges: THREE.BufferGeometry[] = [], feathers: THREE.BufferGeometry[] = [];
+  const solid = (geometry: THREE.BufferGeometry, tint: string) => {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry;
+    const c = new THREE.Color(tint), rgb = new Float32Array(g.getAttribute('position').count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    g.setAttribute('color', new THREE.BufferAttribute(rgb, 3)); solids.push(g);
+  };
   const L = 0.86;
   // Shaft: ash wood, lit by the scene so it reads as an object, not a glow.
-  const wood = keep(new THREE.MeshStandardMaterial({ color: '#6b4a2f', roughness: 0.62, metalness: 0.0, emissive: '#1b120b' }));
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0125, L, 10, 1), wood);
-  shaft.position.y = -0.16 - L / 2;
-  root.add(shaft);
+  solid(new THREE.CylinderGeometry(0.0105, 0.0125, L, 10).translate(0, -0.16 - L / 2, 0), '#6b4a2f');
   // A rune band spirals down the first half of the shaft.
   const helix: THREE.Vector3[] = [];
   for (let i = 0; i <= 64; i++) { const u = i / 64; const a = u * Math.PI * 7; helix.push(new THREE.Vector3(Math.cos(a) * 0.0128, -0.17 - u * 0.42, Math.sin(a) * 0.0128)); }
-  const runeMaterial = keep(new THREE.MeshBasicMaterial({ color: hot, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.45 }));
-  root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helix), 96, 0.0014, 4), runeMaterial));
+  edges.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helix), 96, 0.0014, 4));
   // Ferrule binding the head.
-  const brass = keep(new THREE.MeshStandardMaterial({ color: '#a07a3c', roughness: 0.35, metalness: 0.85, emissive: '#2a1a08' }));
-  const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0115, 0.05, 10), brass);
-  ferrule.position.y = -0.145;
-  root.add(ferrule);
+  solid(new THREE.CylinderGeometry(0.0135, 0.0115, 0.05, 10).translate(0, -0.145, 0), '#a07a3c');
   // Cross broadhead: two forged blades, dark steel with a bright honed edge.
-  const steel = keep(new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: 0.32, metalness: 0.45, emissive: color.clone().multiplyScalar(0.12) }));
   const bladeGeometry = new THREE.ExtrudeGeometry(bladeShape(), { depth: 0.004, bevelEnabled: true, bevelThickness: 0.0025, bevelSize: 0.003, bevelSegments: 1, curveSegments: 10 });
   bladeGeometry.translate(0, -0.13, -0.002);
-  const edgeMaterial = keep(new THREE.MeshBasicMaterial({ color: hot, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.32, side: THREE.DoubleSide }));
   const edgeGeometry = new THREE.ShapeGeometry(bladeShape(), 10);
-  edgeGeometry.translate(0, -0.13, 0);
+  edgeGeometry.translate(0, -0.13, 0).scale(1.09, 1.03, 1).translate(0, 0.004, 0);
   for (let i = 0; i < 2; i++) {
-    const blade = new THREE.Mesh(bladeGeometry, steel);
-    blade.rotation.y = i * Math.PI / 2;
-    root.add(blade);
-    const edge = new THREE.Mesh(edgeGeometry, edgeMaterial);
-    edge.rotation.y = i * Math.PI / 2;
-    edge.scale.set(1.09, 1.03, 1);
-    edge.position.y = 0.004;
-    root.add(edge);
+    solid(bladeGeometry.clone().rotateY(i * Math.PI / 2), '#9aa3ad');
+    edges.push(edgeGeometry.clone().rotateY(i * Math.PI / 2));
   }
   // Fletching: three barred feathers, each with a slight helical set so the arrow spins true.
-  const feather = keep(new THREE.MeshStandardMaterial({ map: featherTexture(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 }));
   const vaneGeometry = new THREE.PlaneGeometry(0.05, 0.2, 1, 6);
   vaneGeometry.translate(0.025 + 0.011, 0, 0);
   // A gentle curl: the vane bows out along its length.
@@ -222,54 +244,27 @@ export function createArrowMesh(color: THREE.Color): { root: THREE.Group; materi
   for (let i = 0; i < vp.count; i++) { const y = vp.getY(i); vp.setZ(i, Math.sin((y / 0.2 + 0.5) * Math.PI) * 0.006); }
   vaneGeometry.computeVertexNormals();
   for (let i = 0; i < 3; i++) {
-    const holder = new THREE.Object3D();
-    holder.rotation.y = (i / 3) * Math.PI * 2;
-    holder.position.y = -0.16 - L + 0.15;
-    const vane = new THREE.Mesh(vaneGeometry, feather);
-    vane.rotation.y = 0.08;
-    holder.add(vane);
-    root.add(holder);
+    feathers.push(vaneGeometry.clone().rotateY(0.08 + i * Math.PI * 2 / 3).translate(0, -0.16 - L + 0.15, 0));
   }
   // Nock: a dark horn notch holding a small ember of the spell.
-  const horn = keep(new THREE.MeshStandardMaterial({ color: '#241b17', roughness: 0.4, metalness: 0.1 }));
-  const nock = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.011, 0.03, 10), horn);
-  nock.position.y = -0.16 - L - 0.005;
-  root.add(nock);
-  const ember = glowSprite(color, 0.07, undefined, 0.9);
-  ember.position.y = -0.16 - L - 0.02;
-  materials.push(ember.material);
-  root.add(ember);
-  const halo = glowSprite(color, 0.26, undefined, 0.55);
-  halo.position.y = -0.03;
-  materials.push(halo.material);
-  root.add(halo);
-  return { root, materials, halo };
-}
-
-/** The point just under the bottom edge of the view at `depth` metres, toward the casting hand. */
-function belowView(ctx: SpellContext, depth: number, side: number, out: THREE.Vector3): THREE.Vector3 {
-  const cam = ctx.cameraPosition!;
-  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(ctx.cameraQuaternion);
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(ctx.cameraQuaternion);
-  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(ctx.cameraQuaternion);
-  const half = Math.tan(THREE.MathUtils.degToRad((ctx.fov ?? 64) / 2)) * depth;
-  return out.copy(cam).addScaledVector(forward, depth).addScaledVector(up, -half * 1.12).addScaledVector(right, side * half * 0.35);
+  solid(new THREE.CylinderGeometry(0.0135, 0.011, 0.03, 10).translate(0, -0.16 - L - 0.005, 0), '#241b17');
+  return [solids, edges, feathers].map(parts => {
+    const geometry = mergeGeometries(parts)!;
+    geometry.userData.borrowedBySpell = true;
+    return geometry;
+  });
 }
 
 function arrow(origin: THREE.Vector3, target: THREE.Vector3, color: THREE.Color, detail: string | undefined, ctx: SpellContext): SpellAnimation {
   const group = new THREE.Group();
-  const power = clamp01((Number(detail?.match(/(\d+)%/)?.[1]) || 65) / 100);
-  const side = ctx.hand === 'left' ? -1 : 1;
-  // Loosed from the bow below the frame: the shot rises out of the bottom edge of the screen and
-  // its trail begins there, the way an arrow leaves an archer's hands, never from mid-field.
+  const power = drawPower(detail);
   const launch = origin.clone();
-  if (ctx.cameraPosition) belowView(ctx, 0.9, side, launch);
   const to = target.clone();
   const distance = Math.max(0.5, launch.distanceTo(to));
-  // A real arrow's lob: enough arc that its flight (and the angle it lands at) reads on screen.
-  const lift = Math.min(2.6, distance * 0.06) * (1.15 - power * 0.45);
+  // A light loose hangs; a hard loose cuts nearly straight across the same gap.
+  const flight = THREE.MathUtils.clamp(distance / (22 + 60 * power * power), 0.045, 1.05);
+  const lift = Math.min(2.6, 2.8 * flight * flight);
   const pathPoint = (u: number, out: THREE.Vector3) => out.copy(launch).lerp(to, u).addScaledVector(UP, 4 * lift * u * (1 - u));
-  const flight = THREE.MathUtils.clamp(distance / (26 + power * 24), 0.24, 1);
   const duration = flight + 1.0;
   const streak = arrowStreak(pathPoint, color, ctx.cameraPosition, power);
   group.add(streak.mesh);
@@ -494,7 +489,7 @@ function ribbonGeometry(points: readonly P2[], width: (u: number) => number): TH
 
 function boltMaterial(color: THREE.Color, core: number, glow: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
     uniforms: { uColor: { value: color.clone() }, uIntensity: { value: 1 }, uCore: { value: core }, uGlow: { value: glow } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
@@ -548,41 +543,47 @@ function lightning(target: THREE.Vector3, color: THREE.Color, ctx: SpellContext)
   // Constant on-screen thickness: width grows with the target's distance from the camera.
   const depth = Math.max(1.5, ctx.depth ?? 10);
   const width = THREE.MathUtils.clamp(depth * 0.0042, 0.018, 0.4);
-  // Glacial light: a cold white core inside a pale ice-blue sheath. It reads as frost, never violet.
-  const ice = new THREE.Color('#d8f6ff');
-  const light = color.clone().lerp(ice, 0.45);
+  const white = new THREE.Color('#e7f4ff');
+  const light = color.clone().lerp(white, 0.5);
   const coreMat = boltMaterial(light, 1, 0.6);
   const haloMat = boltMaterial(color.clone().lerp(new THREE.Color('#5fd2f0'), 0.4), 0, 0.5);
   const branchMat = boltMaterial(light, 0.85, 0.5);
   const seed = Math.floor(Math.abs(target.x * 131 + target.z * 71 + target.y * 17)) + 7;
   const start = { x: startLocal.x, y: startLocal.y };
-  const variants = [0, 1, 2].map((v) => buildBolt(start, { x: 0, y: 0 }, width, seed + v * 977, coreMat, haloMat, branchMat));
+  const variants = [0, 1].map((v) => buildBolt(start, { x: 0, y: 0 }, width, seed + v * 977, coreMat, haloMat, branchMat));
   for (const v of variants) { v.group.visible = false; group.add(v.group); }
   const boltLength = Math.hypot(start.x, start.y);
 
-  // Electric crawl: short arcs licking out from the strike point.
+  // The last bit of current runs along the ground, underscoring the downward impact.
+  const ground = new THREE.Group();
+  ground.quaternion.copy(inverse);
+  group.add(ground);
   const crawlMat = boltMaterial(light, 0.9, 0.6);
   const crawlRandom = rng(seed + 31);
-  const crawls: THREE.Mesh[] = [];
+  const groundBranches: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + crawlRandom() * 0.8;
     const reach = Math.max(0.35, boltLength * (0.05 + crawlRandom() * 0.06));
-    const points = boltPath({ x: 0, y: 0 }, { x: Math.cos(a) * reach, y: Math.sin(a) * reach * 0.45 }, crawlRandom, 0.3, 3);
-    const mesh = new THREE.Mesh(ribbonGeometry(points, (u) => width * 0.5 * (1 - u)), crawlMat);
-    mesh.visible = false;
-    crawls.push(mesh);
-    group.add(mesh);
+    const points = boltPath({ x: 0, y: 0 }, { x: Math.cos(a) * reach * 2.4, y: Math.sin(a) * reach * 2.4 }, crawlRandom, 0.3, 3);
+    groundBranches.push(ribbonGeometry(points, (u) => width * (0.7 - u * 0.6)).rotateX(-Math.PI / 2));
   }
+  const arcs = new THREE.Mesh(mergeGeometries(groundBranches)!, crawlMat);
+  groundBranches.forEach(g => g.dispose());
+  arcs.name = 'Stormstrike ground arcs';
+  arcs.position.y = 0.11;
+  arcs.visible = false;
+  ground.add(arcs);
   const flare = facingPlane(flareTexture(), light, Math.max(2.2, width * 90));
-  flare.material.depthTest = false;
   group.add(flare);
 
-  // World-aligned ground pieces under the strike.
-  const ground = new THREE.Group();
-  ground.quaternion.copy(inverse);
-  const groundDrop = THREE.MathUtils.clamp(ctx.groundY - target.y + 0.03, -6, 0);
-  ground.position.copy(new THREE.Vector3(0, groundDrop, 0).applyQuaternion(inverse));
-  group.add(ground);
+  const foot = target.clone(), strikeDust = new THREE.Color('#8d8e85');
+  const place = () => {
+    ctx.stormContact?.(target);
+    group.position.copy(target);
+    foot.copy(target).y = Math.min(target.y, ctx.stormContact ? terrainHeight(target.x, target.z) : ctx.groundY) + 0.045;
+    ground.position.copy(foot).sub(target).applyQuaternion(inverse);
+  };
+  place();
   const scorch = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     uniforms: { uOpacity: { value: 0 }, uSeed: { value: crawlRandom() * 10 }, uGlow: { value: color.clone() }, uHeat: { value: 1 } },
@@ -592,11 +593,12 @@ function lightning(target: THREE.Vector3, color: THREE.Color, ctx: SpellContext)
       void main(){
         float r = length(vP), a = atan(vP.y, vP.x);
         float edge = 0.72 + 0.14 * sin(a * 7.0 + uSeed) + 0.08 * sin(a * 13.0 - uSeed * 1.7);
-        float rime = 1.0 - smoothstep(edge * 0.3, edge, r);
-        float spikes = pow(max(0.0, sin(a * 17.0 + sin(r * 12.0 + uSeed) * 1.2)), 22.0) * (1.0 - smoothstep(0.15, edge * 1.2, r));
-        float glint = pow(max(0.0, sin(a * 41.0 + uSeed * 3.0) * sin(r * 37.0)), 12.0) * rime;
-        vec3 c = mix(vec3(0.58, 0.78, 0.9), vec3(0.93, 0.99, 1.0), clamp(spikes + glint, 0.0, 1.0)) + uGlow * uHeat * (1.0 - smoothstep(0.0, 0.3, r));
-        gl_FragColor = vec4(c, (rime * 0.48 + spikes * 0.45 + glint * 0.3) * uOpacity);
+         float charred = 1.0 - smoothstep(edge * 0.25, edge, r);
+         float split = abs(sin(a * 6.5 + sin(r * 17.0 + uSeed) * 0.58));
+         float cracks = (1.0 - smoothstep(0.022, 0.105, split)) * charred;
+         vec3 c = mix(vec3(0.029, 0.033, 0.032), uGlow * (0.32 + 1.1 * uHeat), cracks * (0.22 + 0.78 * uHeat));
+         gl_FragColor = vec4(c, (charred * 0.60 + cracks * 0.28 * uHeat) * uOpacity);
+         #include <colorspace_fragment>
       }`,
   }));
   scorch.rotation.x = -Math.PI / 2;
@@ -607,38 +609,44 @@ function lightning(target: THREE.Vector3, color: THREE.Color, ctx: SpellContext)
   groundRing.position.y = 0.04;
   ground.add(scorch, groundRing);
 
-  const duration = 2.6;
+  const duration = 1.65;
   const impactAt = 0.15;
   const sparkColor = color.clone().lerp(WHITE, 0.6);
-  const strikePoint = target.clone().add(new THREE.Vector3(0, groundDrop * 0.5, 0));
   const onImpact = () => {
-    ctx.particles?.burst(target, 60, { speed: 9, color: sparkColor, size: 0.07, ttl: 0.7, gravity: 9, drag: 1.4, style: 'spark' });
-    ctx.particles?.burst(target, 24, { speed: 1.4, direction: UP, spread: 0.9, color, size: 0.12, sizeEnd: 0.03, ttl: 1.6, gravity: -0.7, drag: 0.8, style: 'glow' });
-    ctx.mist?.burst(strikePoint, 9, { speed: 1.3, direction: UP, spread: 1.2, color: new THREE.Color('#bfe3ee'), size: 1.1, sizeEnd: 2.8, alpha: 0.3, ttl: 1.8, drag: 1.2, gravity: -0.25, style: 'mist' });
-    // Frost motes hang in the air where it struck, glinting as they settle.
-    ctx.particles?.burst(target, 34, { speed: 1.8, direction: UP, spread: 1.4, radius: 0.6, color: ice, size: 0.05, sizeEnd: 0.01, ttl: 2.4, gravity: -0.12, drag: 1.6, style: 'spark' });
-    ctx.light?.(target, light, 22, 0.55, 16);
-    ctx.screen?.flash(light, 0.32);
-    ctx.screen?.shake(0.32);
+    place();
+    // Conform the branching discharge to the slope once, not every time the flash is drawn.
+    const p = arcs.geometry.attributes.position;
+    const anchorY = terrainHeight(foot.x, foot.z);
+    for (let i = 0; i < p.count; i++) {
+      const rise = terrainHeight(foot.x + p.getX(i), foot.z + p.getZ(i)) - anchorY;
+      p.setY(i, rise);
+    }
+    p.needsUpdate = true;
+    arcs.geometry.computeBoundingSphere();
+    ctx.particles?.burst(foot, 20, { speed: 5.2, direction: UP, spread: 1.6, color: sparkColor, size: 0.07, ttl: 0.48, gravity: 12, drag: 1.9, style: 'spark' });
+    ctx.mist?.burst(foot, 7, { speed: 2.1, direction: UP, spread: 1.8, color: strikeDust, size: 0.72, sizeEnd: 2.3, alpha: 0.32, ttl: 0.85, drag: 2, style: 'mist' });
+    ctx.light?.(target, light, 22, 0.29, 16);
+    ctx.screen?.storm?.(target, light);
   };
 
   // The strike lights its surroundings: a pool around the impact and a wash along the bolt.
-  const groundGlow = target.clone().setY(Math.max(target.y, ctx.groundY) + 1.6);
+  const groundGlow = new THREE.Vector3();
   const boltTop = ctx.lightningStart ? ctx.lightningStart.clone() : target.clone().add(new THREE.Vector3(0, 5.1, 0));
   const boltGlow = target.clone().lerp(boltTop, 0.4);
-  const worldLight = color.clone().lerp(ice, 0.6);
+  const worldLight = color.clone().lerp(white, 0.6);
 
-  // Brightness envelope: leader, a dark beat, the return stroke, a re-strike, then the fade.
-  const pattern: Array<[number, number, number]> = [[0.15, 0, 1], [0.2, 0, 0.18], [0.3, 1, 1], [0.35, 1, 0.3], [0.44, 2, 1], [0.95, 2, -1]];
   return animate(group, duration, (_t, age) => {
-    let variant = 2, intensity = 0;
-    for (const [until, v, level] of pattern) {
-      if (age < until) { variant = v; intensity = level < 0 ? clamp01(1 - (age - 0.44) / 0.51) : level; break; }
-    }
+    if (age < impactAt) place();
+    const since = age - impactAt;
+    const variant = since < 0.065 ? 0 : 1;
+    const intensity = since < 0 ? 0.33 : since < 0.065 ? 1.35 : 0.46 * clamp01(1 - (since - 0.065) / 0.26);
     variants.forEach((v, i) => { v.group.visible = i === variant && intensity > 0.01; });
-    const leaderLight = age < impactAt ? 0.35 + 0.65 * (age / impactAt) : 1;
-    ctx.illuminate?.(0, groundGlow, worldLight, intensity * leaderLight * 1.7, 15);
-    ctx.illuminate?.(1, boltGlow, worldLight, intensity * leaderLight * 0.75, 22);
+    if (intensity > 0) {
+      groundGlow.copy(foot).y += 1.2;
+      boltGlow.lerpVectors(target, boltTop, 0.4);
+      ctx.illuminate?.(0, groundGlow, worldLight, since < 0 ? intensity * 0.25 : intensity * 1.4, 15);
+      ctx.illuminate?.(1, boltGlow, worldLight, intensity * 0.52, 20);
+    }
     const active = variants[variant];
     const leader = clamp01(age / impactAt);
     (active.main.geometry as THREE.BufferGeometry).setDrawRange(0, Math.ceil(active.mainSegments * leader) * 6);
@@ -647,16 +655,17 @@ function lightning(target: THREE.Vector3, color: THREE.Color, ctx: SpellContext)
     coreMat.uniforms.uIntensity.value = intensity;
     haloMat.uniforms.uIntensity.value = intensity * 0.9;
     branchMat.uniforms.uIntensity.value = intensity * 0.85;
-    const crawl = age > impactAt && age < impactAt + 0.55;
-    crawlMat.uniforms.uIntensity.value = crawl ? clamp01(1 - (age - impactAt) / 0.55) : 0;
-    for (const mesh of crawls) mesh.visible = crawl && Math.random() > 0.45;
-    const flash = age >= impactAt ? clamp01(1 - (age - impactAt) / 0.35) : 0;
+    arcs.visible = since >= 0 && since < 0.28;
+    crawlMat.uniforms.uIntensity.value = clamp01(1 - since / 0.28);
+    const flash = since >= 0 ? clamp01(1 - since / 0.19) : 0;
+    flare.visible = flash > 0;
     flare.material.opacity = flash * Math.max(intensity, 0.3);
-    flare.scale.setScalar(0.6 + flash * 0.6);
-    const burned = age >= impactAt;
+    flare.scale.setScalar(0.55 + flash * 0.47);
+    const burned = since >= 0;
+    scorch.visible = burned;
     (scorch.material as THREE.ShaderMaterial).uniforms.uOpacity.value = burned ? clamp01((age - impactAt) / 0.08) * clamp01((duration - age) / 0.6) : 0;
     (scorch.material as THREE.ShaderMaterial).uniforms.uHeat.value = burned ? clamp01(1 - (age - impactAt) / 1.1) : 1;
-    const ringAge = (age - impactAt) / 0.5;
+    const ringAge = since / 0.26;
     groundRing.visible = ringAge >= 0 && ringAge <= 1;
     groundRing.scale.setScalar(0.3 + easeOutCubic(ringAge) * THREE.MathUtils.clamp(width * 110, 3, 8));
     groundRing.material.opacity = clamp01(1 - ringAge) * 0.7;
@@ -811,8 +820,8 @@ function aegis(origin: THREE.Vector3, color: THREE.Color, ctx: SpellContext): Sp
   const group = new THREE.Group();
   group.position.copy(origin);
   group.quaternion.copy(ctx.cameraQuaternion);
-  // A ward raised further out is drawn larger, so it still stands between you and what it faces.
-  const reach = ctx.cameraPosition ? Math.max(1, 0.55 + origin.distanceTo(ctx.cameraPosition) * 0.22) : 1;
+  if (ctx.ward) group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ctx.ward.normal.clone().negate());
+  const reach = WARD_RADIUS / 1.7;
   group.scale.setScalar(reach);
   const gold = new THREE.Color('#ffd98a');
   const ward = color.clone().lerp(gold, 0.45);
@@ -823,25 +832,32 @@ function aegis(origin: THREE.Vector3, color: THREE.Color, ctx: SpellContext): Sp
   const p = geometry.getAttribute('position');
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, (x * x + y * y) * 0.11); }
   const veilMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uColor: { value: pale.clone() }, uGold: { value: gold.clone() }, uTime: { value: 0 }, uReveal: { value: 0 }, uOpacity: { value: 1 } },
+    // This large, nearly clear sheet stays in the base pass. Only the opening and impact runes
+    // need cel light; a held shield alone shouldn't pay for a second scene render every frame.
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uColor: { value: pale.clone() }, uGold: { value: gold.clone() }, uTime: { value: 0 }, uReveal: { value: 0 }, uOpacity: { value: 1 }, uHit: { value: new THREE.Vector2() }, uSince: { value: 4 }, uWear: { value: 0 } },
     vertexShader: 'varying vec2 vP; void main(){ vP = position.xy / 1.7; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform vec3 uColor; uniform vec3 uGold; uniform float uTime; uniform float uReveal; uniform float uOpacity; varying vec2 vP;
-      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+      uniform vec3 uColor; uniform vec3 uGold; uniform float uTime; uniform float uReveal; uniform float uOpacity; uniform vec2 uHit; uniform float uSince; uniform float uWear; varying vec2 vP;
       void main(){
         float r = length(vP);
         float reveal = 1.0 - smoothstep(uReveal - 0.15, uReveal, r);
         // Slow ribbons of light drifting upward through the veil, like aurora behind glass.
         vec2 q = vec2(vP.x * 2.2, vP.y * 1.4 - uTime * 0.25);
-        float flow = n(q + vec2(n(q * 1.7 + uTime * 0.2) * 1.5, 0.0));
+        float flow = 0.5 + 0.5 * sin(q.y * 3.0 + sin(q.x * 2.2));
         float ribbons = smoothstep(0.45, 0.9, flow) * 0.55;
         float rim = smoothstep(0.78, 0.97, r) * (1.0 - smoothstep(0.97, 1.0, r));
+        rim += 0.32 * (1.0 - smoothstep(0.005, 0.012, abs(r - 0.71)));
         float body = 0.08 + ribbons * 0.35;
         vec3 c = mix(uColor, uGold, rim * 0.5 + ribbons * 0.25);
-        gl_FragColor = vec4(c * 1.2, (body + rim * 0.75) * reveal * uOpacity);
+        vec2 at = vP - uHit;
+        float ripple = 0.0, cracks = 0.0;
+        if (uSince < 0.95) ripple = exp(-18.0 * abs(length(at) - uSince * 2.4)) * exp(-4.0 * uSince);
+        if (uWear > 0.0) {
+          float split = abs(sin(3.0 * atan(at.y, at.x + 0.00001) + 1.6 * sin(15.0 * length(at))));
+          cracks = (1.0 - smoothstep(0.012, 0.045, split)) * (1.0 - smoothstep(0.05, 0.2 + uWear * 0.55, length(at))) * uWear;
+        }
+        gl_FragColor = vec4(c * (1.1 + ripple), (body + rim * 0.75 + ripple + cracks) * reveal * uOpacity);
       }`,
   });
   const veil = new THREE.Mesh(geometry, veilMat);
@@ -866,23 +882,48 @@ function aegis(origin: THREE.Vector3, color: THREE.Color, ctx: SpellContext): Sp
   group.add(bloom);
   const mote = new THREE.Vector3();
   const onImpact = () => {
+    if (ctx.wardStrength && !ctx.wardStrength()) return;
     ctx.particles?.burst(origin, 26, { speed: 2.2, color: gold, size: 0.08, sizeEnd: 0.01, ttl: 0.9, drag: 2.2, style: 'glow' });
     ctx.screen?.flash(ward, 0.18, 'edge');
     ctx.light?.(origin, ward, 8, 1.2, 10);
   };
-  return animate(group, 2.2, (t, age, dt) => {
-    const open = easeOutBack(age / 0.45);
-    const fade = t > 0.72 ? clamp01((1 - t) / 0.28) : 1;
+  let strikes = 0, struckAt = -5, opacity = 1;
+  const local = new THREE.Vector3();
+  const front = new THREE.Vector3(0, 0, -1);
+  return animate(group, ctx.ward ? 5.6 : 2.2, (t, age, dt) => {
+    const strength = ctx.wardStrength?.() ?? (1 - t);
+    const open = easeOutBack(age / 0.17);
+    if (ctx.ward) {
+      group.position.copy(ctx.ward.center);
+      group.quaternion.setFromUnitVectors(front, ctx.ward.normal);
+    }
+    if (ctx.ward && strikes !== ctx.ward.strikes) {
+      strikes = ctx.ward.strikes; struckAt = age;
+      group.worldToLocal(local.copy(ctx.ward.contact));
+      veilMat.uniforms.uHit.value.set(local.x / 1.7, local.y / 1.7).clampLength(0, 0.98);
+    }
+    const since = age - struckAt;
+    veilMat.uniforms.uSince.value = since;
+    veilMat.uniforms.uWear.value = 1 - strength;
+    veil.position.z = -0.05 + Math.sin(since * 28) * Math.exp(-since * 14) * 0.15;
+    if (ctx.ward && !strength) opacity = Math.max(0, opacity - dt * 5);
+    const fade = ctx.ward ? opacity : clamp01((1 - t) / 0.28);
+    group.visible = fade > 0;
+    veil.visible = group.visible;
+    circle.visible = group.visible && (age < 0.85 || since < 0.35);
+    bloom.visible = group.visible && age < 0.5;
     circle.scale.setScalar(0.25 + open * 0.75);
     circle.rotation.z = age * 0.35;
     circleMat.uniforms.uTime.value = age;
-    circleMat.uniforms.uReveal.value = clamp01(age / 0.4);
-    circleMat.uniforms.uOpacity.value = fade * (0.9 + 0.1 * Math.sin(age * 5));
+    circleMat.uniforms.uReveal.value = clamp01(age / 0.14);
+    circleMat.uniforms.uOpacity.value = fade * (0.26 + 0.65 * Math.exp(-2 * age) + 0.45 * Math.exp(-6 * since));
     veilMat.uniforms.uTime.value = age;
-    veilMat.uniforms.uReveal.value = easeOutCubic(age / 0.5) * 1.15;
+    veilMat.uniforms.uReveal.value = easeOutCubic(age / 0.13) * 1.15;
     veilMat.uniforms.uOpacity.value = fade;
-    bloom.material.opacity = clamp01(1 - age / 0.5) * 0.45;
+    bloom.material.opacity = clamp01(1 - age / 0.5) * 0.45 * fade;
     glyphs.forEach((sprite, i) => {
+      sprite.visible = circle.visible;
+      if (!sprite.visible) return;
       const a = sprite.userData.phase + age * 0.7;
       const radius = 1.15 * open;
       sprite.position.set(Math.cos(a) * radius, Math.sin(a) * radius, 0.05);
@@ -890,7 +931,7 @@ function aegis(origin: THREE.Vector3, color: THREE.Color, ctx: SpellContext): Sp
       sprite.material.opacity = appear * fade * (0.65 + 0.35 * Math.sin(age * 4 + i));
     });
     // Motes of warding light drift up from the circle's rim.
-    if (t < 0.85 && Math.random() < dt * 35) {
+    if (fade > 0 && age < 0.75 && Math.random() < dt * 35) {
       const a = Math.random() * Math.PI * 2;
       mote.set(Math.cos(a) * 1.4 * reach, Math.sin(a) * 1.4 * reach, 0).applyQuaternion(ctx.cameraQuaternion).add(origin);
       ctx.particles?.emit({ x: mote.x, y: mote.y, z: mote.z, vx: 0, vy: 0.6 + Math.random() * 0.6, vz: 0, color: Math.random() < 0.5 ? gold : pale, size: 0.07, sizeEnd: 0.01, ttl: 1, drag: 0.5, style: 'glow', fadeIn: 0.15 });
