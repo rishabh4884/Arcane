@@ -263,7 +263,7 @@ function arrow(origin: THREE.Vector3, target: THREE.Vector3, color: THREE.Color,
   const distance = Math.max(0.5, launch.distanceTo(to));
   // A light loose hangs; a hard loose cuts nearly straight across the same gap.
   const flight = THREE.MathUtils.clamp(distance / (22 + 60 * power * power), 0.045, 1.05);
-  const lift = Math.min(2.6, 2.8 * flight * flight);
+  const lift = Math.min(2.6, 5.6 * flight * flight);
   const pathPoint = (u: number, out: THREE.Vector3) => out.copy(launch).lerp(to, u).addScaledVector(UP, 4 * lift * u * (1 - u));
   const duration = flight + 1.0;
   const streak = arrowStreak(pathPoint, color, ctx.cameraPosition, power);
