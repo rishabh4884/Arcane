@@ -22,6 +22,7 @@ import { CasterView, worldInputBlocked } from './CasterView.ts';
 import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from './spatial.ts';
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
 import { SPELL_LIGHT_COUNT } from './LanternLighting.ts';
+import { trailPlants } from './trailPlants.ts';
 import { checkpointProgress, encounterMatrix, trailFrame, trailTread } from './journeyFrame.ts';
 import { LEVELS, chapterOf, type LevelDef, type Mood } from '../game/campaign.ts';
 import type { EncounterSnapshot } from './Encounter.ts';
@@ -254,7 +255,7 @@ export class World {
     this.moonCatcher = moon.find((o) => o.name === 'Moon shadow catcher') ?? null;
     this.scene.add(...moon);
     this.regions = new Regions(this.environment, this.particles, this.mist);
-    this.scene.add(this.regions.group,this.tread);
+    this.scene.add(this.regions.group,this.tread,this.understory);
     // A fixed pool of spell lights: adding or removing lights would recompile every lit shader.
     for (let i = 0; i < LIGHT_POOL; i++) {
       const light = new THREE.PointLight('#ffffff', 0, 10, 2);
@@ -344,6 +345,7 @@ export class World {
     window.removeEventListener('resize', this.resize);
     this.secrets.forEach(s => s.dispose());
     for(const landmark of this.landmarks.values()) landmark.clear();
+    disposeGroup(this.understory);
     this.tread.geometry.dispose(); this.tread.material.dispose();
     this.controls.dispose();
     this.encounter.dispose();
@@ -606,6 +608,7 @@ export class World {
   }
 
   private readonly tread=trailTread();
+  private readonly understory=trailPlants();
   private roadNow=0;
   private roadGoal=0;
   private roadEnd=0;
@@ -613,7 +616,7 @@ export class World {
   private landmarks=new Map<number,Regions>();
 
   private hideJourney():void {
-    this.roadLevel=undefined; this.tread.visible=false;
+    this.roadLevel=undefined; this.tread.visible=this.understory.visible=false;
     for(const landmark of this.landmarks.values()) landmark.group.visible=false;
   }
 
@@ -621,7 +624,7 @@ export class World {
     const region=regionFor(level);
     this.regions.apply({key:region.key,depth:0.45,seed:level.chapter*7919});
     if(this.roadLevel?.chapter!==level.chapter) this.setMood(chapterOf(level).mood,1.6);
-    this.roadLevel=level; this.tread.visible=true;
+    this.roadLevel=level; this.tread.visible=this.understory.visible=true;
     const camera=trailFrame(progress);
     for(const stop of LEVELS) {
       const key=regionFor(stop).set;
@@ -720,7 +723,7 @@ export class World {
   private cinematicCamera?: {position: THREE.Vector3; rotation: THREE.Quaternion; fov: number};
   beginCinematic(): Stage {
     this.cinematicCamera = {position:this.camera.position.clone(), rotation:this.camera.quaternion.clone(), fov:this.camera.fov};
-    this.tread.visible=false;
+    this.tread.visible=this.understory.visible=false;
     for(const landmark of this.landmarks.values()) landmark.group.visible=false;
     this.encounter.group.visible = false;
     this.ambient = false;
