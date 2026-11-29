@@ -107,7 +107,7 @@ export class SpellBook {
   }
 
   private commit(): void {
-    saveJSON(STORAGE_KEY, Object.fromEntries(this.bySpell), this.store);
+    saveJSON(STORAGE_KEY, { ...Object.fromEntries(this.bySpell), __version: '2' }, this.store);
     this.listeners.forEach((fn) => fn());
   }
 
@@ -124,7 +124,9 @@ export class SpellBook {
     if (bow && saved[bow.id] === 'lance' && this.gestures.some((gesture) => gesture.id === 'bowdraw')) {
       saved[bow.id] = 'bowdraw';
     }
-    for (const [id, old, next] of [['spell-8','wrath','lance'], ['spell-10','slash','fist'], ['spell-14','eclipse','crescent'], ['spell-16','skywake','heart'], ['spell-18','cataclysm','screech'], ['spell-19','bind','cross']]) {
+    // Upgrade old Ember defaults only. A player choosing either sign again should keep that choice.
+    if (!saved.__version && ['wrath', 'lance'].includes(saved['spell-8']) && this.spells.some(s => s.id === 'spell-8' && s.defaultGesture === 'finger-gun') && !Object.values(saved).includes('finger-gun')) saved['spell-8'] = 'finger-gun';
+    for (const [id, old, next] of [['spell-10','slash','fist'], ['spell-14','eclipse','crescent'], ['spell-16','skywake','heart'], ['spell-18','cataclysm','screech'], ['spell-19','bind','cross']]) {
       if (saved[id] === old && this.spells.some(s => s.id === id && s.defaultGesture === next) && !Object.values(saved).includes(next)) saved[id] = next;
     }
     const used = new Set<string>();

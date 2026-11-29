@@ -10,7 +10,7 @@ Active next batch: moth wing paint is now embedded on both sides, body baking pr
 paint, Matron has asymmetric brood acting and recoveries, review timing follows combat timings.
 Nursery cocoons now hang from six visible rooted boughs instead of random points in the sky.
 
-Moonblade has been replaced with Blackthorn Wake (hold a fist). Ember Lash uses a held point.
+  Moonblade has been replaced with Blackthorn Wake (hold a fist). Ember Lash uses a held finger gun: index extended, thumb raised, other fingers curled.
 Existing default bindings migrate when the replacement gesture is available. See commit 8969da8.
 The Widow now has open lantern cages, a split veil, gathered bodice and connected palms. Fenwyrm
 has cheek fans, a painted throat and new attack poses. The King's bodice and sleeve use separate

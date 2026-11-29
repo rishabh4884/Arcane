@@ -52,7 +52,7 @@ export class AudioEngine {
   private volumeValue: number;
   private mutedValue: boolean;
   private charges: Partial<Record<HandSide, { osc: OscillatorNode; gain: GainNode; shimmer: OscillatorNode; full: boolean }>> = {};
-  private bow: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; ready: boolean } | null = null;
+  private bow: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; ready: boolean; progress: number; time: number } | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private scheduler = 0;
   private nextCricket = 0;
@@ -139,7 +139,33 @@ export class AudioEngine {
     if (!this.ctx || this.ctx.state !== 'running') return;
     switch (event.type) {
       case 'cast': this.spellCast(event.effect, event.pan, event.detail); break;
-      case 'spell-impact': this.spellImpact(event.effect, event.pan); break;
+      case 'spell-impact': this.spellImpact(event.effect, event.pan, event.power); break;
+      case 'ember-pulse':
+        this.noise({ filter: 'bandpass', freq: event.last ? 2300 : 1500, freqEnd: event.last ? 390 : 910, q: 1.2, decay: event.last ? 0.28 : 0.065, gain: event.last ? 0.15 : 0.10, pan: event.pan });
+        break;
+      case 'snare-release':
+        this.noise({ filter: 'bandpass', freq: 860, freqEnd: 320, q: 2.2, decay: 0.095, gain: 0.17, pan: event.pan });
+        break;
+      case 'snare-cinch':
+        this.noise({ filter: 'bandpass', freq: event.large ? 390 : 690, freqEnd: 170, q: 3.1, attack: 0.035, decay: 0.20, gain: 0.19, pan: event.pan });
+        this.noise({ filter: 'highpass', freq: 1750, decay: 0.055, when: 0.075, gain: 0.085, pan: event.pan });
+        break;
+      case 'frost-thaw': this.noise({ filter: 'highpass', freq: 2200, decay: 0.3, gain: 0.18, pan: event.pan }); break;
+      case 'ice-contact': {
+        const shatter = event.beat === 'shatter';
+        this.tone({ type: 'triangle', freq: shatter ? 165 : 124, freqEnd: 47, decay: shatter ? 0.32 : 0.18, gain: event.arrested || shatter ? 0.39 : 0.26, pan: event.pan });
+        this.noise({ filter: 'bandpass', freq: shatter ? 3100 : 1500, freqEnd: 620, q: 0.8, decay: shatter ? 0.22 : 0.075, gain: shatter ? 0.42 : 0.22, pan: event.pan });
+        if (shatter) for (const [i, f] of [890, 1440, 2060].entries()) this.tone({ type: 'sine', freq: f, freqEnd: f * 0.78, when: 0.025 + i * 0.038, decay: 0.15, gain: 0.055, pan: event.pan });
+        break;
+      }
+      case 'ward-impact': {
+        const weight = Math.min(1, event.absorbed / 24);
+        this.noise({ filter: 'lowpass', brown: true, freq: 1450, freqEnd: 140, decay: 0.105, gain: 0.34 + 0.17 * weight, pan: event.pan });
+        this.tone({ type: 'triangle', freq: 180, freqEnd: 57, decay: 0.3, gain: 0.24 + 0.12 * weight, pan: event.pan });
+        this.tone({ type: 'sine', freq: event.remaining > 0 ? 348 : 690, freqEnd: event.remaining > 0 ? 331 : 149, when: 0.019, decay: 0.48, gain: 0.10, reverb: 0.45, pan: event.pan });
+        break;
+      }
+      case 'projectile-return': this.tone({ type: 'sine', freq: 600, freqEnd: 1100, decay: 0.25, gain: 0.12, pan: event.pan }); break;
       case 'cast-refused': this.tone({ type: 'sine', freq: 360, freqEnd: 240, decay: 0.16, gain: 0.05, pan: event.pan }); break;
       case 'player-hurt': this.hurt(); break;
       case 'player-blocked': this.blocked(); break;
@@ -251,13 +277,16 @@ export class AudioEngine {
       panner.pan.value = pan;
       src.connect(filter).connect(gain).connect(panner).connect(this.sfx);
       src.start();
-      this.bow = { src, filter, gain, ready: false };
+      this.bow = { src, filter, gain, ready: false, progress: 0, time: now };
     }
     this.bow.filter.frequency.setTargetAtTime(260 + progress * 900, now, 0.05);
-    this.bow.gain.gain.setTargetAtTime(0.05 + progress * 0.12, now, 0.05);
-    if (progress >= 0.44 && !this.bow.ready) {
+    const pull = Math.min(1, Math.max(0, progress - this.bow.progress) / Math.max(0.025, now - this.bow.time));
+    this.bow.progress = progress;
+    this.bow.time = now;
+    this.bow.gain.gain.setTargetAtTime(0.009 * progress + pull * (0.09 + progress * 0.13), now, 0.035);
+    if (progress >= 0.8 && !this.bow.ready) {
       this.bow.ready = true;
-      this.tone({ type: 'triangle', freq: 880, decay: 0.09, gain: 0.05, pan });
+      this.noise({ filter: 'bandpass', freq: 530, freqEnd: 310, q: 3, decay: 0.08, gain: 0.16, pan });
     }
   }
 
@@ -294,13 +323,10 @@ export class AudioEngine {
         this.tone({ type: 'sine', freq: 1975.5, decay: 1.4, gain: 0.035, when: 0.2, reverb: 1 });
         break;
       case 'fire':
-        this.noise({ filter: 'bandpass', freq: 600, freqEnd: 2400, q: 0.8, attack: 0.03, decay: 0.45, gain: 0.3, pan });
-        this.noise({ filter: 'lowpass', freq: 400, brown: true, attack: 0.05, decay: 0.6, gain: 0.25, pan, tremolo: { rate: 18, depth: 0.5 } });
-        this.tone({ type: 'sawtooth', freq: 90, freqEnd: 200, decay: 0.3, gain: 0.05, filter: { type: 'lowpass', freq: 800 }, pan });
+        this.noise({ filter: 'bandpass', freq: 370, freqEnd: 2400, q: 1.3, attack: 0.042, decay: 0.14, gain: 0.23, pan });
         break;
       case 'roots':
-        this.noise({ filter: 'lowpass', freq: 220, brown: true, attack: 0.25, decay: 0.9, gain: 0.4, pan });
-        for (let i = 0; i < 6; i++) this.noise({ filter: 'bandpass', freq: 700 + Math.random() * 900, q: 6, decay: 0.08, gain: 0.12, when: 0.35 + i * 0.07, pan });
+        this.noise({ filter: 'lowpass', freq: 180, freqEnd: 390, brown: true, attack: 0.19, decay: 0.22, gain: 0.26, pan });
         break;
       case 'blade':
         this.noise({ filter: 'bandpass', freq: 2200, freqEnd: 600, q: 2, attack: 0.01, decay: 0.5, gain: 0.25, pan });
@@ -423,20 +449,28 @@ export class AudioEngine {
     else [196, 293.66, 392].forEach((f, i) => this.tone({ type: 'sine', freq: f, attack: 0.4, decay: 3, gain: 0.05, when: i * 0.2, reverb: 1 }));
   }
 
-  private spellImpact(effect: SpellEffect, pan: number): void {
+  private spellImpact(effect: SpellEffect, pan: number, power = 0.65): void {
     switch (effect) {
+      case 'fire':
+        this.noise({ filter: 'bandpass', freq: 3600, freqEnd: 930, q: 0.8, attack: 0.001, decay: 0.055, gain: 0.43, pan });
+        this.tone({ type: 'triangle', freq: 205, freqEnd: 75, decay: 0.10, gain: 0.19, pan });
+        break;
       case 'arrow':
-        this.tone({ type: 'sine', freq: 150, freqEnd: 48, decay: 0.22, gain: 0.45, pan });
+        this.tone({ type: 'sine', freq: 110 + power * 70, freqEnd: 48, decay: 0.22, gain: 0.22 + power * 0.23, pan });
         this.noise({ filter: 'lowpass', freq: 1800, decay: 0.12, gain: 0.25, pan });
         this.noise({ filter: 'highpass', freq: 5000, decay: 0.18, gain: 0.06, pan, when: 0.02 });
         break;
       case 'lightning':
         this.thunderclap(pan);
         break;
+      case 'roots':
+        this.tone({ type: 'triangle', freq: 116, freqEnd: 46, decay: 0.19, gain: 0.22, pan });
+        this.noise({ filter: 'bandpass', freq: 1250, freqEnd: 520, q: 3.5, decay: 0.078, gain: 0.31, pan });
+        this.noise({ filter: 'bandpass', freq: 740, freqEnd: 230, q: 4, decay: 0.13, gain: 0.14, when: 0.045, pan });
+        break;
       case 'frost':
-        for (let i = 0; i < 7; i++) this.tone({ type: 'sine', freq: 1800 + Math.random() * 2600, decay: 0.7 + Math.random() * 0.5, gain: 0.035, when: i * 0.025, pan: pan + (Math.random() - 0.5) * 0.4, reverb: 0.8 });
-        for (let i = 0; i < 4; i++) this.noise({ filter: 'bandpass', freq: 2600 + i * 500, q: 3, decay: 0.07, gain: 0.16, when: i * 0.05, pan });
-        this.noise({ filter: 'lowpass', freq: 500, decay: 0.25, gain: 0.25, pan });
+        // Air icing over; the low pressure crack belongs exclusively to contact with a creature.
+        this.noise({ filter: 'highpass', freq: 4100, freqEnd: 2300, decay: 0.14, gain: 0.08, pan });
         break;
       case 'summon':
         this.tone({ type: 'sine', freq: 80, freqEnd: 40, decay: 0.6, gain: 0.35, pan });

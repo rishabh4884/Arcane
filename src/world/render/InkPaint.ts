@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BRAND_GLSL } from '../rig/emberBrand.ts';
 import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
 import { FIGURE_LIGHT, type FigureUniforms } from '../rig/figureMaterial.ts';
 
@@ -108,6 +109,7 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
       varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorld; varying vec3 vRest; varying vec3 vCol; varying float vAOv; varying vec2 vSurf;
       ${SPELL_LIGHT_GLSL}
       ${INK_NOISE}
+      ${BRAND_GLSL}
       void main() {
         #ifdef INK_TEXTURED
           // Colour read soft: painted masses, not texture noise; occlusion read broad, so only the
@@ -161,8 +163,11 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
         if (uFrost > 0.0) {
           vec3 ice = mix(vec3(0.62, 0.8, 0.95), vec3(0.9, 0.97, 1.0), lit);
           col = mix(col, ice, uFrost * 0.7);
+          // The frozen silhouette lives on the already-skinned body, not a second transparent rig.
+          col = mix(col, vec3(0.82, 0.95, 0.98), smoothstep(0.74, 0.96, uFrost) * (1.0 - smoothstep(0.04, 0.26, facing)));
         }
         col += uFlashColor * uFlash * 0.5;
+        col = brandPaint(col, vRest);
         // Into the air: distance and ground mist soften the drawing like the painted set behind it.
         float dist = length(vWorld - cameraPosition);
         float air = mix((1.0 - exp(-dist * 0.018)) * 0.4, (1.0 - exp(-max(dist - 8.0, 0.0) / 62.0)) * 0.92, uPaintedAir);

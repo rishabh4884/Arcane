@@ -45,6 +45,7 @@ interface GestureBase {
 /** Hold a hand shape. */
 export interface PoseGesture extends GestureBase {
   kind: 'pose';
+  thumbUp?: true;
   pose: Exclude<PoseName, 'unknown'>;
   /** Overrides the global hold time (ms). */
   holdMs?: number;
@@ -137,6 +138,10 @@ export const GESTURES: readonly GestureDef[] = [
     glyph: '🔱',
   },
   {
+    id: 'finger-gun', group: 'sign', kind: 'pose', pose: 'point', thumbUp: true, holdMs: 230,
+    name: 'Finger Gun', hint: 'Point your index finger, curl the other three and raise your thumb. Hold to fire; lower your thumb to rearm.', glyph: '👉',
+  },
+  {
     id: 'lance',
     group: 'sign',
     kind: 'pose',
@@ -150,7 +155,7 @@ export const GESTURES: readonly GestureDef[] = [
     group: 'sign',
     kind: 'pose',
     pose: 'open',
-    holdMs: 700,
+    holdMs: 470,
     name: 'Aegis',
     hint: 'Present an open palm as a ward and hold it still.',
     glyph: '🖐️',
@@ -160,7 +165,7 @@ export const GESTURES: readonly GestureDef[] = [
     group: 'twin-motion',
     kind: 'bow',
     name: 'Bow Draw',
-    hint: 'Point with one hand. Pinch thumb and index on the other, pull away, then release to fire.',
+    hint: 'Point with one hand and move its marker onto the target. Pinch and pull with the other hand, then release to fire.',
     glyph: '🏹',
   },
 

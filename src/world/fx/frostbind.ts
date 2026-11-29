@@ -7,7 +7,13 @@ import { clamp01, easeOutCubic, rng } from '../vfx.ts';
  * The silhouettes face the view, while their feet remain planted around the target in the wood. */
 const VERT = /* glsl */`
   varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+  void main() {
+    vUv = uv; vec4 p = vec4(position, 1.0);
+    #ifdef USE_INSTANCING
+      p = instanceMatrix * p;
+    #endif
+    gl_Position = projectionMatrix * modelViewMatrix * p;
+  }`;
 
 function crystalMaterial(color: THREE.Color): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -110,18 +116,19 @@ export function frostbind(target: THREE.Vector3, color: THREE.Color, ctx: SpellC
   patch.renderOrder = 2;
   group.add(patch);
 
-  interface Crystal { mesh: THREE.Mesh; delay: number; height: number; width: number; lean: number; tip: THREE.Vector3 }
+  // Keep the central shard as the drawing's anchor. Surrounding shards share one GPU submission.
+  interface Crystal { mesh: THREE.Object3D; delay: number; height: number; width: number; lean: number; tip: THREE.Vector3 }
   const crystals: Crystal[] = [];
   const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(ctx.cameraQuaternion);
   let yaw = Math.atan2(facing.x, facing.z);
   const addCrystal = (x: number, z: number, height: number, width: number, lean: number, delay: number) => {
-    const mesh = new THREE.Mesh(geometry, material);
+    const mesh = crystals.length ? new THREE.Object3D() : new THREE.Mesh(geometry, material);
     mesh.name = 'Frostbind crystal';
     mesh.position.set(x, base, z);
     mesh.rotation.set(0, yaw, lean, 'YXZ');
     mesh.visible = false;
     mesh.scale.setScalar(0.001);
-    group.add(mesh);
+    if (!crystals.length) group.add(mesh);
     crystals.push({ mesh, delay, height, width, lean, tip: new THREE.Vector3() });
   };
   addCrystal(0, 0, (1.55 + random() * 0.3) * reach, 0.36, -0.04, 0);
@@ -142,6 +149,11 @@ export function frostbind(target: THREE.Vector3, color: THREE.Color, ctx: SpellC
       -Math.cos(angle - yaw) * (0.25 + random() * 0.35), 0.1 + random() * 0.2);
   }
 
+  const batch = new THREE.InstancedMesh(geometry, material, crystals.length - 1);
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  batch.frustumCulled = false;
+  batch.count = 0;
+  group.add(batch);
   const groundPoint = target.clone().setY(target.y + base + 0.1);
   const up = new THREE.Vector3(0, 1, 0);
   const shardPoint = new THREE.Vector3();
@@ -155,12 +167,14 @@ export function frostbind(target: THREE.Vector3, color: THREE.Color, ctx: SpellC
   return animate(group, 1.5, (t, age, dt) => {
     const drawingAge = Math.floor(age * 12) / 12;
     const thaw = clamp01((drawingAge - 0.95) / 0.35);
-    material.uniforms.uBreak.value = thaw;
+    // Combat's release belongs to the creature state, not this short-lived growth drawing.
+    material.uniforms.uBreak.value = ctx.targets ? 0 : thaw;
     patch.material.uniforms.uReveal.value = clamp01(easeOutCubic(t / 0.15));
     patch.material.uniforms.uBreak.value = clamp01((drawingAge - 0.95) / 0.55);
     patch.scale.setScalar(0.35 + easeOutCubic(Math.min(1, drawingAge / 0.525)) * 1.45);
     facing.set(0, 0, 1).applyQuaternion(ctx.cameraQuaternion);
     yaw = Math.atan2(facing.x, facing.z);
+    batch.count = 0;
     for (const crystal of crystals) {
       const { mesh, delay, height, width, lean, tip } = crystal;
       const grow = easeOutCubic((drawingAge - delay) / 0.26);
@@ -169,12 +183,16 @@ export function frostbind(target: THREE.Vector3, color: THREE.Color, ctx: SpellC
       mesh.rotation.set(0, yaw, lean, 'YXZ');
       const shrink = 1 - thaw * 0.2;
       mesh.scale.set(width * (0.35 + grow * 0.65) * shrink, height * grow * settle * shrink, 1);
+      if (mesh.visible && crystal !== crystals[0]) {
+        mesh.updateMatrix(); batch.setMatrixAt(batch.count++, mesh.matrix);
+      }
       tip.set(0.08 * mesh.scale.x, mesh.scale.y, 0).applyEuler(mesh.rotation).add(mesh.position).add(target);
       if (grow > 0.9 && thaw === 0 && random() < dt * 1.5) {
         ctx.particles?.emit({ x: tip.x, y: tip.y, z: tip.z, vx: 0, vy: 0.1, vz: 0, color: light, size: 0.1, sizeEnd: 0.01, ttl: 0.25, style: 'spark' });
       }
     }
-    if (!shattered && age >= 0.95) {
+    if (batch.count) batch.instanceMatrix.needsUpdate = true;
+    if (!shattered && age >= 0.95 && !ctx.targets) {
       shattered = true;
       for (let i = 0; i < 12; i++) {
         shardPoint.copy(crystals[i].tip).lerp(groundPoint, 0.5);
@@ -182,5 +200,5 @@ export function frostbind(target: THREE.Vector3, color: THREE.Color, ctx: SpellC
       }
       ctx.mist?.burst(groundPoint, 8, { speed: 0.45, color: new THREE.Color('#bad1dc'), size: 1, sizeEnd: 2, alpha: 0.22, ttl: 1.2, gravity: 0.2, drag: 1.6, style: 'mist' });
     }
-  }, 0.12, onImpact);
+  }, 0.12, onImpact, () => batch.dispose());
 }

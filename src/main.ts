@@ -96,13 +96,15 @@ function handle(out: EngineOutput, stats: TrackerStats): void {
   const cursors: Record<HandSide, { x: number; y: number } | null> = { left: null, right: null };
   const perHand: Partial<Record<HandSide, { progress: number; color: string }>> = {};
   const charges: Array<{ spellId: string; progress: number }> = [];
+  let frost: { side: HandSide; progress: number } | undefined;
 
   for (const hand of out.hands) {
-    cursors[hand.side] = hand.cursor;
+    cursors[hand.side] = hand.emberSight ?? hand.cursor;
     const spell = hand.hold ? book.spellFor(hand.hold.gestureId) : undefined;
     if (hand.hold && spell) {
       perHand[hand.side] = { progress: hand.hold.progress, color: spell.color };
       charges.push({ spellId: spell.id, progress: hand.hold.progress });
+      if (hand.present && spell.effect === 'frost' && hand.hold.progress > (frost?.progress ?? 0)) frost = { side: hand.side, progress: hand.hold.progress };
     }
   }
   if (out.bow) {
@@ -113,7 +115,10 @@ function handle(out: EngineOutput, stats: TrackerStats): void {
       charges.push({ spellId: spell.id, progress: out.bow.progress });
     }
   }
+  const bowSpell = out.bow && book.spellFor(out.bow.gestureId);
+  const nocked = bowSpell?.effect === 'arrow' ? out.bow : null;
   world.setCursors(cursors);
+  world.guideSpells(out.bow || out.hold?.side === 'both' ? undefined : frost, out.hands.filter(h => h.present && h.pose === 'open').map(h => h.side));
   // Both hands make one spell: keep the aiming hand's marker, hide the drawing hand's.
   if (out.bow) world.hideMarker(out.bow.drawSide);
 
@@ -133,7 +138,7 @@ function handle(out: EngineOutput, stats: TrackerStats): void {
     audio.setCharge('right', out.bow ? 0 : perHand.right?.progress ?? 0);
   }
   const drawCursor = out.bow ? cursors[out.bow.drawSide] : null;
-  audio.setBowDraw(out.bow && out.bow.phase !== 'arming' ? out.bow.progress : null, drawCursor ? drawCursor.x * 2 - 1 : 0);
+  audio.setBowDraw(nocked && nocked.phase !== 'arming' ? nocked.progress : null, drawCursor ? drawCursor.x * 2 - 1 : 0);
   hud.update(out, charges);
   debug.draw(out, stats);
 

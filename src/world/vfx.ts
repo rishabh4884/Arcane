@@ -6,6 +6,8 @@ export interface ScreenFeedback {
   /** `full` washes the whole view (lightning); `edge` glows in from the borders (wards, healing). */
   flash(color: THREE.ColorRepresentation, strength: number, mode?: 'full' | 'edge'): void;
   shake(amount: number): void;
+  /** A distance-sensitive shock, centred on the lightning contact. */
+  storm?(position: THREE.Vector3, color: THREE.ColorRepresentation): void;
 }
 
 /** Everything an effect may draw into besides its own group. All optional for headless tests. */
@@ -117,7 +119,7 @@ export function disposeGroup(group: THREE.Object3D): void {
   const shared = new Set([glowCache, ringCache, flareCache]);
   group.traverse((object) => {
     if (object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points) {
-      object.geometry.dispose();
+      if (!object.geometry.userData.borrowedBySpell) object.geometry.dispose();
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       for (const material of materials) material.dispose();
     } else if (object instanceof THREE.Sprite) {

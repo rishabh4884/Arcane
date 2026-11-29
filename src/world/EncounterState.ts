@@ -1,5 +1,6 @@
 import type { SpellEffect } from '../config/spells.ts';
 import type { CreaturePose } from './rig/Rig.ts';
+import { BOSS_SNARE_SECONDS, SNARE_SECONDS } from '../spells/snare.ts';
 
 /**
  * THE BESTIARY
@@ -179,6 +180,8 @@ export class CreatureState {
   stun = 0;
   /** Rooted: may attack but cannot move. */
   rooted = 0;
+  /** A living bramble cage prevents both movement and new attacks. */
+  snare = 0;
   /** Trial dummies never choose an attack on their own; they only act when forced. */
   passive = false;
   /** Slowed (great beasts in frost): movement and wind-ups run at half speed. */
@@ -228,15 +231,37 @@ export class CreatureState {
 
   private enter(pose: CreaturePose): void { this.pose = pose; this.age = 0; }
 
+  private takeDamage(damage: number): void {
+    this.health = Math.max(0, this.health - damage);
+    if (!this.alive) { this.burn = this.freeze = this.stun = this.snare = 0; this.enter('dead'); }
+  }
+
+  /** One coal, four one-second beats. A tick cannot stagger the body or restart the clock. */
+  tickBurn(dt: number): number {
+    if (this.burn <= 0 || !this.alive || dt <= 0) return 0;
+    const beatsLeft = Math.ceil(this.burn - 1e-8);
+    this.burn = Math.max(0, this.burn - dt);
+    if (this.burn < 1e-8) this.burn = 0;
+    const damage = Math.min(this.health, (beatsLeft - Math.ceil(this.burn - 1e-8)) * 6);
+    if (damage) this.takeDamage(damage);
+    return damage;
+  }
+
   /**
-   * A spell lands. `amount` overrides the base damage (scaled spells, burns). Returns false when the
+    * A spell lands. `amount` overrides the base damage. Returns false when the
    * creature is already gone or the effect does not hurt.
    */
   hit(effect: SpellEffect, amount?: number): boolean {
     const damage = amount ?? SPELL_DAMAGE[effect];
     if (!this.alive || !damage) return false;
-    this.health = Math.max(0, this.health - damage);
-    if (!this.alive) { this.freeze = 0; this.stun = 0; this.enter('dead'); return true; }
+    this.takeDamage(damage);
+    if (!this.alive) return true;
+    if (effect === 'fire' && this.kind !== 'egg') this.burn = 4;
+    if (effect === 'roots' && this.kind !== 'egg') {
+      this.snare = this.boss ? BOSS_SNARE_SECONDS : SNARE_SECONDS;
+      if (this.freeze <= 0) this.enter('recover');
+      return true;
+    }
     if (effect === 'frost') {
       if (this.boss) { this.slow = Math.max(this.slow, 4); this.interrupt(); return true; }
       if (this.freeze <= 0) { this.savedPose = 'recover'; this.savedAge = 0; }
@@ -264,7 +289,7 @@ export class CreatureState {
   /** Start a named attack now (character trials). Refused while dead, frozen, stunned, or already attacking. */
   force(id: string): boolean {
     const attack = this.spec.attacks.find((a) => a.id === id);
-    if (!attack || !this.alive || this.freeze > 0 || this.stun > 0 || this.pose === 'windup' || this.pose === 'strike') return false;
+    if (!attack || !this.alive || this.freeze > 0 || this.stun > 0 || this.snare > 0 || this.pose === 'windup' || this.pose === 'strike') return false;
     this.attack = attack; this.enter('windup');
     return true;
   }
@@ -280,21 +305,28 @@ export class CreatureState {
 
   rootFor(seconds: number): void { if (this.alive) this.rooted = Math.max(this.rooted, this.boss ? seconds / 3 : seconds); }
 
+  /** Spending the freeze for a heavy shot leaves the victim reeling, not still frozen. */
+  shatter(): void { this.freeze = 0; this.enter('stagger'); }
+
   /** True when it may move this frame. */
-  get mobile(): boolean { return this.alive && this.freeze <= 0 && this.stun <= 0 && this.rooted <= 0; }
+  get mobile(): boolean { return this.alive && this.freeze <= 0 && this.stun <= 0 && this.rooted <= 0 && this.snare <= 0; }
 
   /** Return true exactly once, at the strike beat. Damage is separately range/LOS checked. */
-  update(dt: number, distance: number, lineOfSight: boolean, active: boolean): boolean {
+  update(dt: number, distance: number, lineOfSight: boolean, active: boolean, spellDt = dt): boolean {
     if (!active) return false;
     dt = Math.max(0, dt);
     if (this.slow > 0) { this.slow = Math.max(0, this.slow - dt); dt *= 0.5; }
     this.age += dt;
     this.interruptGuard = Math.max(0, this.interruptGuard - dt);
     this.rooted = Math.max(0, this.rooted - dt);
+    const held = this.snare > 0;
+    this.snare = Math.max(0, this.snare - spellDt);
+    if (this.snare < 1e-8) this.snare = 0;
     for (const [id, t] of this.cooldowns) this.cooldowns.set(id, Math.max(0, t - dt));
     if (!this.alive) return false;
     if (this.freeze > 0) { this.freeze = Math.max(0, this.freeze - dt); if (this.freeze === 0) { this.pose = this.savedPose; this.age = this.savedAge; } return false; }
     if (this.stun > 0) { this.stun = Math.max(0, this.stun - dt); if (this.stun === 0) { this.pose = this.savedPose === 'windup' ? 'recover' : this.savedPose; this.age = 0; } return false; }
+    if (held) { this.age = 0; return false; }
     if (this.pose === 'stagger') { if (this.age >= 0.45) this.enter('recover'); return false; }
     if (this.pose === 'strike') { if (this.age >= this.strikeTime) this.enter('recover'); return false; }
     if (this.pose === 'recover') { if (this.age >= this.attack.recovery) this.enter('walk'); return false; }
@@ -359,13 +391,18 @@ export class PlayerState {
     if (effect === 'flare' || effect === 'lightning') this.darkness = 0;
     return true;
   }
-  damage(amount: number): 'hurt' | 'blocked' | 'ignored' {
+  damage(amount: number, guarded = true): 'hurt' | 'blocked' | 'ignored' {
     if (!this.alive || this.invulnerability > 0) return 'ignored';
     if (this.veil > 0) return 'blocked';
     this.invulnerability = 0.5;
-    const absorbed = Math.min(this.shield, amount); this.shield -= absorbed;
+    const absorbed = guarded ? this.absorb(amount) : 0;
     const remaining = amount - absorbed; this.health = Math.max(0, this.health - remaining);
     return remaining > 0 ? 'hurt' : 'blocked';
+  }
+  absorb(amount: number): number {
+    const absorbed = Math.min(this.shield, Math.max(0, amount));
+    this.shield -= absorbed;
+    return absorbed;
   }
   reset(): void {
     this.health = this.maxHealth; this.shield = 0; this.shieldTime = 0; this.invulnerability = 1.5; this.veil = 0; this.regen = 0; this.darkness = 0;

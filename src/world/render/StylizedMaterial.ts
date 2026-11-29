@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BRAND_GLSL, brandUniforms } from '../rig/emberBrand.ts';
 import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
 import { FIGURE_LIGHT, type FigureUniforms } from '../rig/figureMaterial.ts';
 
@@ -37,6 +38,7 @@ BLACK.needsUpdate = true;
 
 export function figureUniforms(edge: THREE.Color): FigureUniforms {
   return {
+    ...brandUniforms(),
     uTime: { value: 0 },
     uDissolve: { value: 0 },
     uEdge: { value: edge },
@@ -132,6 +134,7 @@ export function stylizedMaterial(maps: StylizedMaps, u: FigureUniforms, opts: { 
         varying vec3 vStylWorld;
         varying vec3 vStylRest;
         ${SPELL_LIGHT_GLSL}
+        ${figure ? BRAND_GLSL : ''}
         float stylHash( vec3 p ) { p = fract( p * 0.3183099 + vec3( 0.71, 0.113, 0.419 ) ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
         float stylNoise( vec3 x ) {
           vec3 i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f );
@@ -158,6 +161,7 @@ export function stylizedMaterial(maps: StylizedMaps, u: FigureUniforms, opts: { 
           outgoingLight = mix( outgoingLight, ice, uFrost * 0.72 );
         }
         outgoingLight += uFlashColor * uFlash * 0.45;
+        outgoingLight = brandPaint(outgoingLight, vStylRest);
         float low = 1.0 - smoothstep( uGroundY - 0.05, uGroundY + uMist, vStylWorld.y );
         outgoingLight = mix( outgoingLight, uAir, low * 0.5 );
         outgoingLight *= uExposure;

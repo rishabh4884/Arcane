@@ -4,6 +4,15 @@ export type FingerName = typeof FINGERS[number];
 export const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x-b.x, a.y-b.y, a.z-b.z);
 export const handScale = (p: readonly Vec3[]) => Math.max(distance(p[LM.WRIST], p[LM.MIDDLE_MCP]), 0.001);
+/** Thumb lifted on screen and separated from the index barrel, independent of handedness. */
+export function raisedThumb(p: readonly Vec3[], scale: number): boolean {
+  const base = p[2], tip = p[LM.THUMB_TIP], index = p[LM.INDEX_MCP], end = p[LM.INDEX_TIP];
+  const x = tip.x - base.x, y = tip.y - base.y, z = tip.z - base.z;
+  const dx = end.x - index.x, dy = end.y - index.y, dz = end.z - index.z;
+  const length = Math.hypot(x, y, z);
+  return -y > 0.23 * scale && length > 0.48 * scale && distance(tip, end) > 0.45 * scale
+    && (x * dx + y * dy + z * dz) < 0.72 * length * Math.hypot(dx, dy, dz);
+}
 export const palmCenter = (p: readonly Vec3[]): Vec3 => { const ids = [0,5,9,13,17]; return ids.reduce((a, i) => ({ x:a.x+p[i].x/ids.length, y:a.y+p[i].y/ids.length, z:a.z+p[i].z/ids.length }), {x:0,y:0,z:0}); };
 /** Finger extension from joint bend, independent of finger length and hand orientation. */
 export function fingerExtensions(p: readonly Vec3[]): Record<FingerName, number> {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { ScreenFeedback } from '../world/vfx.ts';
+import type { stormFeedback } from '../spells/stormFeedback.ts';
+import { StormHudMotion } from './StormHudMotion.ts';
 import './vitality.css';
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -13,6 +15,7 @@ const css = (color: THREE.ColorRepresentation): string => `#${new THREE.Color(co
 export class ScreenFX {
   private readonly root = document.createElement('div');
   private readonly flashLayer = document.createElement('div');
+  private readonly stormLayer = document.createElement('div');
   private readonly edgeLayer = document.createElement('div');
   private readonly hurtLayer = document.createElement('div');
   private readonly wardLayer = document.createElement('div');
@@ -21,16 +24,19 @@ export class ScreenFX {
   private wardColor: THREE.ColorRepresentation | null = null;
   private life = 0;
   private heartbeat = false;
+  private stormFlash?: Animation;
+  private readonly stormHud = new StormHudMotion(this.root);
 
   constructor(container: HTMLElement) {
     this.root.className = 'screen-fx';
     this.root.setAttribute('aria-hidden', 'true');
     this.flashLayer.className = 'screen-fx-flash';
+    this.stormLayer.className = 'screen-fx-storm';
     this.edgeLayer.className = 'screen-fx-edge';
     this.hurtLayer.className = 'screen-fx-hurt';
     this.wardLayer.className = 'screen-fx-ward';
     this.lifeLayer.className = 'screen-fx-life';
-    this.root.append(this.lifeLayer, this.wardLayer, this.edgeLayer, this.hurtLayer, this.flashLayer);
+    this.root.append(this.lifeLayer, this.wardLayer, this.edgeLayer, this.hurtLayer, this.flashLayer, this.stormLayer);
     container.append(this.root);
   }
 
@@ -47,6 +53,19 @@ export class ScreenFX {
 
   flash(color: THREE.ColorRepresentation, strength: number): void {
     this.pulse(this.flashLayer, color, Math.min(0.75, strength), 420);
+  }
+
+  /** The impact shakes the combat chrome independently of the camera and its aim marker. */
+  storm(x: number, y: number, color: THREE.ColorRepresentation, shock: ReturnType<typeof stormFeedback>): void {
+    this.stormFlash?.cancel();
+    this.stormHud.play(x, y, shock.hudKick, shock.duration, calm);
+    if (calm.matches) return;
+    this.stormLayer.style.setProperty('--storm-x', `${x}%`);
+    this.stormLayer.style.setProperty('--storm-y', `${y}%`);
+    this.stormLayer.style.setProperty('--fx-color', css(color));
+    this.stormFlash = this.stormLayer.animate([
+      { opacity: shock.flash }, { opacity: shock.flash * 0.31, offset: 0.30 }, { opacity: 0 },
+    ], { duration: shock.duration, easing: 'cubic-bezier(.18,.64,.34,1)' });
   }
 
   edge(color: THREE.ColorRepresentation, strength: number): void {
@@ -83,6 +102,8 @@ export class ScreenFX {
   }
 
   dispose(): void {
+    this.stormFlash?.cancel();
+    this.stormHud.stop();
     this.root.remove();
   }
 
