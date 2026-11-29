@@ -150,7 +150,18 @@ export class AudioEngine {
       case 'projectile': this.projectileVoice(event.style, event.pan); break;
       case 'encounter': this.sting(event.mode); break;
       case 'forest-voice':
-        if (event.voice === 'impact') this.thunderclap(0);
+        if (event.voice === 'impact') {
+          this.thunderclap(0);
+          [392,587,831,1175].forEach((freq,i)=>this.tone({type:'sine',freq,freqEnd:freq*.994,when:.18+i*.065,decay:2.2-i*.26,gain:.047,reverb:.78,pan:(i-1.5)*.36}));
+        } else if(event.voice==='descent'){
+          this.noise({filter:'bandpass',freq:2300,freqEnd:240,q:1.7,attack:.94,decay:.36,gain:.22,reverb:.4});
+          this.tone({type:'triangle',freq:950,freqEnd:74,attack:1,decay:.32,gain:.085});
+        } else if(event.voice==='split'){
+          this.noise({filter:'lowpass',freq:480,freqEnd:90,brown:true,attack:.15,decay:1.7,gain:.32});
+          [-.72,-.22,.4,.76].forEach((pan,i)=>this.noise({filter:'bandpass',freq:480+i*135,q:1.3,when:i*.135,decay:.16,gain:.20,pan,reverb:.6}));
+        } else if(event.voice==='snap'){
+          this.noise({filter:'bandpass',freq:650,freqEnd:180,decay:.16,gain:.21,reverb:.28});
+        }
         else [0,0.14,0.33].forEach((when,i) => {
           this.tone({type:'sawtooth',freq:148+i*47,freqEnd:334+i*51,when,attack:0.42,decay:1.12,gain:0.039,pan:(i-1)*0.5,vibrato:{rate:5.3+i,depth:13},reverb:0.87});
           this.tone({type:'sine',freq:334+i*51,freqEnd:138+i*37,when:when+0.8,decay:0.94,gain:0.074,reverb:0.9});

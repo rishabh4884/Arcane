@@ -1,3 +1,4 @@
+import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from './LanternLighting.ts';
@@ -47,7 +48,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
     defines: { SKY: surface === 'sky' ? 1 : 0, SWAY: surface === 'tree' ? 1 : 0, GROUND: surface === 'ground' ? 1 : 0 },
     side: surface === 'sky' ? THREE.BackSide : THREE.FrontSide,
     depthWrite: surface !== 'sky', vertexColors: true,
-    uniforms: { ...slots, uFallback: { value: fallback }, uTint: tint, uTime: time, ...SPELL_LIGHTS, ...INK, uAir: FIGURE_LIGHT.uAir },
+    uniforms: { uFracture:fracture,...slots, uFallback: { value: fallback }, uTint: tint, uTime: time, ...SPELL_LIGHTS, ...INK, uAir: FIGURE_LIGHT.uAir },
     vertexShader: /* glsl */`
       uniform float uTime;
       varying vec3 vRestWorld;
@@ -80,6 +81,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       varying vec3 vNormalW;
       varying vec3 vColor;
       uniform vec3 uFillDir; uniform vec3 uMidColor; uniform vec3 uLitColor; uniform vec3 uShadeColor; uniform vec3 uAir;
+      ${fractureMask}
       ${SPELL_LIGHT_GLSL}
       float psHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float psNoise(vec2 p) {
@@ -114,6 +116,9 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
         return texture2D(tPaint, uv).rgb;
       }
       void main() {
+        #if GROUND
+        if(insideFracture(vRestWorld.xz)) discard;
+        #endif
         vec3 projected = vec3(0.0);
         float w = 0.0;
         #if GROUND

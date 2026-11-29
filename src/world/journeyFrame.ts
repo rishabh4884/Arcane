@@ -1,3 +1,4 @@
+import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
 import { LEVELS, trailPoint, TRAIL_SCALE } from '../game/campaign.ts';
 import { terrainHeight } from './spatial.ts';
@@ -43,15 +44,17 @@ export function trailTread() {
   geometry.setIndex(indices);
   const material=new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, side:THREE.DoubleSide, fog:true,
-    uniforms:THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+    uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),uFracture:fracture},
     vertexShader:`varying vec2 vUv;varying vec2 soil;
     #include <fog_pars_vertex>
     void main(){vUv=uv;soil=position.xz;vec4 mvPosition=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mvPosition;
     #include <fog_vertex>
     }`,
-    fragmentShader:`varying vec2 vUv;varying vec2 soil;
+    fragmentShader:`${fractureMask}
+    varying vec2 vUv;varying vec2 soil;
     #include <fog_pars_fragment>
     void main(){
+      if(insideFracture(soil)) discard;
       float grain=.5+.5*sin(soil.x*1.8+sin(soil.y*2.1))*cos(soil.y*1.6);
       float shoulder=abs(vUv.x*2.-1.);
       float alpha=1.-smoothstep(.28,1.,shoulder+.12*sin(soil.y*3.+soil.x));

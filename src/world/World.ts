@@ -4,6 +4,7 @@ import type { HandSide } from '../tracking/types.ts';
 import { ScreenFX } from '../ui/ScreenFX.ts';
 import { Encounter, type Foe } from './Encounter.ts';
 import { createArrowMesh, createSpellAnimation, type SpellAnimation } from './effects.ts';
+import { fracture } from './fx/fracture.ts';
 import { ForestSecret } from './fx/forestSecrets.ts';
 import { GameEvents } from './events.ts';
 import { ParticleSystem } from './particles.ts';
@@ -577,12 +578,26 @@ export class World {
     const mode = this.encounter.snapshot().mode;
     if (mode !== 'wave' && mode !== 'boss') return false;
     const targets = this.encounter.secretQuarry(kind === 'darshil');
-    const site = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(kind === 'darshil' ? 8 : 13).add(this.camera.position);
-    site.y = terrainHeight(site.x,site.z);
+    // Pick a patch the player can see beside the trees, including on inside bends.
+    const forward=this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const sight=new THREE.Ray(this.camera.position.clone(),new THREE.Vector3());
+    let site=this.camera.position.clone(),best=-Infinity;
+    for(const distance of (kind==='darshil'?[8,6,4.5]:[12,9,6])){
+      for(const angle of [0,-0.22,0.22,-0.38,0.38]){
+        const candidate=forward.clone().applyAxisAngle(new THREE.Vector3(0,1,0),angle).multiplyScalar(distance).add(this.camera.position);
+        candidate.y=terrainHeight(candidate.x,candidate.z);
+        sight.direction.copy(candidate).sub(sight.origin);sight.direction.y+=0.8;
+        const length=sight.direction.length();sight.direction.normalize();
+        const hit=this.environment.intersect(sight,length);
+        const clearance=Math.min(4,...this.environment.obstacles.map(o=>Math.hypot(candidate.x-o.x,candidate.z-o.z)-o.radius));
+        const score=(hit===null?10:hit/length)+clearance-Math.abs(angle)*5-Math.abs(distance-(kind==='darshil'?8:12))*.2;
+        if(score>best){best=score;site=candidate;}
+      }
+    }
     if (kind === 'rishabh') this.immunity = 180;
     this.secrets.get(kind)?.dispose();
     const secret = new ForestSecret(kind,site,targets,{
-      mist:this.mist, particles:this.particles, shake:n=>this.shake(n),
+      eye:this.camera.position.clone(),mist:this.mist, particles:this.particles, shake:n=>this.shake(n),
       light:(p,c,n,t,r)=>this.flashLight(p,c,n,t,r),
       sound:voice=>this.events.emit({type:'forest-voice',voice}),
     });
@@ -1130,10 +1145,12 @@ export class World {
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
     this.regions.update(dt * stillness);
     for(const landmark of this.landmarks.values()) if(landmark.group.visible) landmark.update(dt*stillness);
+    fracture.value.z=0;
     const field = !this.ambient && !this.cinematic && !!this.encounter.currentLevel;
     for (const secret of this.secrets.values()) {
       secret.group.visible = !this.cinematic && !this.ambient && (!!this.roadLevel || field);
       if (field && !paused) secret.update(dt);
+      if(secret.group.visible && secret.kind==='darshil') fracture.value.set(secret.site.x,secret.site.z,secret.aperture);
     }
     if (field && !paused) {
       this.immunity = Math.max(0,this.immunity-dt);
