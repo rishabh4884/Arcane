@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { butterflies, flowerField, hangingLantern, lanternFlower, rootThrone } from '../cutscene/cast.ts';
 import { LEVELS, type LevelDef, type Mood } from '../game/campaign.ts';
 import type { ForestEnvironment } from './ForestEnvironment.ts';
-import type { ParticleSystem } from './particles.ts';
+import type { Particle, ParticleSystem } from './particles.ts';
 import { ellipsoid, fbm3, lathe, mulberry, tube, type V3 } from './rig/Body.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
 import { terrainHeight, type Obstacle } from './spatial.ts';
@@ -56,6 +56,7 @@ export function namedRegion(name: string): RegionSpec {
     origin: { key: 'throne', depth: 0.4, set: 'origin', seed: 35 }, throne: { key: 'throne', depth: 1, set: 'throne', seed: 40 },
     dawn: { key: 'dawn', depth: 0, seed: 41 },
     bellfields: { key: 'throne', depth: 0.63, set: 'bellfields', seed: 39 },
+    bellrest: {key:'throne',depth:.64,seed:39},
     antlerhall: { key: 'deeps', depth: 0.85, set: 'antlerhall', seed: 29 },
     coils: { key: 'fen', depth: 0.9, set: 'coils', seed: 19 },
   };
@@ -190,6 +191,12 @@ export class Regions {
     if (spec.set) this.set(spec.set, rng);
     if (spec.route) this.trail(spec, spec.route, rng);
     if (DRAWN_LOOK) drawn(this.group);
+  }
+
+  placeLandmark(piece:SetPiece, seed:number, matrix:THREE.Matrix4):void {
+    this.set(piece,mulberry(seed));
+    if (DRAWN_LOOK) drawn(this.group);
+    this.group.applyMatrix4(matrix);
   }
 
   update(dt: number): void {
@@ -550,6 +557,11 @@ export class Regions {
 
   /* ── set pieces ── */
 
+  private landmarkParticle(particle:Particle):void {
+    const p=this.group.localToWorld(new THREE.Vector3(particle.x,particle.y,particle.z));
+    this.particles.emit({...particle,x:p.x,y:p.y,z:p.z});
+  }
+
   private set(piece: SetPiece, rng: () => number): void {
     const wood = std('#4a3826'), cloth = std('#6a3a34', { side: THREE.DoubleSide }), stone = std('#6e6b66', { flat: true });
     switch (piece) {
@@ -613,7 +625,7 @@ export class Regions {
         fire.position.set(fx, fy + 0.9, fz);
         this.add(fire);
         this.animated.push((t) => { fire.material.opacity = 0.65 + Math.sin(t * 13) * 0.1 + Math.sin(t * 7.3) * 0.08; });
-        this.emitter(30, (r) => this.particles.emit({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
+        this.emitter(30, (r) => this.landmarkParticle({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
         break;
       }
       case 'bower': case 'loom': {
@@ -643,6 +655,23 @@ export class Regions {
           const ph = rng() * 6;
           this.animated.push((t) => { g.rotation.z = Math.sin(t * 0.6 + ph) * 0.05; g.rotation.x = Math.cos(t * 0.45 + ph) * 0.04; });
         }
+        if (piece === 'bower') {
+          const pot = this.add(new THREE.Group());
+          pot.position.set(-2.8,terrainHeight(-2.8,-8.5),-8.5);
+          const shell = lathe([[0.46,0.13],[0.71,0.19],[0.84,0.46],[0.79,0.82],[0.68,0.91],[0.72,0.96],[0.67,0.97],[0.63,0.85]],{segments:40});
+          pot.add(new THREE.Mesh(shell,std('#46352f',{side:THREE.DoubleSide})));
+          for(const sign of [-1,1]){
+            const handle = new THREE.Mesh(new THREE.TorusGeometry(0.16,0.035,7,18),wood);
+            handle.position.set(sign*0.77,0.72,0);pot.add(handle);
+          }
+          const broth = new THREE.Mesh(new THREE.CircleGeometry(0.677,40),std('#705739'));
+          broth.rotation.x=-Math.PI/2;broth.position.y=0.84;pot.add(broth);
+          const bowls = [[0.04,0.02],[0.12,0.04],[0.19,0.16],[0.17,0.17],[0.08,0.06]] as const;
+          for(let i=0;i<4;i++){
+            const bowl=new THREE.Mesh(lathe(bowls,{segments:20}),std('#997457',{side:THREE.DoubleSide}));
+            bowl.position.set(-0.9+i*0.48,0,1.2+Math.sin(i)*0.14);pot.add(bowl);
+          }
+        }
         if (piece === 'loom') this.webs(rng, 7);
         break;
       }
@@ -665,12 +694,28 @@ export class Regions {
         break;
       }
       case 'coils': {
-        const ribs: THREE.BufferGeometry[] = [];
-        for (let i = 0; i < 9; i++) {
-          const z = -30 + i * 2.6, w = 4.5 - Math.abs(i - 4) * 0.35;
-          ribs.push(tube([[-w, terrainHeight(-w, z) - 0.4, z], [-w * 0.7, 3.5 - Math.abs(i - 4) * 0.2, z], [0, 4.6 - Math.abs(i - 4) * 0.25, z], [w * 0.7, 3.5 - Math.abs(i - 4) * 0.2, z], [w, terrainHeight(w, z) - 0.4, z]], [0.22, 0.18, 0.15, 0.18, 0.22], { radial: 8, segments: 20 }));
+        // A half-buried river skeleton. The vertebrae follow a bend in the old bed.
+        // Paired ribs have eroded at different heights on the two banks.
+        const ribs:THREE.BufferGeometry[]=[],joints:THREE.BufferGeometry[]=[],silt:THREE.BufferGeometry[]=[];
+        for(let i=0;i<10;i++){
+          const u=i/9,z=-30+i*2.05,cx=-.9+1.4*Math.sin(u*3.7);
+          const breadth=2.35+Math.sin(u*Math.PI)*1.95;
+          const y=terrainHeight(cx,z);
+          joints.push(ellipsoid([cx,y+.12,z],[.56,.37,.8],{widthSegments:12,heightSegments:8}));
+          joints.push(tube([[cx,y+.15,z],[cx+.12,y+.65,z-.22],[cx+.14,y+.78,z-.41]],[.19,.14,.055],{radial:7}));
+          for(const side of [-1,1]){
+            const lean=(rng()-.5)*.64, ex=cx+side*breadth, broken=rng()<.28;
+            const h=(broken?.68:1.7)+rng()*.72;
+            const bed=terrainHeight(ex,z);
+            const base:V3=[cx+side*.32,y+.05,z];
+            const foot:V3=[ex-.24*side,bed+.06,z+.45];
+            ribs.push(tube([base,[cx+side*breadth*.66,y-.08,z+.45],foot,
+              [ex+side*.11,bed+h*.64,z+lean],[ex-side*(broken?.12:.9),bed+h,z+lean-.34]],
+              [.32,.25,.21,.15,broken?.09:.025],{radial:10,segments:24,flatten:{axis:[0,0,1],amount:.28}}));
+            silt.push(ellipsoid([foot[0],bed-.02,foot[2]],[.61,.22,.74],{widthSegments:12,heightSegments:7}));
+          }
         }
-        this.merged(ribs, std('#c9bea4'));
+        this.merged(joints,std('#817a69'));this.merged(ribs,std('#a19981'));this.merged(silt,std('#555b46'));
         break;
       }
       case 'heartwood': {
@@ -678,9 +723,16 @@ export class Regions {
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * Math.PI * 2, r0 = 4, r1 = 16 + rng() * 6;
           const p0: V3 = [Math.cos(a) * r0, terrainHeight(Math.cos(a) * r0, -20 + Math.sin(a) * r0) - 0.5, -20 + Math.sin(a) * r0];
-          const p1: V3 = [Math.cos(a) * (r0 + r1) * 0.5, 1.8 + rng() * 1.5, -20 + Math.sin(a) * (r0 + r1) * 0.5];
-          const p2: V3 = [Math.cos(a) * r1, terrainHeight(Math.cos(a) * r1, -20 + Math.sin(a) * r1) - 0.3, -20 + Math.sin(a) * r1];
-          roots.push(rough(tube([p0, p1, p2], [1.0, 0.7, 0.35], { radial: 10, segments: 24 }), 0.12, 1.2, 0.4));
+          // The front roots spread across the soil beneath Grael and the player's palm.
+          // Farther back, lifted knees still break the skyline around the old heart.
+          const px=Math.cos(a)*(r0+r1)*0.5, pz=-20+Math.sin(a)*(r0+r1)*0.5;
+          const height = Math.sin(a)>0 ? 0.08+rng()*0.23 : 0.9+rng()*1.4;
+          const p1: V3 = [px,terrainHeight(px,pz)+height,pz];
+          const ex=Math.cos(a)*r1+Math.sin(a)*1.3, ez=-20+Math.sin(a)*r1;
+          const p2: V3 = [ex,terrainHeight(ex,ez)-0.25,ez];
+          roots.push(rough(tube([p0,p1,p2], [0.87,0.49,0.09], { radial: 12, segments: 24 }), 0.06, 1.2, 0.4));
+          const tx=ex+Math.sin(a)*2.3,tz=ez-Math.cos(a)*2.3;
+          roots.push(tube([p1,[(px+tx)*0.5,terrainHeight((px+tx)*0.5,(pz+tz)*0.5)+0.09,(pz+tz)*0.5],[tx,terrainHeight(tx,tz)-0.18,tz]], [0.24,0.13,0.02],{radial:8}));
         }
         this.merged(roots, std('#3a2c20'));
         const heart = glowSprite('#ffd27a', 7, undefined, 0.45);
@@ -691,7 +743,7 @@ export class Regions {
       }
       case 'gallery': {
         // Extra glowworms in a low cloud over the clearing.
-        this.emitter(20, (r) => { const q = ringPoint(r, 0, 20, false); this.particles.emit({ x: q.x, y: q.y + 3 + r() * 5, z: q.z, vx: 0, vy: 0.02, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.05, sizeEnd: 0.02, ttl: 5, drag: 0.1, style: 'glow', fadeIn: 1 }); });
+        this.emitter(20, (r) => { const q = ringPoint(r, 0, 20, false); this.landmarkParticle({ x: q.x, y: q.y + 3 + r() * 5, z: q.z, vx: 0, vy: 0.02, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.05, sizeEnd: 0.02, ttl: 5, drag: 0.1, style: 'glow', fadeIn: 1 }); });
         break;
       }
       case 'lanterns': {
@@ -715,7 +767,7 @@ export class Regions {
           this.add(f);
           const ph = rng() * 6;
           this.animated.push((t) => { f.material.opacity = 0.45 + Math.sin(t * 9 + ph) * 0.12; f.scale.setScalar(1.4 + Math.sin(t * 6 + ph) * 0.15); });
-          this.emitter(5, (r) => this.particles.emit({ x: p.x + (r() - 0.5) * 0.4, y: p.y + 0.5, z: p.z + (r() - 0.5) * 0.4, vx: 0, vy: 0.9 + r(), vz: 0, color: new THREE.Color('#bfeeff'), size: 0.12, sizeEnd: 0.01, ttl: 1, drag: 0.5, style: 'glow' }));
+          this.emitter(5, (r) => this.landmarkParticle({ x: p.x + (r() - 0.5) * 0.4, y: p.y + 0.5, z: p.z + (r() - 0.5) * 0.4, vx: 0, vy: 0.9 + r(), vz: 0, color: new THREE.Color('#bfeeff'), size: 0.12, sizeEnd: 0.01, ttl: 1, drag: 0.5, style: 'glow' }));
         }
         break;
       }

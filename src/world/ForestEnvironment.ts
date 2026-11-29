@@ -148,24 +148,34 @@ export class ForestEnvironment {
         float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=n(p)*a;p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
         void main(){vec3 d=normalize(direction);
         float opening=pow(max(0.0,dot(d,normalize(vec3(-0.25,0.035,-0.96)))),9.0);
-        vec3 c=mix(vec3(.078,.10,.13),vec3(.006,.012,.039),smoothstep(-.08,.85,d.y));
+        vec3 c=mix(vec3(.041,.055,.073),vec3(.002,.004,.017),smoothstep(-.08,.85,d.y));
         c=mix(c,vec3(.15,.15,.12),opening*.07);
         // Moon: a pale disc with a soft halo and a wide wash of cold light around it.
         float m=dot(d,uMoon);
         float disc=smoothstep(.99935,.99965,m);
-        float halo=pow(max(0.,m),280.)*.55+pow(max(0.,m),26.)*.16+pow(max(0.,m),5.)*.05;
+        float halo=pow(max(0.,m),420.)*.36+pow(max(0.,m),55.)*.068+pow(max(0.,m),8.)*.016;
         vec2 moonUv=(d.xy-uMoon.xy)*90.;
         float maria=.82+.18*n(moonUv*1.3+3.)*n(moonUv*2.7);
         // Stars only in the open sky above, twinkling.
-        vec2 sp=vec2(atan(d.x,d.z)*42.,asin(d.y)*42.);vec2 cell=floor(sp);float star=step(.74,h(cell))*(1.0 - smoothstep(.0, .12, length(fract(sp)-.5-.3*(vec2(h(cell+1.),h(cell+2.))-.5))));
-        star*=(.81+.19*sin(uTime*(.6+h(cell+3.))+h(cell)*30.))*smoothstep(.045,.29,d.y);
+        vec2 celestial=vec2(atan(d.x,-d.z),asin(clamp(d.y,-1.,1.)));
+        vec2 sp=celestial*51., cell=floor(sp);
+        vec2 offset=fract(sp)-.5-.68*(vec2(h(cell+1.),h(cell+2.))-.5);
+        float mag=pow(h(cell+9.),3.);
+        float rad=.024+.068*mag, aa=max(.016,min(.09,fwidth(sp.y)*.55));
+        float star=step(.73,h(cell))*(1.-smoothstep(rad-aa,rad+aa,length(offset)))*(.25+.75*mag);
+        star*=(.93+.07*sin(uTime*(.55+h(cell+3.))+h(cell)*30.))*smoothstep(.035,.25,d.y);
         // Thin clouds drifting across, silvered where they pass the moon.
         vec2 cp=d.xz/max(d.y+.12,.05)*1.6+vec2(uTime*.012,uTime*.004);
         float cloud=smoothstep(.45,.85,fbm(cp))*smoothstep(-.02,.25,d.y);
         vec3 sky=c*mix(.72,1.0,smoothstep(-.12,.42,d.y));
-        float ribbon=exp(-abs(d.y-.42-.24*d.x-.045*sin(d.x*9.))*13.)*fbm(d.xz*6.+d.y);
-        sky+=ribbon*vec3(.039,.034,.082);
-        sky+=vec3(.55,.66,.78)*halo+vec3(.74,.81,1.)*star*(1.-cloud);
+        vec2 gas=vec2(d.x-d.z*.34,d.y)*4.2;
+        float billow=fbm(gas+vec2(.7,1.4));
+        float ridge=d.y-.40-.25*d.x-.15*(billow-.47);
+        float veil=exp(-ridge*ridge*38.)*smoothstep(.24,.78,billow);
+        float filament=exp(-abs(ridge+.055*sin(gas.x*2.+billow*5.))*19.);
+        float dust=smoothstep(.43,.72,fbm(gas*1.65+vec2(billow*2.,1.)));
+        sky+=veil*(vec3(.025,.043,.079)+filament*vec3(.054,.022,.059))*(1.-.84*dust);
+        sky+=vec3(.53,.62,.8)*halo+mix(vec3(.58,.68,.94),vec3(.99,.84,.65),h(cell+14.))*star*(1.-cloud);
         sky=mix(sky,vec3(.92,.95,.98)*maria,disc*(1.-cloud*.7));
         sky=mix(sky,mix(vec3(.05,.07,.08),vec3(.32,.38,.44),clamp(halo*3.,0.,1.)),cloud*.65);
         // Dawn belongs to the same painted air as the trees and cast, including sky newly exposed

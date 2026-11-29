@@ -96,6 +96,21 @@ export class SpellBook {
     this.commit();
   }
 
+  applyShared(bindings: unknown): boolean {
+    if (!bindings || typeof bindings !== 'object') return false;
+    const values = bindings as Record<string,unknown>;
+    const next = new Map<string,string>();
+    for (const spell of this.spells) {
+      const id = values[spell.id];
+      if (typeof id !== 'string' || !this.gestures.some(g => g.id === id)) return false;
+      next.set(spell.id,id);
+    }
+    if (new Set(next.values()).size !== next.size) return false;
+    this.bySpell = next;
+    this.commit();
+    return true;
+  }
+
   resetToDefaults(): void {
     this.applyDefaults();
     this.commit();

@@ -19,6 +19,7 @@ export interface SettingsOptions {
   /** Optional master volume and mute. */
   sound?: { readonly volume: number; readonly muted: boolean; setVolume(v: number): void; setMuted(m: boolean): void };
   /** Optional admin character trial: fight one creature alone. */
+  publish?: (key: string) => Promise<string>;
   onMap?: () => void;
   onWalk?: () => void;
   onTrial?: (kind: CreatureKind) => void;
@@ -129,6 +130,15 @@ export class SettingsPanel {
         el('p', { class: 'hint' }, current?.hint ?? ''),
       );
     });
+    const key = el('input', { type:'password', 'aria-label':'Publishing key', placeholder:'Publishing key', autocomplete:'off' });
+    const status = el('p',{role:'status'});
+    const publish = el('button',{type:'button',class:'reset'},'Publish assignments to all players');
+    publish.onclick = async () => {
+      publish.disabled = true;
+      status.textContent = await this.o.publish?.(key.value) ?? 'Publishing unavailable.';
+      key.value = '';
+      publish.disabled = false;
+    };
     this.panel.replaceChildren(
       this.header('Developer controls'),
       el('div', {class: 'admin-tools'},
@@ -138,6 +148,7 @@ export class SettingsPanel {
       el('h3', {}, 'Spell assignment'),
       el('p', { class: 'note' }, 'Choose a gesture for each spell; selecting one already used swaps them.'),
       ...rows,
+      key, publish, status,
       el('button', { class: 'reset', type: 'button', onclick: () => book.resetToDefaults() }, 'Restore gesture defaults'),
     );
   }
@@ -219,12 +230,12 @@ export class SettingsPanel {
       this.header('Settings'),
       el('h3', {}, 'Feel'),
       el('label', { class: 'row' }, el('span', { class: 'label' }, 'Camera rate'), frameRate),
-      el('p', { class: 'note' }, 'Camera hardware may deliver less than the requested cap; press D for actual rates.'),
+      el('p', { class: 'note' }, 'Camera hardware may deliver less than the requested cap; press Shift+D for actual rates.'),
       slider('Smoothness', 0, 100, 1, cutoffToSmoothness(this.tuning.smoothing.minCutoff), '', (v) => (this.tuning.smoothing.minCutoff = smoothnessToCutoff(v))),
       slider('Hold time', 150, 800, 10, this.tuning.poseHoldMs, ' ms', (v) => (this.tuning.poseHoldMs = v)),
       slider('Pause between casts', 200, 1500, 50, this.tuning.cooldownMs, ' ms', (v) => (this.tuning.cooldownMs = v)),
       slider('Reach', 1, 2, 0.05, this.tuning.cursorGain, '×', (v) => (this.tuning.cursorGain = v)),
-      el('label', { class: 'row check' }, debug, el('span', {}, 'Show tracking view (D)')),
+      el('label', { class: 'row check' }, debug, el('span', {}, 'Show tracking view (Shift+D)')),
       ...this.graphicsControls(),
       ...this.soundControls(),
       el('button', {

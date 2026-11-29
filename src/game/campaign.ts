@@ -1,3 +1,5 @@
+import { forestLayout } from '../world/spatial.ts';
+import { rockPlacements } from '../world/woodlandLayout.ts';
 import { CREATURE_SPECS, NO_SCALING, type CreatureKind, type Scaling } from '../world/EncounterState.ts';
 
 /**
@@ -49,6 +51,7 @@ export interface LevelDef {
   before?: string;
   /** Memories encountered before the present-day opening. */
   visions?: readonly string[];
+  bossVision?: string;
   /** Cutscene played after the level is won. */
   after?: string;
   /** A line the wood leaves you with when the level is won. */
@@ -122,7 +125,7 @@ const AFTER: Record<number, string> = {
 };
 const BEFORE: Record<number, string> = { 1: 'intro', 10: 'matron', 40: 'king' };
 const VISIONS: Partial<Record<number, readonly string[]>> = {
-  9: ['empty-bowls'], 20: ['grael-memory'], 28: ['keepers-memory'], 30: ['widow-memory'], 39: ['herald-memory'], 40: ['gathering', 'light-hunger'],
+  9: ['empty-bowls'], 20: ['grael-memory'], 28: ['keepers-memory'], 30: ['widow-memory'], 40: ['gathering', 'light-hunger'],
 };
 
 const INSERTS: Partial<Record<number, readonly { name: string; whisper: string }[]>> = {
@@ -230,7 +233,7 @@ function buildJourney(): LevelDef[] {
     for (const insert of INSERTS[legacyId] ?? []) levels.push(next(insert.name, insert.whisper, 'normal'));
     const level = next(name, WHISPERS[i], kind);
     if (boss === 'herald') level.waves = [[{ kind: 'wraith', count: 1 }, { kind: 'hollow', count: 1 }]];
-    levels.push({ ...level, legacyId, boss, before: BEFORE[legacyId], visions: VISIONS[legacyId], after: AFTER[legacyId], reward: REWARDS[legacyId], tip: TIPS[legacyId] });
+    levels.push({ ...level, legacyId, boss, bossVision: boss === 'herald' ? 'herald-memory' : undefined, before: BEFORE[legacyId], visions: VISIONS[legacyId], after: AFTER[legacyId], reward: REWARDS[legacyId], tip: TIPS[legacyId] });
   });
   return levels;
 }
@@ -240,16 +243,55 @@ export const LEVELS: readonly LevelDef[] = buildJourney();
 /** A throwaway level for fighting one creature alone, on the region of the level it belongs to. */
 export function trialLevel(kind: CreatureKind): LevelDef {
   const home = LEVELS.find((l) => l.boss === kind) ?? LEVELS.find((l) => l.waves.some((w) => w.some((g) => g.kind === kind))) ?? LEVELS[0];
-  return { ...home, name: `Trial · ${CREATURE_SPECS[kind].name}`, waves: [], boss: kind, scaling: NO_SCALING, before: undefined, visions: undefined, after: undefined, reward: undefined, tip: undefined, trial: true };
+  return { ...home, name: `Trial · ${CREATURE_SPECS[kind].name}`, waves: [], boss: kind, scaling: NO_SCALING, before: undefined, bossVision: undefined, visions: undefined, after: undefined, reward: undefined, tip: undefined, trial: true };
 }
 
 export const levelById = (id: number): LevelDef | undefined => LEVELS.find((l) => l.id === id);
 export const chapterOf = (level: LevelDef): ChapterDef => CHAPTERS[level.chapter - 1];
 
-/** Coordinates on the journey chart, in percent from its upper left. */
-export function trailPoint(progress: number): [number, number] {
-  const t = Math.max(0, Math.min(1, progress));
-  const radius = Math.sqrt(46 ** 2 * (1 - t) + 5 ** 2 * t);
-  const angle = 2.4 + (46 - radius) * 0.36;
-  return [50 + radius * Math.cos(angle), 50 + radius * Math.sin(angle)];
+// The map and both first-person modes use the same measured footpath.
+export const TRAIL_SCALE = 0.92;
+// The outer trail skirts the market ridge, crosses the fen and doubles back inside
+// the birches. Arc-length sampling keeps checkpoints apart on long, straight reaches.
+const trailBends = [[11,87],[7,68],[13,54],[10,39],[19,19],[37,13],[55,16],[76,9],[90,24],[87,44],[93,62],[79,82],[63,89],[38,85],[25,73],[29,60],[23,46],[31,30],[48,29],[64,24],[76,37],[72,53],[77,65],[63,73],[45,69],[38,57],[41,43],[55,39],[64,49],[58,59],[50,54]];
+const trailSamples: Array<[number,number,number]> = [];
+let trailLength = 0;
+for(let i=0;i<trailBends.length-1;i++){
+  const a=trailBends[Math.max(0,i-1)], b=trailBends[i], c=trailBends[i+1], d=trailBends[Math.min(i+2,trailBends.length-1)];
+  for(let j=0;j<=16;j++){
+    if(i && !j) continue;
+    const t=j/16;
+    const at=(k:number)=>0.5*(2*b[k]+(-a[k]+c[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(-a[k]+3*b[k]-3*c[k]+d[k])*t*t*t);
+    const x=at(0), z=at(1), last=trailSamples.at(-1);
+    if(last) trailLength+=Math.hypot(x-last[0],z-last[1]);
+    trailSamples.push([x,z,trailLength]);
+  }
+}
+// Relax the sampled centreline around the same trunks, stones and pond used by collision.
+const trees = forestLayout();
+const blockers = [...trees, ...rockPlacements(trees).map(r => ({x:r.x,z:r.z,radius:r.scale[0]})),
+  {x:25,z:-15,radius:8}];
+const original = trailSamples.map(([x,z]) => [x,z]);
+for (let pass=0; pass<90; pass++) {
+  for (let i=0; i<trailSamples.length; i++) {
+    const point=trailSamples[i], left=trailSamples[Math.max(0,i-1)], right=trailSamples[Math.min(i+1,trailSamples.length-1)];
+    for (const axis of [0,1]) point[axis] += ((left[axis]+right[axis])*0.5-point[axis])*0.52+(original[i][axis]-point[axis])*0.027;
+    for (const o of blockers) {
+      const dx=(point[0]-50)*TRAIL_SCALE-o.x, dz=(point[1]-50)*TRAIL_SCALE-o.z;
+      const d=Math.hypot(dx,dz), gap=o.radius+1.45-d;
+      if (gap>0 && d>0) { point[0]+=dx/d*gap/TRAIL_SCALE; point[1]+=dz/d*gap/TRAIL_SCALE; }
+    }
+  }
+}
+trailLength=0;
+for (let i=0;i<trailSamples.length;i++) {
+  const p=trailSamples[i], prev=trailSamples[Math.max(0,i-1)];
+  p[2]=trailLength+=Math.hypot(p[0]-prev[0],p[1]-prev[1]);
+}
+export function trailPoint(progress:number):[number,number] {
+  const distance=Math.max(0,Math.min(1,progress))*trailLength;
+  let lo=0,hi=trailSamples.length-1;
+  while(hi-lo>1){const mid=(lo+hi)>>1;if(trailSamples[mid][2]<distance)lo=mid;else hi=mid;}
+  const a=trailSamples[lo],b=trailSamples[hi],u=(distance-a[2])/(b[2]-a[2]);
+  return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];
 }

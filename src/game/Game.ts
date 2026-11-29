@@ -111,10 +111,16 @@ export class Game {
 
   /** Keyboard-only development shortcuts, without player-facing combat controls. */
   private tryCheat(event: KeyboardEvent): boolean {
-    if (this.state !== 'level' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return false;
+    if (this.state !== 'level' || !this.deps.settings.isClosed || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return false;
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return false;
     if (event.key.length !== 1) return false;
-    this.cheatCode = (this.cheatCode + event.key.toLowerCase()).slice(-4);
+    this.cheatCode = (this.cheatCode + event.key.toLowerCase()).slice(-7);
+    const secret = (['rishabh','darshil'] as const).find(code=>this.cheatCode.endsWith(code));
+    if (secret) {
+      this.cheatCode = '';
+      if (!this.deps.world.awakenSecret(secret)) return false;
+      event.preventDefault(); return true;
+    }
     const wave = this.cheatCode.endsWith('hush'), level = this.cheatCode.endsWith('wood');
     if (!wave && !level) return false;
     this.cheatCode = '';
@@ -294,6 +300,9 @@ export class Game {
       case 'goblin-call':
         this.hud.speak('Bramble Goblin', e.text, 2.4);
         break;
+      case 'boss-memory':
+        void this.bossMemory(e.scene);
+        break;
       case 'boss-dialogue':
         this.hud.hideTip();
         this.hud.speak(e.speaker, e.text);
@@ -311,6 +320,17 @@ export class Game {
         else if (e.mode === 'lost') this.lost();
         break;
     }
+  }
+
+  private async bossMemory(scene: string): Promise<void> {
+    const run = this.run;
+    this.hud.hide();
+    this.setBody('cutscene');
+    await this.cutscenes.play(SCRIPTS[scene]);
+    if (this.run !== run) return;
+    this.progress.markSeen(scene);
+    this.setBody('level');
+    this.hud.root.hidden = false;
   }
 
   private async won(): Promise<void> {
@@ -341,8 +361,10 @@ export class Game {
       this.progress.markSeen(level.after);
     }
     const next = levelById(level.id + 1);
-    if (next) await this.playLevel(next);
-    else this.toMenu();
+    if (!next) { this.toMenu(); return; }
+    this.setBody('level');
+    await this.deps.world.followRoad(next,()=>this.run===run,()=>this.state!=='level'||document.hidden);
+    if(this.run===run) await this.playLevel(next);
   }
 
   private lost(): void {

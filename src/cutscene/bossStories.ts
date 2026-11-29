@@ -7,6 +7,7 @@ import { KINDLER_HANDS, lanternFlower, WARDEN } from './cast.ts';
 import type { Script, Shot, V3 } from './Cutscene.ts';
 
 import { BRAMBLE_GOBLIN } from '../world/characters/spirits.ts';
+import { plantHand } from './reach.ts';
 import { waterSerpent } from '../world/fx/tidecaller.ts';
 
 const G = (x: number, y: number, z: number): V3 => [x, terrainHeight(x, z) + y, z];
@@ -59,13 +60,17 @@ const widowGift: Script = {
       a.rig.pos('hips', 0, -0.62, 0).rot('abd', 0.15).rot('spine', 0.26, 0, -0.13)
         .rot('head', -0.21 * lookToBrood, -0.43 * lookToBrood, -0.11 * surrender)
         .rotPair('fang', Math.sin(t * 19) * 0.08 * (lookToBrood + bump(10.3, 15.7, t)));
+      const shelter=bump(1.1,8.3,t);
+      a.rig.rot('shoulderR',-.61*shelter,-.2*shelter,-.75*shelter)
+        .rot('elbowR',-.48*shelter).rot('wristR',.41*shelter,0,.28*shelter);
+      for(let i=0;i<3;i++) a.rig.rot('claw'+i+'R',.16*shelter-.49*surrender);
       for (let leg = 1; leg <= 4; leg++) a.rig.rotPair(`leg${leg}`, 0.18, 0.2 - leg * 0.07, 0.12)
         .rotPair(`knee${leg}`, -0.24 - leg * 0.045, 0, 0.27);
     };
     s.act('hands', 'strike', smooth(8.5, 11, t));
     s.actors.get('hands')!.input.extra = (a) => a.rig.rotPair('wrist', -0.16 * lookToBrood, 0.21 * surrender)
       .rot('wristR', Math.sin(t * 24) * 0.13 * bump(12.8, 16.3, t));
-    const from = s.at(0, -7.5, 0.58), to = palm(s);
+    const from = s.get('widow').bones.chest.localToWorld(new THREE.Vector3(0,.08,.16)), to = palm(s);
     widowDrops.get(s)?.forEach(({ bead, ribbon }, i) => {
       const start = 11.4 + i * 0.14;
       const end = 14.6 + i * 0.11;
@@ -161,15 +166,22 @@ const stagFall: Script = {
     body.overrides.dissolve = smooth(5.5, 11, t);
     const spirit = s.get('spirit');
     spirit.overrides.dissolve = 1 - smooth(1.5, 5, t) * (1 - smooth(11.5, 14, t));
-    spirit.u.uExposure.value = 2.6;
+    spirit.u.uExposure.value = 1.32;
     spirit.u.uEyeColor.value.set('#ffffff');
     spirit.u.uMist.value = 0;
-    spirit.overrides.flash = 0.7 + 0.12 * Math.sin(t * 7);
-    spirit.u.uFlashColor.value.set('#c0e8ff');
-    s.hover('spirit', 0.55 * bump(2, 9, t));
+    spirit.overrides.flash = 0.46 + 0.045 * Math.sin(t * 3.4);
+    spirit.u.uFlashColor.value.set('#88bce3');
+    const stand=smooth(1.7,4.6,t), pause=bump(4.2,8.6,t);
+    spirit.lift.rotation.z=(1-stand)*1.26;
+    s.hover('spirit',0.32*bump(1.8,5.1,t));
     s.act('spirit', t > 10.2 ? 'strike' : 'idle', 0.5, 'charge');
     const bow = bump(4.5, 8.9, t);
-    s.actors.get('spirit')!.input.extra = (a) => a.rig.rot('neck', 0.29 * bow).rot('head', 0.21 * bow);
+    s.actors.get('spirit')!.input.extra = (a) => a.rig.pos('hips',.12*(1-stand),-.42*(1-stand),0)
+      .rotPair('fthigh',-.54*(1-stand)).rotPair('fknee',-.78*(1-stand))
+      .rot('spine',.12*bow,-.13*pause).rot('neck',.29*bow,.21*pause).rot('head',.21*bow,-.12*pause)
+      .rot('fthighL',-.29*bump(8.2,9.7,t)).rot('fkneeL',-.34*bump(8.45,9.9,t));
+    if(t<9.2) s.look('spirit',s.camera.position);
+    else s.look('spirit',s.at(-7,-19,2));
     s.travel('spirit', [0, -9], [-7, -19], 10.2, 14);
   },
 };
@@ -179,8 +191,8 @@ const riverSouls = new WeakMap<Shot, ReturnType<typeof waterSerpent>>();
 const fenwyrmFall: Script = {
   id: 'fenwyrm-fall', region: 'coils', mood: 'fen', duration: 15,
   camera: [
-    { t: 0, p: G(3.6, 1.55, -1), l: G(0, 0.8, -8), fov: 58 },
-    { t: 8, p: G(1.8, 1.4, -3), l: G(0, 1.1, -8), fov: 52 },
+    { t: 0, p: G(5.8, 1.75, -3.8), l: G(0, 0.85, -8.1), fov: 58 },
+    { t: 8, p: G(4.8, 1.55, -3.1), l: G(-2, 1.85, -9), fov: 57 },
     { t: 15, p: G(1.8, 1.4, -3), l: G(0, 1.1, -8), fov: 52 },
   ],
   lines: [
@@ -196,17 +208,24 @@ const fenwyrmFall: Script = {
     lumens.set(s, [s.lumen('#78e7ff', 0.44)]);
   },
   tick(s, t) {
+    s.get('fenwyrm').overrides.dissolve = smooth(7,14,t);
     s.act('fenwyrm', 'dead', 0.44 + smooth(0, 7, t) * 0.55);
     s.act('hands', 'windup', smooth(9, 11.5, t));
     const leave = smooth(2, 8, t), bind = smooth(8, 12.5, t);
     const serpent = riverSouls.get(s)!;
     const wrist = palm(s);
     const size = 1 - bind * 0.97;
+    const struggle=bump(7.65,10.65,t);
+    s.actors.get('hands')!.input.extra=({rig})=>rig.rot('wristR',-.27*struggle,.41*struggle)
+      .rot('elbowR',-.19*struggle).rot('wristL',.23*bind,-.21*bind);
     serpent.centres.forEach((joint, i) => {
       const u = i / (serpent.centres.length - 1);
       const phase = t * 2.3 - u * 5;
       joint.copy(s.at(-4 * leave + u * 3.6, -8 - 3 * leave + Math.sin(phase) * 0.68, 0.4 + 2.4 * leave + Math.cos(phase) * 0.32));
-      joint.lerp(wrist, smooth(7.7 + u * 1.1, 12 + u * 0.8, t));
+      // The head pulls for open water first. The snare tightens from the tail,
+      // leaving a travelling bow through the spine before the head turns inward.
+      joint.x-=struggle*(1-u)*1.65; joint.y+=struggle*Math.sin(u*6-t*4)*.57;
+      joint.lerp(wrist, smooth(7.9 + (1-u)*1.25, 12 + (1-u)*0.55, t));
       joint.y += Math.sin(bind * Math.PI) * (1 - u) * 0.85;
     });
     serpent.draw(t, smooth(1.4, 3.8, t) * (1 - smooth(11.7, 12.8, t)), 0.56 * size);
@@ -269,6 +288,7 @@ const gorrikFall: Script = {
     lumens.set(s, Array.from({ length: 9 }, () => s.lumen('#efaa5e', 0.16)));
   },
   tick(s, t) {
+    s.get('gorrik').overrides.dissolve = smooth(9,12,t);
     s.act('gorrik', 'dead', 0.3 + smooth(0, 6, t) * 0.64);
     s.act('hands', 'strike', smooth(6, 9, t));
     for (const [i, light] of lumens.get(s)!.entries()) {
@@ -287,8 +307,9 @@ const heraldMemory: Script = {
   id: 'herald-memory', region: 'bellfields', mood: 'throne', memory: true, duration: 17,
   camera: [
     { t: 0, p: G(-6, 2.3, 3), l: G(-5, 2.5, -10), fov: 51 },
-    { t: 6.6, p: G(3, 3, 1), l: G(0, 4, -10), fov: 51 },
-    { t: 7, p: G(4, 8.2, -2), l: G(0, 8.1, -10), fov: 47 },
+    { t: 5.65, p: G(3, 3, 1), l: G(0, 3, -10), fov: 51 },
+    { t: 8.3, p: G(4, 7.8, -2), l: G(0, 7.65, -10), fov: 48 },
+    { t: 11.4, p:G(3.8,7.65,-2.2), l:G(-.8,8.5,-11.4), fov:50 },
     { t: 17, p: G(2.6, 8.6, -4), l: G(-1.4, 14.7, -17), fov: 55 },
   ],
   sounds: [{ at: 2.5, kind: 'bell' }, { at: 5.4, kind: 'bell' }],
@@ -305,43 +326,70 @@ const heraldMemory: Script = {
   tick(s, t) {
     const ring = bump(1.4, 3.3, t) + bump(4.4, 6.3, t);
     s.act('herald', t < 6.8 && ring > 0.05 ? 'strike' : 'idle', ring, 'toll');
-    if (t < 6.8) s.travel('herald', [-8, -10], [0, -10], 0, 6.8);
+    if(t<5.65) s.travel('herald',[-8,-10],[-1.65,-10.55],0,5.65);
+    else if(t<8.1){
+      const u=smooth(5.65,8.1,t), arch=Math.sin(Math.PI*u);
+      s.get('herald').group.position.copy(s.at(-1.65+u+arch*.43,-10.55+u*.55,5.26*u+.52*arch));
+      s.actors.get('herald')!.input.velocity.set(0,0,0);
+      s.face('herald',2.6*u);
+      s.actors.get('herald')!.input.extra=({rig})=>rig.rot('spine',-.19*arch)
+        .rot('tail1',-.72*u+.26*arch).rot('tail2',.65*u+.24*arch)
+        .rot('shoulderL',-.42*arch,0,.64*arch).rot('head',-.31*arch);
+    }
     else {
-      s.get('herald').group.position.copy(s.at(-0.6, -10, 6.55));
+      s.get('herald').group.position.copy(s.at(-0.65, -10, 5.26));
       s.face('herald', 2.6);
       s.look('herald', s.at(-2, -28, 16));
-      s.actors.get('herald')!.input.extra = (a) => a.rig.pos('hips', 0, -0.54, 0).rot('tail1', -0.85).rot('tail2', 0.65).rot('head', -0.21);
+      s.actors.get('herald')!.input.velocity.set(0,0,0);
+      const sigh=bump(10.8,13.5,t);
+      s.actors.get('herald')!.input.extra = (a) => a.rig.pos('hips',0,-0.56,0.02)
+        .rot('hips',-.22,0,.13).rot('spine',.32+.13*sigh,-.18,-.11)
+        .rot('chest',.18*sigh,.26,.14).rot('neck',-.32).rot('head',-.21-.15*sigh)
+        .rot('tail1',-1.24,.09).rot('tail2',1.08)
+        .rot('shoulderL',.19,0,-.31).rot('elbowL',-.44).rot('wristL',.75)
+        .rot('shoulderR',-.38,0,.21).rot('elbowR',-.7);
     }
     lumens.get(s)!.forEach(({ sprite }, i) => { sprite.material.opacity = smooth(6.8, 7.5, t) * (0.64 + 0.26 * Math.sin(t * 1.5 + i)); });
   },
 };
 
 const heraldFall: Script = {
-  id: 'herald-fall', region: 'bellfields', mood: 'throne', duration: 15,
+  id: 'herald-fall', region: 'bellrest', mood: 'throne', duration: 15,
   camera: [
-    { t: 0, p: G(2.5, 0.85, -3.8), l: G(0, 0.45, -8), fov: 56 },
-    { t: 9, p: G(2, 1.28, -3.9), l: G(-0.5, 1.94, -8.2), fov: 56 },
-    { t: 15, p: G(2, 0.95, -4.7), l: G(-0.6, 0.65, -8), fov: 53 },
+    { t:0, p:G(2.9,1.22,-4.6), l:G(0,0.6,-7.4), fov:52 },
+    { t:4.9, p:G(2.35,1.10,-4.75), l:G(-0.04,0.65,-7.35), fov:48 },
+    { t:8.4, p:G(1.65,1.35,-4.8), l:G(-0.27,1.00,-7.25), fov:52 },
+    { t:15, p:G(2.35,1.45,-4.35), l:G(-0.22,0.73,-7.2), fov:51 },
   ],
   sounds: [{ at: 8.25, kind: 'bell' }],
   lines: [
-    { at: 10, until: 14.7, text: 'He lets the cord go before the note is finished. It hangs in the clearing until you reach up and take it in both hands.', kind: 'caption' },
+    { at: 10, until: 14.7, text: 'His fingers open. The bell falls quiet, but the note goes on trembling between your palms.', kind: 'caption' },
   ],
   build(s) {
-    s.actor('herald', PALE_HERALD, 0.2, -8, -0.37, 0, 0.6).group.scale.setScalar(0.77);
+    s.actor('herald', PALE_HERALD, 0.24, -9.25, -0.04, 0, 0.6).group.scale.setScalar(0.77);
     const staff = new THREE.Group();
-    staff.position.copy(s.at(-1.05, -8.2));
+    staff.position.copy(s.at(-1.14,-6.83));
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.8, 9), new THREE.MeshStandardMaterial({ color: '#544030' }));
     shaft.position.y = 1.4;
     const bell = new THREE.Mesh(new THREE.LatheGeometry([
       new THREE.Vector2(0.015, 0.25), new THREE.Vector2(0.11, 0.19), new THREE.Vector2(0.14, 0.08), new THREE.Vector2(0.2, 0), new THREE.Vector2(0.16, 0.02),
     ], 24), new THREE.MeshStandardMaterial({ color: '#b09455', roughness: 0.55, side: THREE.DoubleSide }));
     const mount = new THREE.Group();
-    mount.position.set(0.17, 2.72, 0);
+    mount.position.set(0.65,2.44,0);
+    const crook=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0,2.68,0),new THREE.Vector3(.11,2.81,0),new THREE.Vector3(.43,2.7,0),new THREE.Vector3(.65,2.44,0)
+    ]),20,.034,8,false),shaft.material);
+    staff.add(crook);
     bell.position.y = -0.25;
     const cordMaterial = new THREE.MeshStandardMaterial({ color: '#baaa87', roughness: 1 });
     const links = Array.from({ length: 15 }, () => new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 1, 6), cordMaterial));
     mount.add(...links, bell);
+    for(const h of [0.38,1.03,1.10,2.38,2.61]){
+      const collar=new THREE.Mesh(new THREE.TorusGeometry(.052,.012,6,18),bell.material);
+      collar.rotation.x=Math.PI/2; collar.position.y=h; staff.add(collar);
+    }
+    const clapper=new THREE.Mesh(new THREE.SphereGeometry(.055,12,8),bell.material);
+    clapper.position.y=-.24; mount.add(clapper);
     staff.add(shaft, mount);
     s.add(staff);
     heraldBell.set(s, { mount, links });
@@ -353,24 +401,41 @@ const heraldFall: Script = {
     const rise = 0.22 * miss + 0.62 * smooth(5.5, 7.7, t) * (1 - smooth(8.8, 10.45, t));
     const grab = smooth(5.2, 8.1, t) * (1 - smooth(8.8, 10, t));
     const figure = s.get('herald');
-    figure.lift.rotation.x = 1.46 * (1 - rise);
+    figure.lift.rotation.x = 1.46 - 0.54 * rise;
     s.act('herald', 'idle');
-    s.actors.get('herald')!.input.extra = (a) => a.rig.scl('staff', -1)
-      .rot('spine', -0.18 * miss - 0.28 * rise, -0.12 * miss)
+    s.actors.get('herald')!.input.extra = (a) => {
+      for(let i=0;i<4;i++){
+        const close=smooth(7.35+i*.065,7.93+i*.035,t)*(1-smooth(8.65,9.25+i*.09,t));
+        a.rig.rot('digit'+i+'R',.62-close*1.23).rot('tip'+i+'R',.34-close*.86)
+          .rot('digit'+i+'L',.18+.12*rise);
+      }
+      a.rig.rot('thumbR',-.44*grab,.46*grab).scl('staff', -1)
+      .rot('hips',.19*rise,0,.06*miss).rot('tail1',.54*rise).rot('tail2',.28*rise)
+      .rot('spine', -.31*rise-.16*miss,-.26*grab,.21*rise)
+      .rot('chest',-.30*rise,-.23*grab,-.16*miss)
+      .rot('neck',-.19*rise,.31*grab)
       .rot('shoulderL', -0.55 - 0.31 * rise).rot('elbowL', -1.13 + 0.74 * rise)
       .rot('shoulderR', -1.27 * grab - 0.98 * miss, 0.31 * grab, -0.48 * (grab + miss))
       .rot('elbowR', -0.83 + 0.78 * (grab + miss)).rot('wristR', -0.22 * miss, 0, 0.36 * grab)
       .rot('head', -0.43 * rise - 0.24 * miss, -0.26 * (grab + miss));
+    };
     figure.overrides.dissolve = smooth(9.1, 14.4, t);
     const ring = Math.max(0, t - 8.25);
     const { mount, links } = heraldBell.get(s)!;
     mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
     const start = new THREE.Vector3(0, -0.27, 0);
-    const end = new THREE.Vector3(-0.06 + 0.12 * Math.sin(t * 2.1) * Math.exp(-ring), -2.15, 0.12);
-    const fingers = figure.bones.handR.localToWorld(new THREE.Vector3(0, -0.07, -0.015));
-    end.lerp(mount.worldToLocal(fingers), grab);
-    let previous = start;
-    links.forEach((link, i) => {
+    const end = new THREE.Vector3(-0.06 + 0.12 * Math.sin(t * 2.1) * Math.exp(-ring), -1.87, 0.12);
+    const pull=smooth(7.9,8.24,t)*(1-smooth(8.4,9.05,t));
+    end.x+=.17*pull;end.y-=.16*pull;
+    s.afterPose=()=>{
+      const handle=mount.localToWorld(end.clone());
+      const reach=handle.clone();
+      reach.x+=.18*miss;reach.y-=.16*miss;
+      plantHand(figure,'L',s.at(.64,-7.06,.13),s.at(1.12,-7.54,.67),Math.min(1,.28+rise*2.2));
+      plantHand(figure,'R',reach,s.at(-.92,-7.67,.69),Math.min(1,grab+.85*miss));
+      if(t>=7.72 && t<=8.75) end.copy(mount.worldToLocal(figure.bones.handR.localToWorld(new THREE.Vector3(0,-.07,.02))));
+      let previous = start;
+      links.forEach((link, i) => {
       const u = (i + 1) / links.length;
       const joint = start.clone().lerp(end, u);
       const slack = Math.sin(Math.PI * u) * (1 - 0.8 * grab);
@@ -382,9 +447,10 @@ const heraldFall: Script = {
       link.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
       previous = joint;
     });
+    };
     s.act('hands', 'strike', smooth(9, 12.2, t));
     const note = lumens.get(s)![0];
-    note.place(s.at(-0.88, -8.2, 2.4).lerp(palm(s), smooth(9, 12.4, t)));
+    note.place(s.at(-0.47,-6.83,2.4).lerp(palm(s), smooth(9, 12.4, t)));
     note.sprite.material.opacity = bump(8.25, 13.4, t);
     note.trail.opacity = note.sprite.material.opacity;
     if (t > 9.5 && t < 13.8) s.stage.mist.emit({

@@ -3,7 +3,7 @@ import { EYE_HEIGHT, moveOnGround, SPAWN, terrainHeight, type Obstacle } from '.
 
 export function worldInputBlocked():boolean {
   const c=document.body.classList;
-  return document.hidden||c.contains('is-intro')||c.contains('is-menu')||c.contains('is-paused')||c.contains('is-cutscene')
+  return c.contains('vision-onset')||document.hidden||c.contains('is-intro')||c.contains('is-menu')||c.contains('is-paused')||c.contains('is-cutscene')
     ||document.querySelector<HTMLElement>('#spellbook')?.hidden===false;
 }
 
@@ -26,7 +26,12 @@ export class CasterView {
     canvas.style.cursor='default';
     this.reset();
   }
+  heading = 0;
+  anchor(x:number,z:number,heading:number) {
+    this.base.set(x,terrainHeight(x,z)+EYE_HEIGHT,z); this.heading=heading;
+  }
   reset():void {
+    this.heading=0;
     this.base.set(SPAWN.x,terrainHeight(SPAWN.x,SPAWN.z)+EYE_HEIGHT,SPAWN.z);
     this.camera.position.copy(this.base);
     this.camera.lookAt(0,1.2,-12);this.camera.updateMatrixWorld(true);
@@ -69,7 +74,7 @@ export class CasterView {
     const step = this.advanceTime * (this.hop ? 15 : 10);
     this.camera.position.copy(this.base);
     this.camera.position.y += Math.cos(step) * 0.024 * motion + this.hop * Math.sin(Math.PI * THREE.MathUtils.clamp((phase - 0.26) / 0.57, 0, 1)) ** 2 * 0.095 * motion;
-    this.pivot.set(Math.sin(this.angle) * 20, -0.38 - this.dip * 3.6, -Math.cos(this.angle) * 20).add(this.camera.position);
+    this.pivot.set(Math.sin(this.heading+this.angle) * 20, -0.38 - this.dip * 3.6, -Math.cos(this.heading+this.angle) * 20).add(this.camera.position);
     this.camera.lookAt(this.pivot);
     this.camera.rotateZ(motion * Math.sin(step * 0.5) * 0.004);
     this.camera.updateMatrixWorld(true);
