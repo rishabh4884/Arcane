@@ -7,7 +7,7 @@ import { COOLDOWNS, CREATURE_SPECS, CreatureState, PlayerState, SPELL_DAMAGE, ty
 import type { GameEvents } from './events.ts';
 import { GnomeSummons } from './GnomeSummons.ts';
 import type { ParticleSystem } from './particles.ts';
-import { Character } from './rig/Character.ts';
+import { Character, type CharacterInput } from './rig/Character.ts';
 import { aimAssistRadius, EYE_HEIGHT, moveOnGround, SPAWN, SPELL_RANGE, terrainHeight, type Obstacle } from './spatial.ts';
 import { Trail } from './vfx.ts';
 import type { EmberContact } from './rig/emberBrand.ts';
@@ -976,6 +976,7 @@ export class Encounter {
   private updateActor(a: Actor, dt: number, fighting: boolean, reducedMotion: boolean): void {
     const p = a.figure.group.position;
     const spec = a.spec;
+    const previousX = p.x, previousZ = p.z;
     let dx = this.camera.position.x - p.x, dz = this.camera.position.z - p.z;
     const distance = Math.hypot(dx, dz) || 0.001;
     dx /= distance; dz /= distance;
@@ -1078,9 +1079,25 @@ export class Encounter {
     const struggle = reducedMotion ? 0 : pin * (1 - crush * 0.73) * Math.sin((this.time + a.phase) * 7.5);
     const buckle = a.stormDrop > 0 ? Math.min(1, (0.56 - a.stormDrop) * 16, a.stormDrop * 3.7) * (a.boss ? 0.23 : 1) : 0;
     const search = a.dazzled > 0 ? Math.sin((1.8 - a.dazzled) * 6) * Math.min(1, a.dazzled * 4) : 0;
+    if (motionDt > 0 && !a.blink && !descending && a.velocity.lengthSq() > 0) {
+      a.velocity.set((p.x - previousX) / motionDt, 0, (p.z - previousZ) / motionDt);
+    }
+    let pose: CharacterInput['pose'] = entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose;
+    let progress = a.state.progress;
+    // Swing into the last part of the tell. The encounter still resolves its
+    // damage at the original instant, with its live range and ward checks.
+    if (a.state.attack.type === 'melee') {
+      const lead = 0.14, contact = 0.34;
+      if (pose === 'windup') {
+        const remaining = (1 - progress) * a.state.attack.windup;
+        if (remaining < lead) {
+          pose = 'strike';
+          progress = contact * (1 - remaining / lead);
+        }
+      } else if (pose === 'strike') progress = contact + (1 - contact) * progress;
+    }
     a.figure.update(motionDt, {
-      pose: entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose,
-      progress: a.state.progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
+      pose, progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
       look: this.camera.position, groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
       extra: descending ? ({rig}) => {
         const crouch = drop === 0 ? 1 : Math.max(0,1-drop*3);

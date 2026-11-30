@@ -206,6 +206,7 @@ const BONE = '#d8ceb6', BONE_DARK = '#7d6f58', COLDFIRE = '#8fdcff';
 
 export const HOLLOW_STAG: Design = {
   kind: 'stag', name: 'The Hollow Stag', height: 4.0, radius: 1.1, turnRate: 2.6, stride: 3.4, pace: 1.6,
+  gallopStride:5.7,
   eye: '#a8e8ff', eyeAngry: '#ffffff', edge: '#9fe8ff', mist: 0.6,
   stiffness: { antlerL: 12, antlerR: 12, hide: 5, hideL: 4, hideR: 5.2, tail: 6 },
   castBone: 'head', coreBone: 'chest',
@@ -353,6 +354,12 @@ export const HOLLOW_STAG: Design = {
     const galloping = charging || a.speed > 3.1;
     quadruped(a, { stride: galloping ? 0.86 : 0.46, knee: galloping ? 1.15 : 0.75, bob: galloping ? 0.19 : 0.055, gallop: galloping ? 1 : 0, measured: true });
     const footfall = a.phase * TAU;
+    if(galloping){
+      const thrust=Math.sin(footfall-.8)*a.move;
+      r.rot('hips',-.105*thrust).rot('spine',.17*thrust).rot('chest',-.12*thrust)
+        .rot('hideL',.11*Math.sin(footfall-1.31)*a.move)
+        .rot('hideR',.09*Math.sin(footfall-1.52)*a.move);
+    }
     r.rot('neck', Math.cos(footfall + 0.5) * (galloping ? 0.19 : 0.055) * a.move);
     r.rot('head', -Math.cos(footfall + 0.73) * (galloping ? 0.12 : 0.035) * a.move);
     r.rot('hide', -0.26 * (galloping ? a.move : 0), 0, 0.04 * Math.sin(footfall) * a.move);

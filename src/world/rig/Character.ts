@@ -19,6 +19,7 @@ export interface Design {
   turnRate: number;
   /** Metres covered per full gait cycle (two steps), so feet do not slide. */
   stride: number;
+  gallopStride?: number;
   /** Ground speed (m/s) that counts as a full walk. */
   pace: number;
   eye: THREE.ColorRepresentation;
@@ -96,6 +97,7 @@ export class Character {
   private t = 0;
   /** Time since the last drawing (drawn look: poses change on twos). */
   private drawAcc = 0;
+  private sinceDrawing = 0;
   private poseAge = 0;
   private lastPose: CreaturePose = 'idle';
   private hitAt = -100;
@@ -237,7 +239,8 @@ export class Character {
   update(dt: number, input: CharacterInput): void {
     if (this.disposed) return;
     const d = this.design;
-    if (input.pose !== this.lastPose) { this.lastPose = input.pose; this.poseAge = 0; }
+    const poseChanged=input.pose !== this.lastPose;
+    if (poseChanged) { this.lastPose = input.pose; this.poseAge = 0; }
     const frozen = input.pose === 'frozen';
     const dead = input.pose === 'dead';
     const live = frozen ? 0 : 1;
@@ -266,7 +269,8 @@ export class Character {
     const side = speed > 1e-3 ? (v.x * cos - v.z * sin) / speed : 0;
     const wantMove = clamp(speed / d.pace) + clamp(Math.abs(this.turnRate) * 0.35) * (1 - clamp(speed / d.pace));
     this.moveAmount += (wantMove - this.moveAmount) * Math.min(1, dt * 6);
-    this.phase = (this.phase + (speed / d.stride + Math.abs(this.turnRate) * 0.1) * dt * live) % 1;
+    const stride=THREE.MathUtils.lerp(d.stride,d.gallopStride ?? d.stride,smooth(2.9,7,speed));
+    this.phase = (this.phase + (speed / stride + Math.abs(this.turnRate) * 0.1) * dt * live) % 1;
     if (dt > 0) {
       const ax = (v.x - this.prevVelocity.x) / dt, az = (v.z - this.prevVelocity.z) / dt;
       this.swayF.step(clamp(-(ax * sin + az * cos) * 0.05, -0.5, 0.5), dt);
@@ -288,10 +292,14 @@ export class Character {
     // Drawn figures change pose on twos (12 drawings a second) and hold between, like hand-drawn
     // animation; strikes and hits go on ones. Movement across the ground stays smooth.
     this.drawAcc += dt;
+    this.sinceDrawing += dt;
     const rate = input.pose === 'strike' || input.pose === 'stagger' ? 24 : 12;
-    const drawStep = !DRAWN_LOOK || this.first || this.drawAcc >= 1 / rate;
-    const stepDt = DRAWN_LOOK ? Math.min(this.drawAcc, 0.2) : dt;
-    if (drawStep) this.drawAcc = 0;
+    const drawStep = !DRAWN_LOOK || this.first || poseChanged || this.drawAcc+1e-8 >= 1 / rate;
+    const stepDt = DRAWN_LOOK ? Math.min(this.sinceDrawing, 0.2) : dt;
+    if (drawStep) {
+      this.drawAcc=this.first || poseChanged ? 0 : (this.drawAcc+1e-8)%(1/rate);
+      this.sinceDrawing=0;
+    }
     if (!frozen && drawStep) {
       const a: Anim = {
         rig: this.rig, t: this.t, dt: stepDt, pose: input.pose, progress: input.progress, attack: input.attack ?? '', age: this.poseAge,

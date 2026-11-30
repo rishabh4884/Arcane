@@ -680,6 +680,13 @@ export const LANTERN_WRAITH: Design = {
         r.rot('spine', -0.14 + 0.35 * hit, 0.3 - 0.45 * hit).rot('head', 0.15 * hit);
         break;
       }
+      case 'recover': {
+        const recoil=1-smooth(0,.48,p), swing=bump(.08,.62,p);
+        r.rot('shoulderR',-1.54*recoil,0,-.26*recoil).rot('handR',.35*recoil)
+          .rot('chest',.18*recoil,-.21*recoil).rot('lantern',.38*recoil-.28*swing)
+          .rot('chain',-.17*swing).rot('head',-.13*swing);
+        break;
+      }
       case 'stagger':
         r.rot('spine', -0.3 * bump(0, 1, p)).rot('tail1', -0.4 * bump(0, 1, p));
         break;

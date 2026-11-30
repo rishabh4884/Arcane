@@ -323,6 +323,12 @@ export const GLOOM_MOTH: Design = {
     const p = a.progress;
     if (a.pose === 'windup') r.pos('hips', 0, 0.35 * smooth(0, 1, p), -0.2 * smooth(0, 1, p)).rot('hips', -0.5 * smooth(0, 1, p));
     else if (diving) r.rot('hips', 0.6 * bump(0, 1, p)).rotPair('ant', 0.6 * bump(0, 1, p));
+    else if (a.pose === 'recover'){
+      const brake=bump(0,.51,p), settle=bump(.18,.74,p);
+      r.rotPair('wing',-.38*brake,-.42*brake,.51*brake)
+        .rotPair('hwing',.24*settle,0,.37*settle)
+        .rot('hips',-.47*brake,0,.12*settle).rot('abd1',.46*brake).rot('abd2',.36*settle);
+    }
     else if (a.pose === 'stagger') r.rot('hips', -0.4 * bump(0, 1, p), 0, 0.8 * bump(0, 1, p));
   },
 };
