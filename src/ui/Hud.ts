@@ -12,14 +12,13 @@ interface Slot {
   recovering: boolean;
 }
 
-/** The spell dock and hand-status line. Purely presentational: it never touches tracking. */
+/** The spell dock and bow cues. Purely presentational: it never touches tracking. */
 export class Hud {
   private readonly book: SpellBook;
   private readonly dock = el('nav', { class: 'dock', 'aria-label': 'Spells' });
   private readonly status = el('p', { class: 'status', role: 'status' });
   private readonly slots = new Map<string, Slot>();
   private lastStatus = '';
-  private lastHandAt = performance.now();
   onReady?: () => void;
 
   constructor(root: HTMLElement, book: SpellBook) {
@@ -32,11 +31,9 @@ export class Hud {
 
   /** Called every camera frame. `charges` lists every spell currently filling, one per hand at most. */
   update(out: EngineOutput, charges: ReadonlyArray<{ spellId: string; progress: number }>): void {
-    const now = performance.now();
-    if (out.present) this.lastHandAt = now;
     const text = out.bow
       ? out.bow.phase === 'arming' ? 'Pinch, then pull back…' : out.bow.phase === 'ready' ? 'Release to fire' : 'Pull farther…'
-      : !out.present && now - this.lastHandAt >= 700 ? 'Raise a hand in front of the camera' : '';
+      : '';
     if (text !== this.lastStatus) {
       this.lastStatus = text;
       this.status.textContent = text;

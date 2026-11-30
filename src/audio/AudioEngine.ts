@@ -211,6 +211,16 @@ export class AudioEngine {
       case 'enemy-strike': this.strike(event.kind, event.attack, event.pan, event.attackId); break;
       case 'enemy-hit': if (event.effect !== 'wisps' && event.effect !== 'blade') this.enemyHit(event.pan); break;
       case 'enemy-death': this.death(event.pan); break;
+      case 'projectile-contact':
+        if (event.style === 'venom') {
+          this.tone({type:'triangle',freq:550,freqEnd:175,decay:.085,gain:.038,pan:event.pan});
+        } else if (event.style === 'bile') {
+          this.noise({filter:'lowpass',freq:1500,freqEnd:190,decay:.19,gain:.12,pan:event.pan});
+        } else {
+          this.noise({filter:'highpass',freq:1800,freqEnd:4300,decay:.16,gain:.075,pan:event.pan});
+          this.tone({freq:1260,freqEnd:990,decay:.19,gain:.028,pan:event.pan,reverb:.4});
+        }
+        break;
       case 'projectile': this.projectileVoice(event.style, event.pan); break;
       case 'encounter': this.sting(event.mode); break;
       case 'forest-voice':
@@ -471,15 +481,28 @@ export class AudioEngine {
   }
 
   /** The Herald's bell: one heavy toll and its long, inharmonic ring. */
-  private toll(): void {
-    [1, 2.0, 2.4, 3.0, 4.2, 5.4].forEach((r, i) => this.tone({ type: 'sine', freq: 98 * r, attack: 0.005, decay: 5 - i * 0.6, gain: 0.12 / (1 + i * 0.6), reverb: 1, detune: (i % 2 ? 7 : -5) }));
-    this.noise({ filter: 'lowpass', freq: 180, brown: true, decay: 0.8, gain: 0.3 });
+  private toll(strength=1): void {
+    [1, 2.0, 2.4, 3.0, 4.2, 5.4].forEach((r, i) => this.tone({ type: 'sine', freq: 98 * r, attack: 0.005, decay: 5 - i * 0.6, gain: strength * 0.12 / (1 + i * 0.6), reverb: 1, detune: (i % 2 ? 7 : -5) }));
+    this.noise({ filter: 'lowpass', freq: 180, brown: true, decay: 0.8, gain: strength * strength * 0.3 });
   }
 
   storySound(kind: import('../cutscene/Cutscene.ts').StorySound): void {
     if (!this.ctx) return;
-    if (kind === 'bell') { this.toll(); return; }
+    if (kind === 'bell') { this.toll(.55); return; }
+    if (kind === 'cord') {
+      this.noise({filter:'bandpass',freq:1350,freqEnd:520,q:1.3,attack:.014,decay:.11,gain:.061,pan:-.18,reverb:.13});
+      this.tone({type:'triangle',freq:315,freqEnd:237,attack:.022,decay:.09,gain:.019,pan:-.18});
+      return;
+    }
     if (kind === 'strain') { this.roar('king', 0, 1.2); return; }
+    if (kind === 'bone-creak') {
+      for (const when of [0,.19,.32]) this.noise({filter:'bandpass',freq:430,freqEnd:1400,q:3.8,attack:.035,decay:.13,when,gain:.065,pan:-.1});
+      return;
+    }
+    if (kind === 'wingbeat') {
+      this.noise({filter:'bandpass',freq:530,freqEnd:880,q:1.8,attack:.09,decay:.41,gain:.075,tremolo:{rate:25,depth:.9},reverb:.3});
+      return;
+    }
     if (kind === 'laughter') {
       [410, 365, 438, 299].forEach((pitch, i) => {
         this.tone({ type: 'triangle', freq: pitch, freqEnd: pitch * 0.64, when: i * 0.164, attack: 0.022, decay: 0.135, gain: 0.055, pan: -0.6 + i * 0.32, vibrato: { rate: 7, depth: 18 }, reverb: 0.7 });
@@ -675,6 +698,14 @@ export class AudioEngine {
       case 'boulder':
         this.noise({ filter: 'lowpass', freq: 420, freqEnd: 120, brown: true, decay: 0.48, gain: 0.23, pan });
         this.tone({ freq: 83, freqEnd: 49, decay: 0.3, gain: 0.09, pan });
+        break;
+      case 'ember':
+        this.noise({filter:'bandpass',freq:670,freqEnd:3100,q:1.9,attack:.04,decay:.19,gain:.11,pan});
+        this.tone({type:'triangle',freq:814,freqEnd:702,decay:.32,gain:.045,when:.06,pan,reverb:.5});
+        break;
+      case 'venom':
+        this.tone({type:'triangle',freq:1090,freqEnd:330,decay:.13,gain:.045,pan});
+        this.noise({filter:'highpass',freq:2500,decay:.045,gain:.065,when:.04,pan});
         break;
       case 'bile':
         [180, 263, 146].forEach((freq, i) => this.tone({ type: 'triangle', freq, freqEnd: freq * 0.48, decay: 0.15, gain: 0.055, when: i * 0.065, pan, filter: { type: 'lowpass', freq: 600 } }));

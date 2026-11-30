@@ -13,8 +13,8 @@ describe('spell visuals', () => {
       new THREE.Color('#8adfff'),
       'left',
     );
-    // Mend is only a flash at the screen's edge and a breath of light, so it never covers the fight.
-    if (effect !== 'healing') expect(animation.group.children.length).toBeGreaterThan(0);
+    // Mend and Sunflare use screen overlays and world lighting.
+    if (effect !== 'healing' && effect !== 'flare') expect(animation.group.children.length).toBeGreaterThan(0);
     const impact = vi.fn();
     animation.setImpactCallback(impact);
     expect(animation.update(0.08)).toBe(true);
@@ -24,4 +24,25 @@ describe('spell visuals', () => {
     expect(impact).toHaveBeenCalledTimes(1);
     animation.dispose();
   }, effect === 'stag' ? 30_000 : 5_000);
+
+  it('releases Sunflare as one screen wash with world light on the impact beat', () => {
+    const sunflare = vi.fn(), flash = vi.fn(), light = vi.fn();
+    const animation = createSpellAnimation('flare', new THREE.Vector3(), new THREE.Vector3(),
+      new THREE.Color('#fff0a8'), 'left', {
+        screen: { sunflare, flash, shake: vi.fn() },
+        light,
+        groundY: 0,
+        cameraQuaternion: new THREE.Quaternion(),
+      });
+
+    animation.update(0.24);
+    expect(sunflare).not.toHaveBeenCalled();
+    animation.update(0.02);
+    animation.update(0.7);
+    expect(sunflare).toHaveBeenCalledTimes(1);
+    expect(light).toHaveBeenCalledTimes(1);
+    expect(flash).not.toHaveBeenCalled();
+    expect(animation.group.children).toHaveLength(0);
+    animation.dispose();
+  });
 });

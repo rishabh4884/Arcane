@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parent.parent
 kind = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else 'stag'
@@ -73,6 +73,47 @@ for vertex in range(len(mesh.vertices)):
 modifier = obj.modifiers.new('Game skin weights', 'ARMATURE')
 modifier.object = rig
 obj.parent = rig
+
+# Preserve local prop geometry and pivots. Bone-parented objects in Blender inherit
+# the tail frame; the game attaches its prop origin at the head of the same bone.
+basis = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
+prop_materials = {}
+def prop_node(node, parent, bone=None):
+    surface = None
+    if 'positions' in node:
+        surface = bpy.data.meshes.new(node['name'])
+        vertices = [xyz(p) for p in triples(node['positions'])]
+        indices = node['index'] if node['index'] is not None else list(range(len(vertices)))
+        surface.from_pydata(vertices, [], triples(indices))
+        surface.update()
+        for face in surface.polygons:
+            face.use_smooth = True
+    piece = bpy.data.objects.new(node['name'], surface)
+    bpy.context.collection.objects.link(piece)
+    piece.parent = parent
+    local = basis @ Matrix([node['matrix'][i:i+4] for i in range(0, 16, 4)]).transposed() @ basis.inverted()
+    if bone:
+        piece.parent_type = 'BONE'
+        piece.parent_bone = bone.name
+        tail_frame = bone.matrix_local @ Matrix.Translation((0, bone.length, 0))
+        local = tail_frame.inverted() @ Matrix.Translation(bone.head_local) @ local
+    piece.matrix_basis = local
+    if surface is None:
+        piece.empty_display_size = .07
+    else:
+        key = (*node['color'], node['roughness'])
+        if key not in prop_materials:
+            material = bpy.data.materials.new(node['name'])
+            material.diffuse_color = (*node['color'], 1)
+            material.roughness = node['roughness']
+            prop_materials[key] = material
+        surface.materials.append(prop_materials[key])
+        paint = surface.color_attributes.new(name='Paint', type='FLOAT_COLOR', domain='POINT')
+        paint.data.foreach_set('color', [*node['color'], 1] * len(surface.vertices))
+    for child in node['children']:
+        prop_node(child, piece)
+for prop in data.get('props', []):
+    prop_node(prop['root'], rig, arm.bones[prop['bone']])
 
 scene = bpy.context.scene
 scene.world.color = (0.18, 0.22, 0.22)

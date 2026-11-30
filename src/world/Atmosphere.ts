@@ -53,7 +53,12 @@ export class GroundMist {
           vec2 p = vWorld.xz * (0.11 - vLayer * 0.025) - wind;
           vec2 warp = vec2(aNoise(p * 0.8 + uTime * 0.03), aNoise(p * 0.8 + 5.2 - uTime * 0.025)) - 0.5;
           float mist = smoothstep(0.32, 0.85, aFbm(p + warp * 1.8));
-          float alpha = mist * near * far * (0.2 - vLayer * 0.05);
+          // At grazing angles the broad banks carry the mist. A horizontal
+          // sheet viewed edge-on would otherwise draw a ruled horizon.
+          vec3 view=normalize(cameraPosition-vWorld);
+          float skim=smoothstep(.018,.15,abs(view.y));
+          float boundary=1.-smoothstep(56.,75.,max(abs(vWorld.x),abs(vWorld.z)));
+          float alpha = mist * near * far * skim * boundary * (0.18 - vLayer * 0.046);
           if (alpha < 0.004) discard;
           float lamp = lanternIllumination(vWorld);
           vec3 c = mix(vec3(0.17, 0.23, 0.24), vec3(0.3, 0.37, 0.4), mist * 0.6) * uMistTint + vec3(0.48, 0.27, 0.1) * lamp * 0.8 + spellIllumination(vWorld) * 0.3;
@@ -64,9 +69,9 @@ export class GroundMist {
     });
     const layers = [0.18, 0.55, 1.05];
     layers.forEach((offset, layer) => {
-      const geometry = new THREE.PlaneGeometry(96, 78, 48, 40);
+      const geometry = new THREE.PlaneGeometry(152, 152, 60, 60);
       geometry.rotateX(-Math.PI / 2);
-      geometry.translate(0, 0, -20);
+
       const p = geometry.getAttribute('position');
       const layerAttr = new Float32Array(p.count).fill(layer);
       for (let i = 0; i < p.count; i++) p.setY(i, terrainHeight(p.getX(i), p.getZ(i)) + offset);
@@ -166,25 +171,30 @@ export class FogWisps {
 export class MoonShafts {
   readonly group = new THREE.Group();
   private readonly material: THREE.ShaderMaterial;
-  private readonly geometry = new THREE.PlaneGeometry(1, 1, 1, 1);
+  private readonly geometry = new THREE.SphereGeometry(1, 16, 8);
 
   constructor(time: { value: number }, motion: { value: number }) {
-    this.geometry.translate(0, 0.5, 0);
+
     this.material = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
       uniforms: { uTime: time, uMotion: motion, uSeed: { value: 0 } },
-      vertexShader: 'varying vec2 vUv; varying float vDepth; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }',
+      vertexShader: `varying vec3 local; varying vec3 eyeLocal; varying float depth;
+        void main(){ local=position; eyeLocal=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;
+          vec4 mv=modelViewMatrix*vec4(position,1.);depth=-mv.z;gl_Position=projectionMatrix*mv; }`,
       fragmentShader: `
-        uniform float uTime; uniform float uMotion; uniform float uSeed; varying vec2 vUv; varying float vDepth;
+        uniform float uTime; uniform float uMotion; uniform float uSeed;
+        varying vec3 local; varying vec3 eyeLocal; varying float depth;
         ${NOISE_GLSL}
         void main(){
-          float across = 1.0 - smoothstep(0.0, 0.5, abs(vUv.x - 0.5));
-          float down = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
-          float shimmer = 0.55 + 0.45 * aNoise(vec2(vUv.x * 6.0 + uSeed, vUv.y * 2.0 - uTime * 0.08 * uMotion));
-          float dust = pow(aNoise(vUv * vec2(40.0, 90.0) + vec2(uSeed, -uTime * 0.6 * uMotion)), 14.0) * 2.0;
-          float pulse = 0.75 + 0.25 * sin(uTime * 0.23 + uSeed * 3.0);
-          float alpha = across * across * down * (shimmer * 0.055 + dust * 0.08) * pulse * smoothstep(4.0, 12.0, vDepth);
-          gl_FragColor = vec4(vec3(0.62, 0.74, 0.86), alpha);
+          vec3 ray=normalize(local-eyeLocal);
+          float chord=max(0.,-2.*dot(local,ray));
+          vec3 mid=local+ray*chord*.5;
+          float height=.5+mid.y*.5;
+          float edge=smoothstep(.08,1.8,chord)*smoothstep(0.,.28,height)*(1.-smoothstep(.76,1.,height));
+          vec2 dustCoord=mid.xz*3.+vec2(mid.y*uSeed,uTime*.075*uMotion);
+          float streak=.36+.64*aNoise(dustCoord);
+          float alpha=edge*streak*.052*smoothstep(2.,10.,depth);
+          gl_FragColor=vec4(vec3(.62,.74,.86),alpha);
         }`,
     });
     const random = seededRandom(0x700d);
@@ -197,11 +207,10 @@ export class MoonShafts {
       material.uniforms.uSeed.value = random() * 50;
       const shaft = new THREE.Mesh(this.geometry, material);
       const height = 22 + random() * 8;
-      shaft.scale.set(1.6 + random() * 2.4, height, 1);
-      shaft.position.set(x, terrainHeight(x, z) - 0.5, z);
-      // Lean toward the moon, and turn broadside to the casting view.
-      shaft.rotation.set(0, Math.atan2(x - SPAWN.x, z - SPAWN.z) + Math.PI, 0, 'YXZ');
-      shaft.rotateZ(-MOON_DIRECTION.x * 0.55);
+      const radius=1.05+random()*1.55;
+      shaft.scale.set(radius,height*.5,radius*.71);
+      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),MOON_DIRECTION);
+      shaft.position.set(x,terrainHeight(x,z)-.35,z).addScaledVector(MOON_DIRECTION,height*.5);
       shaft.renderOrder = 4;
       this.group.add(shaft);
     }

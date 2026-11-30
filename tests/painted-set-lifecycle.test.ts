@@ -51,11 +51,27 @@ describe('painted shot ownership', () => {
     expect(paint.dispose).toHaveBeenCalledOnce(); expect(h.state.shots.size).toBe(0);
     h.set.dispose();
   });
-  it('frees a region image that finishes after the set is disposed', async () => {
-    const h = harness(), loading = h.set.useRegion('dawn'), paint = h.texture();
+  it('defers trail paintings until a projected camera needs the current region', async () => {
+    const h=harness();
+    await h.set.useRegion('fen'); await h.set.useRegion('throne');
+    expect(h.pending.size).toBe(0);
+    const shot=h.set.prepareShots('intro');
+    await Promise.resolve();
+    expect(h.pending.has('/art/sets/edge/regions/fen/paint.webp')).toBe(false);
+    const regional=h.texture();
+    h.pending.get('/art/sets/edge/regions/throne/paint.webp')!.resolve(regional);
+    h.finish('intro-0'); await shot;
+    expect(h.state.slots.tPaintA.value).toBe(regional);
+    h.set.releaseShots(); await h.set.useRegion('deeps');
+    expect(h.pending.has('/art/sets/edge/regions/deeps/paint.webp')).toBe(false);
     h.set.dispose();
+  });
+
+  it('frees a region image that finishes after the set is disposed', async () => {
+    const h=harness(),shot=h.set.prepareShots('ending'),loading=h.set.useRegion('dawn'),paint=h.texture();
+    h.set.dispose(); h.finish('ending-0');
     h.pending.get('/art/sets/edge/regions/dawn/paint.webp')!.resolve(paint);
-    await loading;
+    await Promise.all([loading,shot]);
     expect(paint.dispose).toHaveBeenCalledOnce();
     expect(h.gameplay.paint.dispose).toHaveBeenCalledOnce();
   });

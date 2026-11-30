@@ -5,6 +5,8 @@ import type { ParticleSystem } from './particles.ts';
 export interface ScreenFeedback {
   /** `full` washes the whole view (lightning); `edge` glows in from the borders (wards, healing). */
   flash(color: THREE.ColorRepresentation, strength: number, mode?: 'full' | 'edge'): void;
+  /** Sunflare briefly washes out the entire view. */
+  sunflare?(): void;
   shake(amount: number): void;
   /** A distance-sensitive shock, centred on the lightning contact. */
   storm?(position: THREE.Vector3, color: THREE.ColorRepresentation): void;

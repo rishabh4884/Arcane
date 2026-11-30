@@ -26,8 +26,8 @@ const W = 480, H = 360;
 const FOLLOW = 0.18;
 
 const groups = [
-  { label: 'Known from the first night', spells: SPELLS.filter((s) => s.tier !== 'legend') },
-  { label: 'Taken from the rulers', spells: SPELLS.filter((s) => s.tier === 'legend') },
+  { label: 'First Night', spells: SPELLS.filter((s) => s.tier !== 'legend') },
+  { label: 'Legendary', spells: SPELLS.filter((s) => s.tier === 'legend') },
 ];
 
 type Point = { x: number; y: number; t: number };
@@ -38,6 +38,7 @@ export class GrimoireScreen {
   readonly root = screen('grimoire', 'Grimoire');
   private readonly count = el('p', { class: 'grimoire-count' });
   private readonly index = el('nav', { class: 'grimoire-index', 'aria-label': 'Spells' });
+  private readonly picker = el('select', { id: 'grimoire-picker', 'aria-controls': 'grimoire-page' });
   private readonly page = el('article', { class: 'grimoire-page', id: 'grimoire-page', 'aria-labelledby': 'grimoire-page-title' });
   private readonly entries = new Map<string, HTMLButtonElement>();
   private selected: SpellDef = SPELLS[0];
@@ -57,12 +58,17 @@ export class GrimoireScreen {
 
   constructor(private readonly book: SpellBook, onBack: () => void, private readonly ui: Ui = noop) {
     this.root.append(
-      el('header', { class: 'g-header' },
+      el('header', { class: 'grimoire-header' },
         button('← Back', onBack, 'g-button g-button--quiet', ui, null),
-        el('div', {}, el('p', { class: 'g-eyebrow' }, 'Every spell has its own movement'), el('h2', {}, 'The Grimoire')),
+        el('h2', {}, 'The Grimoire'),
         this.count),
-      el('div', { class: 'grimoire-book' }, this.index, this.page),
+      el('div', { class: 'grimoire-book' }, this.index,
+        el('label', { class: 'grimoire-picker', for: 'grimoire-picker' }, 'Spell index', this.picker), this.page),
     );
+    this.picker.addEventListener('change', () => {
+      const spell = SPELLS.find((s) => s.id === this.picker.value);
+      if (spell) this.select(spell);
+    });
     this.index.addEventListener('keydown', (e) => this.step(e));
     book.onChange(() => { if (!this.root.hidden) this.render(); });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.root.hidden) { e.stopImmediatePropagation(); onBack(); } });
@@ -73,7 +79,7 @@ export class GrimoireScreen {
     this.render();
     this.root.hidden = false;
     this.root.scrollTop = 0;
-    const entry = this.entries.get(this.selected.id);
+    const entry = this.picker.getClientRects().length ? this.picker : this.entries.get(this.selected.id);
     entry?.focus({ preventScroll: true });
     entry?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -244,6 +250,7 @@ export class GrimoireScreen {
 
   /** Arrow keys walk the index; the page follows focus. */
   private step(e: KeyboardEvent): void {
+    if (!(e.target instanceof HTMLElement) || !e.target.closest('.index-entry')) return;
     const order = SPELLS.map((s) => s.id), i = order.indexOf(this.selected.id);
     const next = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? i - 1
       : e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : null;
@@ -274,40 +281,49 @@ export class GrimoireScreen {
 
   private renderIndex(): void {
     const focused = this.index.contains(document.activeElement);
+    this.picker.replaceChildren(...groups.map(({ label, spells }) => el('optgroup', { label },
+      ...spells.map((s) => el('option', { value: s.id }, this.book.isKnown(s.id) ? s.name : `${s.name} · sealed`)))));
+    this.picker.value = this.selected.id;
     this.entries.clear();
-    this.index.replaceChildren(...groups.map(({ label, spells }) => el('section', { class: 'index-group' },
-      el('h3', {}, label),
-      el('ul', {}, ...spells.map((spell) => {
-        const known = this.book.isKnown(spell.id), current = spell === this.selected;
-        const b = el('button', {
-          class: `index-entry${known ? '' : ' is-sealed'}`, type: 'button', tabindex: current ? 0 : -1, 'aria-label': known ? spell.name : `${spell.name}, sealed`,
-          'aria-current': current ? 'true' : false, 'aria-controls': 'grimoire-page',
-          onclick: () => this.select(spell),
-        },
-        el('span', { class: 'index-icon' }, createSpellIcon(spell.id)),
-        el('span', { class: 'index-name' }, spell.name),
-        known ? '' : el('span', { class: 'index-mark' }, `Lv ${spell.learnedAt}`));
-        b.style.setProperty('--spell', spell.color);
-        this.entries.set(spell.id, b);
-        return el('li', {}, b);
-      })))));
+    const active = groups.find(group => group.spells.includes(this.selected))!;
+    const sections = el('div', { class: 'index-sections', role: 'group', 'aria-label': 'Spell collections' },
+      ...groups.map(group => el('button', {
+        type: 'button', 'aria-pressed': String(active === group), 'aria-controls': 'spell-entries',
+        onclick: () => { if (group !== active) this.select(group.spells[0]); },
+      }, group.label)));
+    const rows = active.spells.map(spell => {
+      const known = this.book.isKnown(spell.id), current = spell === this.selected;
+      const b = el('button', {
+        class: `index-entry${known ? '' : ' is-sealed'}`, type: 'button', tabindex: current ? 0 : -1, 'aria-label': known ? spell.name : `${spell.name}, sealed`,
+        'aria-current': current ? 'true' : false, 'aria-controls': 'grimoire-page',
+        onclick: () => this.select(spell),
+      },
+      el('span', { class: 'index-icon' }, createSpellIcon(spell.id)),
+      el('span', { class: 'index-name' }, spell.name),
+      known ? '' : el('span', { class: 'index-mark', 'aria-hidden': 'true' }, 'Sealed'));
+      b.style.setProperty('--spell', spell.color);
+      this.entries.set(spell.id, b);
+      return el('li', {}, b);
+    });
+    this.index.replaceChildren(sections, el('ul', { id: 'spell-entries', 'aria-label': active.label }, ...rows));
     if (focused) this.entries.get(this.selected.id)?.focus({ preventScroll: true });
   }
 
   private renderPage(): void {
-    const spell = this.selected, known = this.book.isKnown(spell.id), legend = spell.tier === 'legend';
+    const spell = this.selected, known = this.book.isKnown(spell.id);
     const g = this.book.gestureFor(spell.id);
     this.page.className = `grimoire-page${known ? '' : ' is-sealed'}`;
     this.page.style.setProperty('--spell', spell.color);
     this.page.scrollTop = 0;
-    const title = el('h3', { id: 'grimoire-page-title' }, spell.name);
+    const head = el('header', { class: 'page-head' },
+      el('div', {},
+        el('h3', { id: 'grimoire-page-title' }, spell.name),
+        known ? el('p', { class: 'page-lore' }, `“${spell.lore}”`) : el('p', { class: 'page-lore' }, 'Sealed')),
+      el('div', { class: 'page-icon', 'aria-hidden': 'true' }, createSpellIcon(spell.id)));
     if (!known || !g) {
       this.page.replaceChildren(
-        el('header', { class: 'page-head' }, el('div', {}, el('p', { class: 'g-eyebrow' }, 'Sealed · Legendary'), title)),
-        el('div', { class: 'page-seal' },
-          el('div', { class: 'seal-sigil' }, createSpellIcon(spell.id)),
-          el('p', {}, `Defeat the ruler of level ${spell.learnedAt} to learn it.`),
-          el('p', { class: 'seal-sub' }, 'Its movement is written here once it is yours.')));
+        head,
+        el('p', { class: 'page-seal' }, known ? 'No gesture is assigned to this spell.' : `Defeat the ruler at checkpoint ${spell.learnedAt} to learn this spell.`));
       return;
     }
 
@@ -317,26 +333,19 @@ export class GrimoireScreen {
     this.meter.style.setProperty('--p', '0');
 
     this.page.replaceChildren(
-      el('header', { class: 'page-head' },
-        el('div', { class: 'page-icon' }, createSpellIcon(spell.id)),
-        el('div', {},
-          el('p', { class: 'g-eyebrow' }, legend ? `Legendary · taken at level ${spell.learnedAt}` : 'Known from the first night'),
-          title,
-          el('p', { class: 'page-lore' }, `“${spell.lore}”`))),
-      el('section', { class: 'page-section', 'aria-labelledby': 'page-does-title' },
-        el('h4', { id: 'page-does-title' }, 'What it does'),
+      el('div', { class: 'spell-reading' }, head,
         el('p', { class: 'page-effect' }, spell.effectText),
         el('ul', { class: 'page-facts' },
           el('li', {}, `Returns in ${spell.cooldown}s`),
-          el('li', {}, isDualGesture(g) ? 'Both hands' : 'One hand'))),
-      el('section', { class: 'page-section', 'aria-labelledby': 'page-move-title' },
-        el('h4', { id: 'page-move-title' }, 'The movement'),
-        el('p', { class: 'page-gesture' }, g.name, el('span', {}, GESTURE_GROUPS[g.group])),
-        el('p', { class: 'page-hint' }, g.hint),
-        el('div', { class: 'page-stage' },
-          el('figure', { class: 'page-diagram' }, el('figcaption', {}, 'How'), createGestureDiagram(g)),
-          el('figure', { class: 'page-you' }, el('figcaption', {}, 'Your hands'), this.frame),
-          el('div', { class: 'page-practice' }, el('p', { class: 'page-practice-title' }, 'Practise'), this.status, this.tally))),
+          el('li', {}, isDualGesture(g) ? 'Both hands' : 'One hand')),
+        el('section', { class: 'page-movement', 'aria-labelledby': 'page-move-title' },
+          el('h4', { id: 'page-move-title' }, g.name),
+          el('p', { class: 'movement-kind' }, GESTURE_GROUPS[g.group]),
+          el('p', { class: 'page-hint' }, g.hint))),
+      el('section', { class: 'casting-mirror', 'aria-label': 'Gesture practice' },
+        el('figure', { class: 'page-diagram' }, createGestureDiagram(g), el('figcaption', {}, 'Gesture guide')),
+        el('figure', { class: 'page-you' }, this.frame, el('figcaption', {}, 'Your hands')),
+        el('div', { class: 'page-practice' }, this.status, this.tally)),
     );
   }
 

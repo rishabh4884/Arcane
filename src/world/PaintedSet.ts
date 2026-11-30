@@ -5,6 +5,7 @@ import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from './LanternLighting.ts';
 import { type PaintCamera, viewLogScore } from './paintedShots.ts';
 import { forestLayout } from './spatial.ts';
 import { groundData, rockPlacements, treePlacements } from './woodlandLayout.ts';
+import { ForestTreeDetail } from './render/ForestTreeDetail.ts';
 import { forestPaint } from './render/ForestPaint.ts';
 import { INK } from './render/InkPaint.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
@@ -198,6 +199,7 @@ async function loadPainting(dir: string, name: string): Promise<Painting> {
 export class PaintedSet {
   readonly group = new THREE.Group();
   private readonly materials: THREE.ShaderMaterial[] = [];
+  private readonly treeDetail: ForestTreeDetail[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly slots = slotUniforms();
   /** A region not yet painted borrows this painting, retinted. */
@@ -273,23 +275,17 @@ export class PaintedSet {
     const dummy = new THREE.Object3D();
     const byKind = new Map<string, ReturnType<typeof treePlacements>>();
     for (const t of treePlacements(sites)) {
-      const kind = t.lod === 0 ? t.kind : `${t.kind}-lod${t.lod}`;
-      const key = kinds.has(kind) ? kind : t.kind;
-      if (!byKind.has(key)) byKind.set(key, []);
-      byKind.get(key)!.push(t);
+      if (!byKind.has(t.kind)) byKind.set(t.kind, []);
+      byKind.get(t.kind)!.push(t);
     }
-    const treeMaterial = forestPaint(this.time, this.tint);
-    const stoneMaterial = forestPaint(this.time, this.tint, false);
-    const glowMaterial = forestPaint(this.time, this.tint, false, true);
-    this.materials.push(treeMaterial, stoneMaterial, glowMaterial);
+    const treeMaterial = forestPaint(this.time, this.tint, 'tree');
+    const stoneMaterial = forestPaint(this.time, this.tint, 'stone');
+    const propMaterial = forestPaint(this.time, this.tint, 'prop');
+    const glowMaterial = forestPaint(this.time, this.tint, 'glow');
+    this.materials.push(treeMaterial, stoneMaterial, propMaterial, glowMaterial);
     for (const [kind, list] of byKind) {
-      const geo = kinds.get(kind);
-      if (!geo) { console.warn(`[arcane] painted set has no stand-in for ${kind}; its trees will not hide what passes behind them`); continue; }
-      const inst = new THREE.InstancedMesh(geo, treeMaterial, list.length);
-      list.forEach((t, i) => { dummy.position.set(t.x, t.y, t.z); dummy.rotation.set(0, t.yaw, 0); dummy.scale.setScalar(t.scale); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); });
-      inst.computeBoundingSphere();
-      inst.name = `Painted ${kind}`;
-      this.group.add(inst);
+      const geometries = [kind, kind+'-lod1', kind+'-lod2'].flatMap(key => kinds.get(key) ?? []);
+      if (geometries.length) this.treeDetail.push(new ForestTreeDetail(this.group, geometries, treeMaterial, list));
     }
     const rockGeo = kinds.get('rock_edge_a');
     if (rockGeo) {
@@ -302,7 +298,7 @@ export class PaintedSet {
     }
     // The gate and the lanterns stand where they were painted.
     for (const m of statics) {
-      const placed = new THREE.Mesh(m.geometry, m.name.includes('glass') ? glowMaterial : stoneMaterial);
+      const placed = new THREE.Mesh(m.geometry, m.name.includes('glass') ? glowMaterial : m.name.includes('gate') ? stoneMaterial : propMaterial);
       placed.applyMatrix4(m.matrixWorld);
       placed.name = `Painted ${m.name.slice(7)}`;
       this.group.add(placed);
@@ -326,12 +322,17 @@ export class PaintedSet {
     if (this.loadingShots) return this.loadingShots;
     const generation = this.shotGeneration;
     const wanted = this.manifest.filter((m) => m.script === script && !this.shots.has(m.name));
-    const pending = Promise.all(wanted.map((m) => loadPainting(`${BASE}${this.name}/shots/${m.name}`, m.name).catch(() => null))).then((loaded) => {
+    const views = Promise.all(wanted.map((m) => loadPainting(`${BASE}${this.name}/shots/${m.name}`, m.name).catch(() => null))).then((loaded) => {
       for (const p of loaded) if (p) {
         if (this.disposed || generation !== this.shotGeneration) { p.paint.dispose(); p.depth.dispose(); }
         else this.shots.set(p.name, p);
       }
     });
+    // The director selects this shot's region immediately after requesting its
+    // cameras. Share its texture request and wait for the matching base painting.
+    const region = Promise.resolve().then(() => generation === this.shotGeneration && wanted.length && this.region
+      ? this.loadRegionPaint(this.region) : undefined);
+    const pending = Promise.all([views, region]).then(() => undefined);
     this.loadingShots = pending;
     try { await pending; }
     finally { if (this.loadingShots === pending) this.loadingShots = null; }
@@ -349,10 +350,16 @@ export class PaintedSet {
 
   setTint(color: THREE.Color): void { this.tint.value.copy(color); }
 
-  /** Paint the gameplay view in a region's own light; a region not yet painted keeps the set's own. */
+  /** The travelling ground uses its own surface paint. Only a projected shot
+   * needs the 3072px region image as a companion to its camera paintings. */
   async useRegion(key: string): Promise<void> {
-    if (this.disposed || key === this.region) return;
+    if (this.disposed) return;
     this.region = key;
+    if (this.shotScript && this.manifest.some(view => view.script === this.shotScript))
+      await this.loadRegionPaint(key);
+  }
+
+  private async loadRegionPaint(key:string):Promise<void> {
     if (!this.regionPaints.has(this.name)) this.regionPaints.set(this.name, this.gameplay.paint);
     let paint = this.regionPaints.get(key);
     if (!paint) {
@@ -372,7 +379,7 @@ export class PaintedSet {
       if (!loaded || this.disposed) return;
       paint = loaded;
     }
-    if (this.region !== key) return;          // a later region was asked for meanwhile
+    if (this.region !== key || !this.shotScript) return;
     this.gameplay.paint = paint;
     if (this.slotA === this.gameplay) this.slots.tPaintA.value = paint;
     if (this.slotB === this.gameplay) this.slots.tPaintB.value = paint;
@@ -380,6 +387,7 @@ export class PaintedSet {
 
   update(dt: number, camera?: THREE.PerspectiveCamera): void {
     this.time.value += dt;
+    if (camera) for (const trees of this.treeDetail) trees.update(camera.position.x,camera.position.z);
     if (!camera || !this.shots.size) {
       if (this.slotA !== this.gameplay || this.slots.uMix.value !== 0) this.assign(this.gameplay, this.gameplay, 0);
       return;
@@ -401,6 +409,7 @@ export class PaintedSet {
     if (this.disposed) return;
     this.disposed = true;
     this.releaseShots();
+    for (const trees of this.treeDetail) trees.dispose();
     for (const m of this.materials) m.dispose();
     for (const g of this.geometries) g.dispose();
     for (const t of new Set([this.gameplay.paint, this.gameplay.depth, ...this.regionPaints.values()])) t.dispose();

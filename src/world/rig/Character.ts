@@ -4,6 +4,7 @@ import { figureMaterial, type FigureUniforms } from './figureMaterial.ts';
 import { canUseModel, modelBody } from '../render/modelRig.ts';
 import { figureUniforms, mapsFrom, stylizedMaterial } from '../render/StylizedMaterial.ts';
 import { inkLineMaterial, inkMapsFrom, inkPaintMaterial } from '../render/InkPaint.ts';
+import { heraldStaff } from '../characters/heraldStaff.ts';
 import { INK_LAYER } from '../render/InkEdgePass.ts';
 import { DRAWN_LOOK } from '../authored.ts';
 import { clamp, Rig, smooth, Spring, type Anim, type CreaturePose } from './Rig.ts';
@@ -19,6 +20,7 @@ export interface Design {
   turnRate: number;
   /** Metres covered per full gait cycle (two steps), so feet do not slide. */
   stride: number;
+  gallopStride?: number;
   /** Ground speed (m/s) that counts as a full walk. */
   pace: number;
   eye: THREE.ColorRepresentation;
@@ -42,9 +44,13 @@ export interface Design {
   model?: string;
   build(body: Body): void;
   animate(a: Anim): void;
+  /** Collapse for creatures whose weight is carried differently from a biped. */
+  fall?(a: Anim): void;
 }
 
 export interface CharacterInput {
+  /** A live contact transition is evaluated on each presentation frame. */
+  continuous?:boolean;
   pose: CreaturePose;
   progress: number;
   attack?: string;
@@ -87,6 +93,7 @@ export class Character {
   readonly rig: Rig;
   readonly u: FigureUniforms;
   readonly bones: Record<string, THREE.Bone>;
+  readonly bellStaff?:ReturnType<typeof heraldStaff>;
   yaw = 0;
   /** Scripted values that win over the figure's own (cutscenes, spells made of light). */
   readonly overrides: { dissolve?: number; flash?: number; eyes?: number } = {};
@@ -94,6 +101,7 @@ export class Character {
   private t = 0;
   /** Time since the last drawing (drawn look: poses change on twos). */
   private drawAcc = 0;
+  private sinceDrawing = 0;
   private poseAge = 0;
   private lastPose: CreaturePose = 'idle';
   private hitAt = -100;
@@ -163,6 +171,12 @@ export class Character {
       this.mesh.layers.enable(INK_LAYER);
     }
     this.bones = built.bones;
+    if(design.kind==='herald' && this.bones.staff){
+      this.bellStaff=heraldStaff();
+      const gear=this.bellStaff.staff;
+      gear.scale.setScalar(1.22);gear.position.y=-1.22;
+      this.bones.staff.add(gear);
+    }
     this.mesh.name = design.name;
     this.rig = new Rig(this.bones, design.stiffness);
     this.calmEye = new THREE.Color(design.eye);
@@ -235,7 +249,8 @@ export class Character {
   update(dt: number, input: CharacterInput): void {
     if (this.disposed) return;
     const d = this.design;
-    if (input.pose !== this.lastPose) { this.lastPose = input.pose; this.poseAge = 0; }
+    const poseChanged=input.pose !== this.lastPose;
+    if (poseChanged) { this.lastPose = input.pose; this.poseAge = 0; }
     const frozen = input.pose === 'frozen';
     const dead = input.pose === 'dead';
     const live = frozen ? 0 : 1;
@@ -264,7 +279,8 @@ export class Character {
     const side = speed > 1e-3 ? (v.x * cos - v.z * sin) / speed : 0;
     const wantMove = clamp(speed / d.pace) + clamp(Math.abs(this.turnRate) * 0.35) * (1 - clamp(speed / d.pace));
     this.moveAmount += (wantMove - this.moveAmount) * Math.min(1, dt * 6);
-    this.phase = (this.phase + (speed / d.stride + Math.abs(this.turnRate) * 0.1) * dt * live) % 1;
+    const stride=THREE.MathUtils.lerp(d.stride,d.gallopStride ?? d.stride,smooth(2.9,7,speed));
+    this.phase = (this.phase + (speed / stride + Math.abs(this.turnRate) * 0.1) * dt * live) % 1;
     if (dt > 0) {
       const ax = (v.x - this.prevVelocity.x) / dt, az = (v.z - this.prevVelocity.z) / dt;
       this.swayF.step(clamp(-(ax * sin + az * cos) * 0.05, -0.5, 0.5), dt);
@@ -286,10 +302,14 @@ export class Character {
     // Drawn figures change pose on twos (12 drawings a second) and hold between, like hand-drawn
     // animation; strikes and hits go on ones. Movement across the ground stays smooth.
     this.drawAcc += dt;
+    this.sinceDrawing += dt;
     const rate = input.pose === 'strike' || input.pose === 'stagger' ? 24 : 12;
-    const drawStep = !DRAWN_LOOK || this.first || this.drawAcc >= 1 / rate;
-    const stepDt = DRAWN_LOOK ? Math.min(this.drawAcc, 0.2) : dt;
-    if (drawStep) this.drawAcc = 0;
+    const drawStep = input.continuous || !DRAWN_LOOK || this.first || poseChanged || this.drawAcc+1e-8 >= 1 / rate;
+    const stepDt = DRAWN_LOOK ? Math.min(this.sinceDrawing, 0.2) : dt;
+    if (drawStep) {
+      this.drawAcc=this.first || poseChanged ? 0 : (this.drawAcc+1e-8)%(1/rate);
+      this.sinceDrawing=0;
+    }
     if (!frozen && drawStep) {
       const a: Anim = {
         rig: this.rig, t: this.t, dt: stepDt, pose: input.pose, progress: input.progress, attack: input.attack ?? '', age: this.poseAge,
@@ -301,7 +321,8 @@ export class Character {
       input.extra?.(a);
       // Every body flinches from a blow, whatever it is.
       this.rig.rot('spine', recoil * 0.18).rot('chest', recoil * 0.22).rot('head', recoil * 0.3);
-      if (dead) {
+      if (dead && d.fall) d.fall(a);
+      else if (dead) {
         const p = smooth(0, 0.7, input.progress);
         this.rig.rot('spine', p * 0.45).rot('chest', p * 0.35).rot('head', p * 0.5).pos('hips', 0, -p * d.height * 0.14, 0);
         this.rig.rotPair('knee', p * 0.9).rotPair('thigh', -p * 0.6).rotPair('shoulder', p * 0.3, 0, -p * 0.2);
@@ -329,6 +350,10 @@ export class Character {
     if (this.overrides.eyes !== undefined) u.uEyes.value = this.overrides.eyes;
     if (d.cloth) u.uCloth.value.w = clamp(speed / d.pace) * (d.cloth[3] ?? 0.15) * Math.max(0, fwd);
     this.group.visible = !(dead && input.progress >= 1) && (this.overrides.dissolve ?? 0) < 0.999;
+    if(this.bellStaff && this.bellStaff.staff.parent===this.bones.staff){
+      this.bellStaff.carry(dt,this.t,this.bones.bell.rotation.x);
+      this.bellStaff.staff.visible=u.uDissolve.value<.76;
+    }
     // Half-dissolved figures stop casting: a ghost should not leave a solid shadow.
     this.mesh.castShadow = d.kind !== 'hands' && u.uDissolve.value < 0.5;
     if (this.line) this.line.visible = this.mesh.visible;
@@ -351,6 +376,7 @@ export class Character {
     (this.mesh.material as THREE.Material).dispose();
     (this.line?.material as THREE.Material | undefined)?.dispose();
     this.blob?.material.dispose();
+    this.bellStaff?.dispose();
     this.mesh.skeleton.dispose();
     this.group.removeFromParent();
   }

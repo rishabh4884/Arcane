@@ -9,13 +9,14 @@ import { COOLDOWNS, CREATURE_SPECS, CreatureState, PlayerState, SPELL_DAMAGE, ty
 import type { GameEvents } from './events.ts';
 import { GnomeSummons } from './GnomeSummons.ts';
 import type { ParticleSystem } from './particles.ts';
-import { Character } from './rig/Character.ts';
+import { Character, type CharacterInput } from './rig/Character.ts';
 import { aimAssistRadius, EYE_HEIGHT, moveOnGround, SPAWN, SPELL_RANGE, terrainHeight, type Obstacle } from './spatial.ts';
-import { Trail } from './vfx.ts';
+import { disposeGroup, Trail } from './vfx.ts';
 import type { EmberContact } from './rig/emberBrand.ts';
 import { BOSS_SNARE_SECONDS, SNARE_RADIUS, SNARE_SECONDS, snareCinch, snareWrapTime, type SnareCatch } from '../spells/snare.ts';
 import { EnemyIndicators } from '../ui/EnemyIndicators.ts';
 import { createCreatureProjectile, animateCreatureProjectile, type ProjectileStyle } from './fx/creatureProjectiles.ts';
+import { waveFront, advanceWave, groundGrowth, type WaveSurface } from './fx/groundAttacks.ts';
 import { crossWard, WARD_RADIUS, type Ward } from './ward.ts';
 
 /**
@@ -42,6 +43,7 @@ interface Actor extends Foe {
   strafe: number;
   strafeTimer: number;
   lastPose: string;
+  spikeTarget?: THREE.Vector3;
   warning: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   /** A charge or dive in progress. */
   rush: { dir: THREE.Vector3; speed: number; hit: boolean; from?: THREE.Vector3; remainder?: number } | null;
@@ -76,6 +78,7 @@ interface Projectile {
   color: THREE.Color;
   trail: Trail | null;
   source: Actor | null;
+  fang?: 'fangL' | 'fangR';
   reflected: boolean;
   target?: THREE.Vector3;
 }
@@ -94,6 +97,7 @@ interface Hazard {
   hit: boolean;
   color: THREE.Color;
   spikes?: THREE.Mesh[];
+  surface?: WaveSurface;
   source: Actor | null;
 }
 
@@ -120,7 +124,7 @@ const PLAYER_GROUND = new THREE.Vector3();
 const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
 const COLORS: Record<ProjectileStyle, string> = {
-  ember: '#ffb066', bile: '#a8e05a', boulder: '#7c766a', lantern: '#ffc36a', moth: '#c9a8ff', pale: '#cfe6ff', cold: '#8fdcff', star: '#b59cff', wisp: '#9ff0d4',
+  ember: '#ffb066', bile: '#91b9a4', venom: '#c097aa', boulder: '#7c766a', lantern: '#ffc36a', moth: '#c9a8ff', pale: '#cfe6ff', cold: '#8fdcff', star: '#b59cff', wisp: '#9ff0d4',
 };
 const BOSS_COLOR: Partial<Record<CreatureKind, string>> = {
   gorrik: '#ffb066', fenwyrm: '#a8e05a', stag: '#8fdcff', herald: '#cfe6ff', matron: '#c9a8ff', grael: '#ffd27a', widow: '#d8434f', king: '#9a7cff',
@@ -156,8 +160,9 @@ export class Encounter {
   private readonly hitBox = new THREE.Box3();
   private readonly viewPoint = new THREE.Vector3();
   private readonly viewForward = new THREE.Vector3();
-  private readonly spikeGeometry = new THREE.ConeGeometry(0.28, 1.7, 6, 1);
+  private readonly growthModels = new Map<'hand'|'root', THREE.BufferGeometry>();
   private readonly ringGeometry = new THREE.RingGeometry(0.86, 1, 72);
+  private readonly projectileModels = new Map<string, THREE.Group>();
   private readonly shared: THREE.Material[] = [];
   private level: LevelDef | null = null;
   private mode: EncounterMode = 'idle';
@@ -267,6 +272,20 @@ export class Encounter {
     this.stats = { time: 0, damageTaken: 0, casts: 0, released: 0, hits: 0 };
     this.setMode('intro');
     this.fx.events?.emit({ type: 'encounter', mode: 'active' });
+  }
+
+  private get storyBody():Actor|null {
+    return this.level?.after && !this.level.trial && this.boss && !this.boss.state.alive ? this.boss : null;
+  }
+
+  /** The film assumes ownership. Encounter cleanup still owns every other actor and attack. */
+  takeFallenBoss():Character|undefined {
+    const a=this.storyBody;
+    if(!a)return;
+    this.actors.splice(this.actors.indexOf(a),1);
+    a.warning.removeFromParent();a.warning.material.dispose();
+    this.boss=null;
+    return a.figure;
   }
 
   /** Clear the field (leaving a level, returning to the menu). */
@@ -417,10 +436,11 @@ export class Encounter {
         if (this.modeTime > 3.4) this.beginWave(this.waveIndex + 1);
         break;
       case 'boss-intro':
+        if(this.storyBody && !living){this.win();break;}
         if (this.boss && this.modeTime > (level.boss === 'herald' && !level.trial ? 7.2 : 1)) this.updateBossIntroduction(this.boss);
         break;
       case 'boss':
-        if (this.boss && !this.boss.state.alive && this.boss.state.progress >= 0.6 && !living) this.win();
+        if (this.boss && !this.boss.state.alive && (this.storyBody || this.boss.state.progress >= 0.6) && !living) this.win();
         break;
     }
   }
@@ -459,7 +479,11 @@ export class Encounter {
   private spawnPoint(from: WaveGroup['from'], slot: number, radius: number, boss: boolean): THREE.Vector3 {
     const r = mulberry(this.generation * 977 + slot * 131 + this.waveIndex * 17);
     let x: number, z: number;
-    if (boss && this.level?.trial) { x = SPAWN.x; z = SPAWN.z - (2.5 + CREATURE_SPECS[this.level.boss!].height * 1.2); }
+    if (boss && this.level?.trial) {
+      const spec = CREATURE_SPECS[this.level.boss!];
+      x = SPAWN.x;
+      z = SPAWN.z - (2.5 + spec.height * 1.2 + (spec.hover ?? 0));
+    }
     else if (boss && this.level?.boss === 'widow') { x = 12.7; z = -10; }
     else if (boss) { x = (r() - 0.5) * 4; z = -24 - r() * 4; }
     else if (from === 'left' || from === 'right') { x = (from === 'left' ? -1 : 1) * (22 + r() * 5); z = -10 + r() * 16; }
@@ -1001,7 +1025,7 @@ export class Encounter {
     this.camera.getWorldDirection(this.viewForward).setY(0).normalize();
     const fighting = this.active && this.player.alive && (this.mode !== 'boss-intro' || !!this.level?.trial);
     PLAYER_GROUND.copy(this.camera.position).setY(terrainHeight(this.camera.position.x, this.camera.position.z));
-    for (const a of this.actors) this.updateActor(a, dt, fighting, reducedMotion);
+    for (const a of this.actors) if(a!==this.storyBody)this.updateActor(a, dt, fighting, reducedMotion);
     // Spells queued on the game clock.
     for (let i = this.queued.length - 1; i >= 0; i--) {
       const q = this.queued[i];
@@ -1012,7 +1036,7 @@ export class Encounter {
     // Remove creatures that have finished dissolving.
     for (let i = this.actors.length - 1; i >= 0; i--) {
       const a = this.actors[i];
-      if (!a.state.alive && a.state.progress >= 1) {
+      if (a!==this.storyBody && !a.state.alive && a.state.progress >= 1) {
         if (a.removeAt < 0) a.removeAt = this.time + 0.3;
         else if (this.time > a.removeAt) { a.figure.dispose(); a.warning.removeFromParent(); (a.warning.material as THREE.Material).dispose(); this.actors.splice(i, 1); }
       }
@@ -1028,6 +1052,7 @@ export class Encounter {
   private updateActor(a: Actor, dt: number, fighting: boolean, reducedMotion: boolean): void {
     const p = a.figure.group.position;
     const spec = a.spec;
+    const previousX = p.x, previousZ = p.z;
     let dx = this.camera.position.x - p.x, dz = this.camera.position.z - p.z;
     const distance = Math.hypot(dx, dz) || 0.001;
     dx /= distance; dz /= distance;
@@ -1132,9 +1157,25 @@ export class Encounter {
     const struggle = reducedMotion ? 0 : pin * (1 - crush * 0.73) * Math.sin((this.time + a.phase) * 7.5);
     const buckle = a.stormDrop > 0 ? Math.min(1, (0.56 - a.stormDrop) * 16, a.stormDrop * 3.7) * (a.boss ? 0.23 : 1) : 0;
     const search = a.dazzled > 0 ? Math.sin((1.8 - a.dazzled) * 6) * Math.min(1, a.dazzled * 4) : 0;
+    if (motionDt > 0 && !a.blink && !descending && a.velocity.lengthSq() > 0) {
+      a.velocity.set((p.x - previousX) / motionDt, 0, (p.z - previousZ) / motionDt);
+    }
+    let pose: CharacterInput['pose'] = entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose;
+    let progress = a.state.progress;
+    // Swing into the last part of the tell. The encounter still resolves its
+    // damage at the original instant, with its live range and ward checks.
+    if (a.state.attack.type === 'melee') {
+      const lead = 0.14, contact = 0.34;
+      if (pose === 'windup') {
+        const remaining = (1 - progress) * a.state.attack.windup;
+        if (remaining < lead) {
+          pose = 'strike';
+          progress = contact * (1 - remaining / lead);
+        }
+      } else if (pose === 'strike') progress = contact + (1 - contact) * progress;
+    }
     a.figure.update(motionDt, {
-      pose: entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose,
-      progress: a.state.progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
+      pose, progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
       look: this.camera.position, groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
       extra: descending ? ({rig}) => {
         const crouch = drop === 0 ? 1 : Math.max(0,1-drop*3);
@@ -1260,6 +1301,7 @@ export class Encounter {
     this.fx.events?.emit({ type: 'enemy-windup', kind: a.kind, position: p.clone(), pan: this.pan(p), attack: attack.type, boss: a.boss });
     if (attack.type === 'spikes' || attack.type === 'charge') {
       const to = PLAYER_GROUND.clone();
+      if (attack.type === 'spikes') a.spikeTarget = to;
       this.telegraph(p.clone(), to, attack.windup, attack.type === 'spikes' ? 1.2 : a.spec.radius * 1.6, new THREE.Color(BOSS_COLOR[a.kind] ?? '#ff8a5a'));
     }
   }
@@ -1281,7 +1323,7 @@ export class Encounter {
       }
       case 'bolt': this.fire(a, 'ember', from, damage, 'straight', 3.6); break;
       case 'volley': {
-        const style: ProjectileStyle = a.kind === 'widow' ? 'bile' : a.kind === 'herald' ? 'pale' : 'bile';
+        const style: ProjectileStyle = a.kind === 'widow' ? 'venom' : a.kind === 'herald' ? 'pale' : 'bile';
         const n = attack.count ?? 3;
         for (let i = 0; i < n; i++) this.fire(a, style, from, damage, 'straight', 5 + i * 0.3, (i - (n - 1) / 2) * 0.16, i * 0.12);
         break;
@@ -1414,7 +1456,13 @@ export class Encounter {
   private material(m: THREE.Material): THREE.Material { this.shared.push(m); return m; }
 
   private projectileMesh(style: ProjectileStyle, color: THREE.Color): THREE.Object3D {
-    return createCreatureProjectile(style, color);
+    const key = style + color.getHexString();
+    let model = this.projectileModels.get(key);
+    if (!model) {
+      model = createCreatureProjectile(style, color);
+      this.projectileModels.set(key, model);
+    }
+    return model.clone();
   }
 
   private fire(a: Actor | null, style: ProjectileStyle, from: THREE.Vector3, damage: number, mode: Projectile['mode'], speed: number, spread = 0, delay = 0): void {
@@ -1423,20 +1471,28 @@ export class Encounter {
     group.position.copy(from);
     group.visible = delay <= 0;
     this.group.add(group);
-    const target = this.camera.position.clone().add(new THREE.Vector3(spread * 2.2, -0.25, 0));
+    const side = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0).normalize();
+    const target = this.camera.position.clone().addScaledVector(side, spread * 2.2);
+    target.y -= 0.25;
+    const fang = style === 'venom' ? (Math.round(delay / 0.12) % 2 ? 'fangR' : 'fangL') : undefined;
+    if (a && fang) a.figure.bones[fang].localToWorld(group.position.set(0, -.14, .13));
     const velocity = new THREE.Vector3();
     if (mode === 'arc') {
       const time = speed;
       velocity.copy(target).sub(from).multiplyScalar(1 / time);
       velocity.y += 0.5 * 9.8 * time;
     } else {
-      velocity.copy(target).sub(from).normalize().multiplyScalar(speed);
-      if (mode === 'seek') velocity.add(new THREE.Vector3(spread * 4, 2 + Math.random() * 2, 0));
+      velocity.copy(target).sub(group.position).normalize().multiplyScalar(speed);
+      if (mode === 'seek') { velocity.addScaledVector(side, spread * 4); velocity.y += 2 + Math.random() * 2; }
     }
-    const trail = style === 'boulder' ? null : new Trail(color, style === 'star' ? 0.3 : 0.14, style === 'star' ? 0.8 : 0.45, 30, 0.8);
+    // Water pulls into a short wake, silk pays out a fine thread and the hot wick sheds cinders.
+    let trail: Trail | null = null;
+    if (style === 'venom') trail = new Trail('#d6c8ce', 0.027, 0.42, 20, 0.12);
+    else if (style === 'bile') trail = new Trail(color, 0.09, 0.16, 14, 0.18);
+    else if (style !== 'boulder' && style !== 'ember') trail = new Trail(color, 0.14, 0.45, 30, 0.8);
     if (trail) this.group.add(trail.mesh);
-    this.projectiles.push({ group, velocity, mode, speed, damage, age: 0, delay, ttl: mode === 'arc' ? speed + 2 : 9, style, color, trail, source: a, reflected: false, target });
-    if (delay <= 0) this.fx.events?.emit({ type: 'projectile', position: from.clone(), pan: this.pan(from), style });
+    this.projectiles.push({ group, velocity, mode, speed, damage, age: 0, delay, ttl: mode === 'arc' ? speed + 2 : 9, style, color, trail, source: a, fang, reflected: false, target });
+    if (delay <= 0) this.fx.events?.emit({ type: 'projectile', position: group.position.clone(), pan: this.pan(group.position), style });
   }
 
   private fallingStar(a: Actor, to: THREE.Vector3, damage: number, delay: number, color: THREE.Color): void {
@@ -1461,8 +1517,13 @@ export class Encounter {
       if (!pr) continue;
       if (pr.delay > 0) {
         pr.delay -= dt;
-        if (pr.delay <= 0) { pr.group.visible = true; this.fx.events?.emit({ type: 'projectile', position: pr.group.position.clone(), pan: this.pan(pr.group.position), style: pr.style }); }
-        else continue;
+        if (pr.delay > 0) continue;
+        if (pr.source && pr.fang && pr.target) {
+          pr.source.figure.bones[pr.fang].localToWorld(pr.group.position.set(0, -.14, .13));
+          pr.velocity.copy(pr.target).sub(pr.group.position).normalize().multiplyScalar(pr.speed);
+        }
+        pr.group.visible = true;
+        this.fx.events?.emit({ type: 'projectile', position: pr.group.position.clone(), pan: this.pan(pr.group.position), style: pr.style });
       }
       pr.age += dt;
       const p = pr.group.position;
@@ -1477,7 +1538,13 @@ export class Encounter {
       pr.group.lookAt(this.scratch.copy(p).add(pr.velocity));
       animateCreatureProjectile(pr.group, pr.style, pr.age);
       if (pr.trail) { pr.trail.push(p); pr.trail.update(dt, eye); }
-      if (Math.random() < dt * 30 && pr.style !== 'boulder') this.fx.particles?.emit({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - 0.5) * 0.4, vy: 0.3, vz: (Math.random() - 0.5) * 0.4, color: pr.color, size: 0.07, sizeEnd: 0.01, ttl: 0.5, drag: 1, gravity: pr.style === 'bile' ? 3 : -0.4, style: 'glow' });
+      if (pr.style === 'ember') {
+        if (Math.random() < dt * 19) this.fx.particles?.burst(p, 2, {speed:0.65, size:0.052, sizeEnd:0.008, color:COAL, gravity:2, ttl:0.36, style:'spark'});
+      } else if (pr.style === 'bile') {
+        if (Math.random() < dt * 14) this.fx.particles?.emit({x:p.x,y:p.y,z:p.z,vx:0,vy:.12,vz:0,color:pr.color,size:.085,sizeEnd:.03,alpha:.65,ttl:.32,gravity:5,style:'mist'});
+      } else if (pr.style !== 'venom' && pr.style !== 'boulder' && Math.random() < dt * 30) {
+        this.fx.particles?.emit({x:p.x,y:p.y,z:p.z,vx:(Math.random()-.5)*.4,vy:.3,vz:(Math.random()-.5)*.4,color:pr.color,size:.07,sizeEnd:.01,ttl:.5,drag:1,gravity:-.4,style:'glow'});
+      }
       // Moonveil turns projectiles back on their makers.
       const near = p.distanceTo(eye);
       if (!pr.reflected && this.player.veil > 0 && near < 3.2 && pr.mode !== 'fall') {
@@ -1496,15 +1563,16 @@ export class Encounter {
           const absorbed = this.player.absorb(pr.damage);
           pr.damage -= absorbed;
           this.wardImpact(this.ward, contact, absorbed);
-          if (pr.damage <= 0) { this.removeProjectile(i); continue; }
+          if (pr.damage <= 0) { this.projectileContact(pr, contact); this.removeProjectile(i); continue; }
         }
       }
       if (pr.reflected && pr.source && pr.source.state.alive && p.distanceTo(this.centre(pr.source, this.scratch)) < pr.source.spec.radius + 0.8) {
+        this.projectileContact(pr, p);
         this.hitFoe(pr.source, 'blade', p.clone(), 25);
         done = true;
       }
       // A bolt that missed the disc (or punched through it) has a clear path to the caster.
-      if (!pr.reflected && pr.mode !== 'fall' && near < (pr.style === 'boulder' ? 1.3 : 0.8)) { this.damage(pr.damage, 'projectile', from, false); done = true; }
+      if (!pr.reflected && pr.mode !== 'fall' && near < (pr.style === 'boulder' ? 1.3 : 0.8)) { this.projectileContact(pr, p); this.damage(pr.damage, 'projectile', from, false); done = true; }
       if (pr.mode === 'fall' && pr.target && p.y <= pr.target.y + 0.2) {
         this.groundBurst(pr.target.clone(), pr.color, 0.9);
         if (pr.damage > 0 && pr.target.distanceTo(PLAYER_GROUND) < 2.2) this.damage(pr.damage, 'star', p);
@@ -1514,7 +1582,8 @@ export class Encounter {
         this.ray.set(from, this.scratch.copy(p).sub(from).normalize());
         const block = this.intersectEnvironment(this.ray, from.distanceTo(p));
         if (block !== null || p.y < terrainHeight(p.x, p.z) - 0.1) {
-          this.fx.particles?.burst(p.clone(), 16, { speed: 2.2, color: pr.color, size: 0.07, ttl: 0.5, gravity: 4, drag: 1.2, style: 'spark' });
+          if (block !== null) this.ray.at(block, p);
+          this.projectileContact(pr, p);
           done = true;
         }
       }
@@ -1522,19 +1591,23 @@ export class Encounter {
     }
   }
 
+  private projectileContact(pr: Projectile, point: THREE.Vector3): void {
+    if (pr.style === 'bile') {
+      this.fx.mist?.burst(point, 8, {speed:1.8, size:.19, sizeEnd:.12, alpha:.55, ttl:.35, gravity:6, color:pr.color, style:'mist'});
+    } else if (pr.style === 'venom') {
+      this.fx.mist?.burst(point, 5, {speed:1, size:.14, sizeEnd:.05, alpha:.65, ttl:.23, gravity:4, color:pr.color, style:'mist'});
+    } else {
+      this.fx.particles?.burst(point, 12, {speed:2.2, color:pr.color, size:.07, ttl:.45, gravity:4, drag:1.2, style:'spark'});
+    }
+    if (pr.style === 'bile' || pr.style === 'venom' || pr.style === 'ember') {
+      this.fx.events?.emit({type:'projectile-contact', style:pr.style, position:point.clone(), pan:this.pan(point)});
+    }
+  }
+
   private removeProjectile(i: number): void {
     const pr = this.projectiles[i];
     if (!pr) return;
     pr.group.removeFromParent();
-    const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
-    pr.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) geometries.add(o.geometry);
-      if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) materials.add(m);
-      }
-    });
-    for (const g of geometries) g.dispose();
-    for (const m of materials) m.dispose();
     pr.trail?.dispose();
     this.projectiles.splice(i, 1);
   }
@@ -1556,12 +1629,15 @@ export class Encounter {
 
   private telegraph(from: THREE.Vector3, to: THREE.Vector3, life: number, width: number, color: THREE.Color): void {
     const length = Math.hypot(to.x - from.x, to.z - from.z);
-    const geometry = new THREE.PlaneGeometry(length, width, 24, 1);
-    geometry.translate(length / 2, 0, 0);
+    const geometry = new THREE.PlaneGeometry(length, width, Math.max(1, Math.ceil(length)), 2);
+    const vertices = geometry.attributes.position, uv = geometry.attributes.uv;
+    const dx = (to.x-from.x)/Math.max(length,.001), dz = (to.z-from.z)/Math.max(length,.001);
+    for (let i=0; i<vertices.count; i++) {
+      const along = length*uv.getX(i), across = width*(uv.getY(i)-.5);
+      const x = from.x + along*dx - across*dz, z = from.z + along*dz + across*dx;
+      vertices.setXYZ(i,x,terrainHeight(x,z)+.06,z);
+    }
     const mesh = new THREE.Mesh(geometry, this.hazardMaterial(color));
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = Math.atan2(-(to.z - from.z), to.x - from.x);
-    mesh.position.set(from.x, Math.max(terrainHeight(from.x, from.z), terrainHeight(to.x, to.z)) + 0.06, from.z);
     mesh.renderOrder = 3;
     this.group.add(mesh);
     this.hazards.push({ kind: 'telegraph', object: mesh, age: 0, life, origin: from, dir: new THREE.Vector3(), reach: length, speed: 0, damage: 0, hit: true, color, source: null });
@@ -1578,35 +1654,51 @@ export class Encounter {
 
   private shockwave(a: Actor, damage: number, speed: number, color: THREE.Color, toll: boolean): void {
     const at = a.figure.group.position.clone();
-    const mesh = new THREE.Mesh(this.ringGeometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.copy(at).setY(at.y + 0.1);
+    const surface: WaveSurface = toll ? 'toll' : a.kind === 'stag' ? 'frost' : a.kind === 'grael' ? 'roots' : a.kind === 'king' ? 'shadow' : 'loam';
+    const mesh = waveFront(surface);
+    advanceWave(mesh,at,0.06,surface);
     this.group.add(mesh);
     const reach = Math.hypot(this.camera.position.x - at.x, this.camera.position.z - at.z) + 4;
-    this.hazards.push({ kind: 'shockwave', object: mesh, age: 0, life: reach / speed, origin: at, dir: new THREE.Vector3(), reach, speed, damage, hit: false, color, source: a });
-    this.groundBurst(at, color, 1.2);
+    this.hazards.push({ kind: 'shockwave', surface, object: mesh, age: 0, life: reach / speed, origin: at, dir: new THREE.Vector3(), reach, speed, damage, hit: false, color, source: a });
+    if (surface === 'loam' || surface === 'roots') this.groundBurst(at, color, 1.2);
     if (toll) this.fx.events?.emit({ type: 'toll', position: at });
   }
 
   private spikes(a: Actor, damage: number, color: THREE.Color): void {
     const from = a.figure.group.position.clone();
-    const to = PLAYER_GROUND.clone();
+    const to = a.spikeTarget ?? PLAYER_GROUND;
+    a.spikeTarget = undefined;
     const dir = to.clone().sub(from).setY(0);
     const reach = dir.length();
     dir.normalize();
     const holder = new THREE.Group();
     const dark = a.kind === 'king';
-    const material = new THREE.MeshStandardMaterial({ color: dark ? '#14101c' : '#3a2b1e', roughness: 0.8, emissive: dark ? '#3a2a6a' : '#1a1008', flatShading: true });
+    const style = dark ? 'hand' : 'root';
+    let geometry = this.growthModels.get(style);
+    if (!geometry) {
+      geometry = groundGrowth(dark);
+      this.growthModels.set(style, geometry);
+    }
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors:true, roughness:1, emissive:dark ? '#251c30' : '#23170d',
+    });
     const spikes: THREE.Mesh[] = [];
-    const count = Math.ceil(reach / 1.1);
+    const count = Math.max(1, Math.ceil(reach / 1.1));
     for (let i = 0; i < count; i++) {
-      const s = new THREE.Mesh(this.spikeGeometry, material);
-      const at = from.clone().addScaledVector(dir, (i + 1) * 1.1).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6));
-      at.y = terrainHeight(at.x, at.z) - 1.8;
+      const s = new THREE.Mesh(geometry, material);
+      const along = Math.min(reach, (i + 1) * 1.1);
+      const lateral = i+1 === count ? 0 : (Math.random()-.5)*.54;
+      const at = from.clone().addScaledVector(dir,along);
+      at.x += dir.z*lateral;
+      at.z -= dir.x*lateral;
+      at.y = terrainHeight(at.x,at.z);
+      const size = 0.95+Math.random()*.32;
+      s.scale.set((i%2 ? -1 : 1)*size,size,size);
+      s.rotation.y = Math.atan2(dir.x,dir.z) + (Math.random()-.5)*.65;
       s.position.copy(at);
-      s.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * 3, (Math.random() - 0.5) * 0.5);
-      s.scale.set(1, 0.8 + Math.random() * 0.6, 1).multiplyScalar(a.boss ? 1.3 : 1);
       s.userData.base = at.y;
+      s.userData.along = along;
+      s.visible = false;
       holder.add(s);
       spikes.push(s);
     }
@@ -1642,25 +1734,41 @@ export class Encounter {
         h.object.scale.setScalar(h.reach * (1.4 - t * 0.4));
       } else if (h.kind === 'shockwave') {
         const radius = h.age * h.speed;
-        h.object.scale.setScalar(Math.max(0.1, radius));
-        ((h.object as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t);
+        const front = h.object as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+        advanceWave(front, h.origin, radius, h.surface!);
+        front.material.opacity = .88 * (1 - THREE.MathUtils.smoothstep(t,.82,1));
         const d = Math.hypot(this.camera.position.x - h.origin.x, this.camera.position.z - h.origin.z);
         if (Math.random() < dt * 40) {
           const a = Math.random() * Math.PI * 2;
           const q = h.origin.clone().add(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
           q.y = terrainHeight(q.x, q.z) + 0.1;
-          this.fx.mist?.emit({ x: q.x, y: q.y, z: q.z, vx: Math.cos(a) * 2, vy: 0.8, vz: Math.sin(a) * 2, color: new THREE.Color('#5d5448'), size: 0.7, sizeEnd: 1.6, alpha: 0.3, ttl: 0.9, drag: 2, style: 'mist' });
+          if (h.surface === 'frost') {
+            this.fx.particles?.burst(q,3,{speed:1.1,direction:UP,spread:1.6,color:h.color,size:.07,sizeEnd:.015,ttl:.7,gravity:1.7,style:'spark'});
+          } else if (h.surface !== 'toll') {
+            const shade = h.surface === 'shadow' ? '#352c45' : '#60523e';
+            this.fx.mist?.emit({x:q.x,y:q.y,z:q.z,vx:Math.cos(a)*2,vy:.8,vz:Math.sin(a)*2,color:new THREE.Color(shade),size:.7,sizeEnd:1.6,alpha:.3,ttl:.9,drag:2,style:'mist'});
+          }
         }
         if (!h.hit && radius >= d) { h.hit = true; this.damage(h.damage, 'shockwave', h.origin); }
       } else if (h.kind === 'spikes') {
         const front = h.age * h.speed;
-        h.spikes!.forEach((s, k) => {
-          const along = (k + 1) * 1.1;
-          const rise = THREE.MathUtils.clamp((front - along) * 3, 0, 1) * (1 - THREE.MathUtils.clamp((h.age - h.life + 0.6) / 0.6, 0, 1));
-          s.position.y = s.userData.base + rise * 2.2;
-          if (rise > 0 && rise < 0.2 && Math.random() < 0.3) this.groundBurst(s.position.clone(), h.color, 0.25);
-        });
-        if (!h.hit && front >= h.reach) { h.hit = true; this.damage(h.damage, 'spikes', h.origin); }
+        const retract = THREE.MathUtils.smoothstep(h.age, h.life-.62, h.life);
+        for (const s of h.spikes!) {
+          const phase = front - s.userData.along;
+          const rise = THREE.MathUtils.smoothstep(phase,-1.2,.32)*(1-retract);
+          s.visible = rise > .04;
+          s.position.y = s.userData.base - (1-rise)*2.1*s.scale.y - .08;
+          s.morphTargetInfluences![0] = THREE.MathUtils.smoothstep(phase,-.2,2.5)*(1-.6*retract);
+        }
+        if (!h.hit) {
+          const x = this.camera.position.x-h.origin.x, z = this.camera.position.z-h.origin.z;
+          const along = x*h.dir.x+z*h.dir.z, across = x*h.dir.z-z*h.dir.x;
+          if (along >= -.45 && along <= h.reach+.65 && Math.abs(across) <= .72 &&
+              front >= along && front-h.speed*dt < along+.45) {
+            h.hit = true;
+            this.damage(h.damage,'spikes',h.origin);
+          }
+        }
       }
       if (h.age >= h.life + (h.kind === 'spikes' ? 0 : 0.05)) {
         this.disposeHazard(h);
@@ -1673,7 +1781,7 @@ export class Encounter {
     hazard.object.removeFromParent();
     hazard.object.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
-      if (object.geometry !== this.ringGeometry && object.geometry !== this.spikeGeometry) object.geometry.dispose();
+      if (object.geometry !== this.ringGeometry && object.geometry !== this.growthModels.get('hand') && object.geometry !== this.growthModels.get('root')) object.geometry.dispose();
       (object.material as THREE.Material).dispose();
     });
   }
@@ -1703,7 +1811,9 @@ export class Encounter {
     this.disposed = true;
     this.summons.dispose();
     this.indicators.dispose();
-    this.spikeGeometry.dispose();
+    for (const model of this.projectileModels.values()) disposeGroup(model);
+    this.projectileModels.clear();
+    for (const geometry of this.growthModels.values()) geometry.dispose();
     this.ringGeometry.dispose();
     for (const m of this.shared) m.dispose();
     this.scene.remove(this.group);

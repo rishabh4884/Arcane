@@ -11,7 +11,7 @@ import { screech } from './fx/screech.ts';
 import { thornsnare } from './fx/thornsnare.ts';
 import { tidecaller } from './fx/tidecaller.ts';
 import { wispSwarm } from './fx/wisps.ts';
-import { Trail, WHITE, clamp01, easeOutBack, easeOutCubic, glowSprite, ringTexture } from './vfx.ts';
+import { Trail, WHITE, clamp01, easeOutBack, easeOutCubic, ringTexture } from './vfx.ts';
 
 /**
  * THE NEWER SPELLS
@@ -135,19 +135,13 @@ function sunflare(origin: THREE.Vector3, color: THREE.Color, ctx: SpellContext):
   const group = new THREE.Group();
   group.name = 'Sunflare';
   const at = origin.clone();
-  const bloom = glowSprite(color.clone().lerp(WHITE, 0.75), 0.1, undefined, 0);
-  bloom.position.copy(at);
-  group.add(bloom);
   return animate(group, 1.6, (_t, age) => {
     const gather = clamp01(age / 0.25);
     const fade = clamp01((age - 0.25) / 1.35);
-    bloom.scale.setScalar(0.2 + gather * 0.5 + easeOutCubic(fade) * 16);
-    bloom.material.opacity = gather * (1 - fade) ** 2;
     ctx.illuminate?.(0, at, color, 5 * gather * (1 - fade) ** 2, 42);
   }, 0.25, () => {
-    ctx.screen?.flash('#fff5d5', 0.75);
+    ctx.screen?.sunflare?.();
     ctx.light?.(at, color, 26, 1.15, 45);
-    ctx.particles?.burst(at, 30, { speed: 4.5, color, size: 0.1, sizeEnd: 0.018, ttl: 1.05, drag: 0.75, style: 'glow' });
   });
 }
 

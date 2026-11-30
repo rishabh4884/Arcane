@@ -45,7 +45,7 @@ export async function artReview(world: World): Promise<void> {
   for (const [key, design] of Object.entries(DESIGNS)) figures.append(new Option(design.name, `figure:${key}`));
   const props = document.createElement('optgroup'); props.label = 'Living props and attacks';
   props.append(new Option('Lantern-flower', 'prop:flower'));
-  for (const style of ['ember','bile','boulder','lantern','moth','pale','cold','star','wisp']) props.append(new Option(`${style} attack`, `projectile:${style}`));
+  for (const style of ['ember','bile','venom','boulder','lantern','moth','pale','cold','star','wisp']) props.append(new Option(`${style} attack`, `projectile:${style}`));
   select.append(sets, scenes, figures, props, spells);
   const time = document.createElement('input');
   time.type = 'range'; time.min = '0'; time.step = '0.01';

@@ -6,6 +6,7 @@ import { flap, mothWing, quadruped, serpent } from './creatures.ts';
 import { Sculpt } from '../rig/Sculpt.ts';
 import { BodyProxy, drape, RadialHull, union, vAtHeight } from '../rig/Cloth.ts';
 import { BRAMBLE_GOBLIN } from './spirits.ts';
+import { heraldVestments, heraldSleeves } from './heraldVestments.ts';
 import { stagHideGeometry } from './stagHide.ts';
 
 /**
@@ -166,6 +167,16 @@ export const FENWYRM: Design = {
         { color: '#4b5a33', shade: '#232b18', surface: 'hair', bones: [z > 0.3 ? 'spine' : z > -0.5 ? 'hips' : 'tail1'] });
     }
   },
+  fall({rig, progress}) {
+    const weight = smooth(0,.76,progress);
+    // Roll the raised throat onto its cheek. The tail comes to rest last.
+    rig.rot('hips',0,.15*weight,.07*weight)
+      .rot('spine',.22*weight,-.24*weight,.25*weight)
+      .rot('chest',.42*weight,.28*weight,.31*weight)
+      .rot('neck',.24*weight,-.22*weight,.32*weight)
+      .rot('jaw',.09*weight).rotPair('frill',.16*weight,.58*weight);
+    TAIL.forEach((bone,i) => rig.rot(bone,0,(i<2 ? -.39 : .41)*smooth(.05+i*.055,.7+i*.05,progress)));
+  },
   animate(a: Anim) {
     const r = a.rig;
     // S-curves run down the body: it always moves a little side to side, even when it holds still.
@@ -196,6 +207,7 @@ const BONE = '#d8ceb6', BONE_DARK = '#7d6f58', COLDFIRE = '#8fdcff';
 
 export const HOLLOW_STAG: Design = {
   kind: 'stag', name: 'The Hollow Stag', height: 4.0, radius: 1.1, turnRate: 2.6, stride: 3.4, pace: 1.6,
+  gallopStride:5.7,
   eye: '#a8e8ff', eyeAngry: '#ffffff', edge: '#9fe8ff', mist: 0.6,
   stiffness: { antlerL: 12, antlerR: 12, hide: 5, hideL: 4, hideR: 5.2, tail: 6 },
   castBone: 'head', coreBone: 'chest',
@@ -343,6 +355,12 @@ export const HOLLOW_STAG: Design = {
     const galloping = charging || a.speed > 3.1;
     quadruped(a, { stride: galloping ? 0.86 : 0.46, knee: galloping ? 1.15 : 0.75, bob: galloping ? 0.19 : 0.055, gallop: galloping ? 1 : 0, measured: true });
     const footfall = a.phase * TAU;
+    if(galloping){
+      const thrust=Math.sin(footfall-.8)*a.move;
+      r.rot('hips',-.105*thrust).rot('spine',.17*thrust).rot('chest',-.12*thrust)
+        .rot('hideL',.11*Math.sin(footfall-1.31)*a.move)
+        .rot('hideR',.09*Math.sin(footfall-1.52)*a.move);
+    }
     r.rot('neck', Math.cos(footfall + 0.5) * (galloping ? 0.19 : 0.055) * a.move);
     r.rot('head', -Math.cos(footfall + 0.73) * (galloping ? 0.12 : 0.035) * a.move);
     r.rot('hide', -0.26 * (galloping ? a.move : 0), 0, 0.04 * Math.sin(footfall) * a.move);
@@ -423,24 +441,13 @@ export const PALE_HERALD: Design = {
       b.part(tube([[x, 3.4, z], [x * 1.3, 2.6, z * 1.3], [x * 1.5, 1.7 + (i % 3) * 0.2, z * 1.5]], [0.03, 0.025, 0.004], { radial: 5, flatten: { axis: [x, 0, z], amount: 0.8 } }),
         { color: '#e2ddd2', shade: '#8f8a80', surface: 'cloth', bones: ['chest', 'spine', 'hips'] });
     }
-    // A tall bell-shaped hood ringed with little bells; under it, a blank porcelain mask.
-    b.part(lathe([[0.02, 4.55], [0.08, 4.4], [0.14, 4.15], [0.22, 3.95], [0.27, 3.78], [0.24, 3.62]], { segments: 24, closeTop: true, center: [0, 0, 0.04] }),
-      { color: '#bdb6a8', shade: PALE_DARK, surface: 'cloth', bones: ['head'] });
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU, x = Math.cos(a) * 0.27, z = 0.04 + Math.sin(a) * 0.27;
-      b.part(lathe([[0.004, 3.78], [0.02, 3.76], [0.03, 3.72], [0.033, 3.7]], { center: [x, 0, z], segments: 8, closeTop: true }), { color: '#9a8a5c', surface: 'metal', bones: ['head'] });
-    }
-    b.part(ellipsoid([0, 3.8, 0.13], [0.15, 0.2, 0.12], { deform: (d, p) => { if (d.z < 0) p.z *= 0.4; if (d.y < -0.5) p.x *= 0.8; } }),
-      { color: '#f3efe6', shade: '#b9b2a4', surface: 'bone', bones: ['head'] });
-    for (const s of [1, -1]) {
-      b.part(tube([[0.03 * s, 3.85, 0.245], [0.1 * s, 3.84, 0.23]], [0.008], { radial: 4 }), { color: '#08080a', surface: 'dark', bones: ['head'] });
-      b.part(ellipsoid([0.065 * s, 3.848, 0.245], [0.008, 0.006, 0.004]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes'] });
-    }
-    b.part(tube([[0, 3.7, 0.245], [0, 3.62, 0.2]], [0.004], { radial: 4 }), { color: '#6a655c', surface: 'dark', bones: ['head'] });
-    // Long thin arms in long sleeves; grey hands.
-    b.pair(tube([[0.3, 3.34, 0.02], [0.5, 2.75, 0.12], [0.55, 2.28, 0.3]], [0.1, 0.09, 0.12], { radial: 10, capEnd: false }),
-      { color: PALE, shade: '#7a756c', surface: 'cloth', bones: ['shoulderL', 'elbowL', 'wristL', 'chest'] });
-    b.pair(ellipsoid([0.56, 2.14, 0.33], [0.04, 0.06, 0.03]), { color: '#9d978b', surface: 'bone', bones: ['handL'] });
+    heraldVestments(b);
+    heraldSleeves(b);
+    // The narrow forearm runs inside the open cuff and into the heel of the
+    // hand, even when the bracing wrist folds back under his weight.
+    b.pair(tube([[.54,2.43,.25],[.55,2.27,.30],[.554,2.19,.32],[.56,2.11,.34]],
+      [.054,.045,.043,.05],{radial:10}),{color:'#978578',shade:'#64595a',surface:'skin',bones:['wristL','handL']});
+    b.pair(ellipsoid([0.56, 2.14, 0.33], [0.061, 0.083, 0.038]), { color: '#ae9c89', surface: 'skin', bones: ['handL'] });
     // The taper of each phalanx carries through the knuckle as it curls round a cord.
     for(const [i,dx] of [-0.047,-0.016,0.016,0.045].entries()){
       const x=0.56+dx, length=[0.15,0.17,0.145,0.11][i];
@@ -453,13 +460,6 @@ export const PALE_HERALD: Design = {
     b.pairBone('thumbL','handL',[.52,2.15,.34],[.487,2.07,.40]);
     b.pair(tube([[.53,2.15,.34],[.49,2.11,.36],[.479,2.05,.39]],[.022,.017,.009],{radial:7}),
       {color:'#b9aea0',surface:'bone',bones:['thumbL']});
-    // The staff and its great bell.
-    b.part(tube([[-0.56, 1.2, 0.34], [-0.57, 3.0, 0.38], [-0.58, 4.62, 0.42]], [0.03, 0.028, 0.025], { radial: 7, wobble: 0.1 }), { color: '#3b3229', surface: 'bark', bones: ['staff'] });
-    b.part(tube([[-0.58, 4.62, 0.42], [-0.58, 4.66, 0.5], [-0.58, 4.58, 0.56]], [0.022, 0.02, 0.015], { radial: 6 }), { color: '#3b3229', surface: 'bark', bones: ['staff'] });
-    b.part(lathe([[0.02, 4.56], [0.09, 4.52], [0.13, 4.4], [0.16, 4.22], [0.21, 4.12], [0.215, 4.1]], { center: [-0.58, 0, 0.58], segments: 22, closeTop: true }),
-      { color: '#8f7d50', shade: '#4a3e24', surface: 'metal', bones: ['bell'] });
-    b.part(ellipsoid([-0.58, 4.12, 0.58], [0.15, 0.02, 0.15]), { color: '#0b0a08', surface: 'dark', bones: ['bell'] });
-    b.part(ellipsoid([-0.58, 4.08, 0.58], [0.035, 0.05, 0.035]), { color: '#d8e8ff', surface: 'glow', glow: 0.6, bones: ['bell'] });
   },
   animate(a: Anim) {
     const r = a.rig;
@@ -557,18 +557,38 @@ export const MOTH_MATRON: Design = {
     }
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
+      const rib = 'cageRib' + i;
+      b.bone(rib, 'cage', [0,2.19,.72], [.34*Math.cos(a),2.55,.72+.34*Math.sin(a)]);
       const pts: V3[] = [];
       for (let k = 0; k <= 8; k++) { const t = (k / 8) * Math.PI; pts.push([Math.cos(a) * Math.sin(t) * 0.34, 2.55 + Math.cos(t) * 0.36, 0.72 + Math.sin(a) * Math.sin(t) * 0.34]); }
-      b.part(tube(pts, [0.018], { radial: 5, segments: 24 }), { color: '#d0c6ad', shade: '#7d7058', surface: 'bone', bones: ['cage'] });
+      b.part(tube(pts, [0.018], { radial: 5, segments: 24 }), { color: '#d0c6ad', shade: '#7d7058', surface: 'bone', bones: [rib] });
     }
+    let lamp = 0;
     for (const [x, y, z, c] of [[0.08, 2.6, 0.75, '#ffd27a'], [-0.1, 2.48, 0.68, '#9fe8ff'], [0.0, 2.7, 0.62, '#ffb3e6'], [-0.05, 2.5, 0.85, '#d4ff9a'], [0.12, 2.42, 0.66, '#ffffff']] as const) {
-      b.part(ellipsoid([x, y, z], [0.055, 0.055, 0.055]), { color: c, surface: 'glow', glow: 0.95, bones: ['cage'] });
+      const bone = 'cageLight' + lamp++;
+      b.bone(bone, 'cage', [x,y,z]);
+      b.part(ellipsoid([x, y, z], [0.055, 0.055, 0.055]), { color: c, surface: 'glow', glow: 0.95, bones: [bone] });
     }
     // Vast wings with staring eyes.
     b.pair(mothWing([0.18, 3.55, -0.2], 3.3, 1.7, 0.1, true), { color: '#6f6555', shade: '#26221d', surface: 'wing', bones: ['wingL'] });
     b.pair(mothWing([0.16, 3.1, -0.22], 2.4, 1.4, 0.6, false), { color: '#5a5145', shade: '#201c18', surface: 'wing', bones: ['hwingL'] });
   },
+  fall({rig, progress}) {
+    const sink = smooth(0,.55,progress), fold = smooth(.16,.85,progress);
+    rig.pos('hips',.17*sink,-.96*sink,.13*sink).rot('hips',.20*sink,0,-.22*sink)
+      .rot('spine',.29*sink,.11*sink).rot('neck',.22*fold).rot('head',.18*fold,-.13*fold)
+      .rot('tail1',-.32*sink).rot('tail2',-.36*sink,.22*fold)
+      .rot('wingL',0,-.45*fold,-.74*fold).rot('wingR',0,.59*fold,.46*fold)
+      .rotPair('hwing',.24*fold,-.28*fold,-.52*fold)
+      .rotPair('shoulder2',-.36+.28*fold,0,.35*fold).rotPair('elbow2',-.63+.45*fold)
+      .rotPair('shoulder',-.20+.25*fold,0,.25-.28*fold).rotPair('elbow',-.4+.24*fold);
+    for (let i=0;i<8;i++) {
+      const angle = i*TAU/8, open = smooth(.34+.014*i,.77+.012*i,progress);
+      rig.rot('cageRib'+i,.93*Math.sin(angle)*open,0,-.93*Math.cos(angle)*open);
+    }
+  },
   animate(a: Anim) {
+    if (a.pose === 'dead') return;
     const r = a.rig;
     const p = a.progress, c = smooth(0, 0.7, p), hit = smooth(0, 0.3, p);
     const flaring = a.pose === 'windup' && (a.attack === 'brood' || a.attack === 'dust');
@@ -831,6 +851,22 @@ export const WIDOW: Design = {
           b.pair(tube([[x, y + 0.04, zz], [x + 0.05, y + 0.16, zz - 0.07]], [0.012, 0.001], { radial: 3, segments: 3 }), { color: '#5a4e5e', surface: 'hair', bones: [bone] });
         }
       }
+    }
+  },
+  fall({rig, progress}) {
+    const weight=smooth(0,.82,progress);
+    rig.pos('hips',.18*weight,-1.01*weight,0)
+      .rot('hips',-.13*weight,.08*weight,-.22*weight)
+      .rot('abd',-.19*weight).rot('spine',.40*weight,0,-.29*weight)
+      .rot('chest',.29*weight).rot('neck',.14*weight);
+    for (const leg of LEGS) {
+      const left=smooth(.035*leg,.43+.06*leg,progress);
+      const right=smooth(.13+.035*leg,.54+.06*leg,progress);
+      // One flank takes her weight first. The opposite claws draw inward afterwards.
+      rig.rot('leg'+leg+'L',0,(leg-2.5)*.15*left,-.58*left)
+        .rot('knee'+leg+'L',0,.14*left,1.25*left)
+        .rot('leg'+leg+'R',0,(2.5-leg)*.20*right,.35*right)
+        .rot('knee'+leg+'R',0,-.12*right,-1.17*right);
     }
   },
   animate(a: Anim) {
@@ -1184,13 +1220,19 @@ export const EGG: Design = {
       p.x *= 1 - 0.2 * d.y;
       p.z *= 1 - 0.2 * d.y;
     } }), { color: '#dfd0b1', shade: '#8f7167', surface: 'bone', bones: ['shell'] });
-    for (let k = 0; k < 6; k++) {
-      const strand: V3[] = Array.from({ length: 25 }, (_, i) => {
-        const a = i / 24 * TAU, y = (k - 2.5) * 0.15 + 0.07 * Math.sin(2 * a + k);
-        const r = Math.sqrt(1 - y * y) * (1 - 0.2 * y);
-        return [0.423 * r * Math.cos(a), 0.55 + 0.55 * y, 0.394 * r * Math.sin(a)];
-      });
-      b.part(tube(strand, [0.009], { radial: 4, segments: 32 }), { color: k % 2 ? '#eee6cc' : '#98776c', surface: 'thread', bones: ['shell'] });
+    // Silk runs from the gathered crown down to the clutch. Short branching
+    // fibres break the seam without giving the egg a stack of equatorial rings.
+    const silk = (azimuth:number, latitude:number):V3 => {
+      const y=Math.sin(latitude), r=Math.cos(latitude)*(1-.2*y);
+      return [.427*r*Math.cos(azimuth),.55+.553*y,.398*r*Math.sin(azimuth)];
+    };
+    for(let k=0;k<7;k++){
+      const turn=k*2.4, seam:V3[]=[];
+      for(let j=0;j<=18;j++){
+        const u=j/18;
+        seam.push(silk(turn+.48*Math.sin(u*3.4+k)+.35*u,1.41-u*(2.1+(k%3)*.19)));
+      }
+      b.part(tube(seam,[.008,.013,.005],{radial:5}),{color:'#d4c3a7',shade:'#ab9591',surface:'thread',bones:['shell']});
     }
   },
   animate(a) {

@@ -53,7 +53,10 @@ export function groundData(sites: readonly TreeSite[] = forestLayout()): GroundD
     c.lerp(moss, Math.max(0, 1 - near * 0.9) * 0.85);
     c.lerp(trampled, clearing * 0.7);
     c.lerp(soil, path * 0.75);
-    const v = 0.85 + rnd() * 0.15;
+    // Cold leaf mould darkens the contact beneath the outward sweep of the roots.
+    const rootPocket = (1-smooth(near,.28,1.16))*(.74+.26*wave(x,z,.94));
+    c.lerp(humus,rootPocket*.62);
+    const v = (.85 + rnd()*.15)*(1-.27*rootPocket);
     colors.set([c.r * v, c.g * v, c.b * v], k * 3);
   }
   const index = new Uint32Array(seg * seg * 6);

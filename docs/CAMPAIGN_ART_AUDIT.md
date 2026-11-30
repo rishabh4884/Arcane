@@ -1,0 +1,92 @@
+# Hushwood campaign art audit
+
+Baseline reviewed on 30 November 2026 at 5183285. The primary reference is the mature, painted woodland episode in the art bible. The clean color masses on the cast are part of that reference.
+
+## Coverage
+
+The local WebGL review advanced all 27 scene timelines chronologically at 24 simulation steps per second, rendered four representative frames per timeline, repeated eight farewells at their actual encounter marks and sampled 21 close-up acting and prop beats. It visited the 48 trail anchors and compared their camera positions in reverse. Forward and reverse matched. The creature trial pass advanced every one of the 16 designs through its first listed attack and captured five poses. The egg is a passive prop. The two secret sequences were sampled at 12 times altogether. All five distinct sound cues produced a Web Audio signal. These samples establish pose and placement evidence. Hardware tracking latency, speaker mix, subjective playback smoothness and GPU frame time on players' devices require separate measurement.
+
+| Sequence or place | Observation and consequence |
+| --- | --- |
+| Intro, Tuck, flowers, name, Kindler | The hands and warm flower give the player a recognizable body. An open foreground and a centered glow recur across otherwise different dramatic beats. The brightest Kindler close-up fills most of the frame. Preserve the bright-light warning and reduced-motion controls. |
+| Gorrik's empty bowls and farewell | The bowls make his motive readable. At 5.3 seconds a foreground boulder competes with his knees in the live encounter. |
+| Matron, Matron's fall | Her wings read cleanly from above the cauldron. At 16.2 seconds in the mapped farewell a foreground trunk crosses the view toward the departing lights. |
+| Grael, his memory, old fall and active gift | The scripted clearing shows the outstretched player palm. On the trail at 1.8, 7.5 and 13.1 seconds the tree beside the lens dominates the blossom, roots and hand. The spawn mark and script are identical throughout this comparison. |
+| Widow, brood memory, old fall and active gift | The eggs and transfer are present. The Widow holds an arched, symmetrical stance through much of the death scene. Her rear abdomen and front legs need different support and timing. Her eggs read as striped stones when small. |
+| Fenwyrm and Hollow Stag farewells | The serpent uses the water spell mesh and gets pulled back. Its corpse nearly disappears into the terrain. The Stag's antler silhouette and its rise from the body are legible. Keep the horse-sized body and spirit on the same mark during the rise. |
+| Herald's memory and last toll | The skyward shot contains stars and moonlight. In the prone sequence the head lifts, the left hand braces and the right catches the cord. The 24/60 fps contact test is a valuable regression check. |
+| Warden, keepers' memory, gathering, light-hunger, king, ending | The raised light and chest transfer read in close-up. In the live ending the trunk intersects the King's shot around 5 seconds and the slope conceals parts of the restoration around 21 seconds. The massed flower field samples the original clearing's height even when staged on a different hillside. |
+| Trail 1–10, 11–22, 23–33, 34–48 | Geography is repeatable both ways. Across different soils the tread repeats the same soft sine-wave mark. Loom mushrooms look like flat pale disks. Huts and webs can be seen between nearby arms of the path. An object seen through a gap is consistent with the map, so keep the distant landmarks as bearings. |
+| Goblin, root, hollow, wraith, mossling, thornback, moth | Mass and attack scale differ. The hovering moth starts clipped by the upper frame in its trial. Thornback fills the frame on contact, as expected for a charge. |
+| Gorrik, Fenwyrm, Stag, Herald, Matron, Grael, Widow, egg and King | Gorrik's club and Grael's overhead reach silhouette clearly. The stationary trial framing favors upright bodies over flying creatures. The front view foreshortens the serpent. Attacks must stay aimable at their existing gameplay range. |
+| Meteor and fissure | Purple vapor and the howl arrive on their own beats. Invoking both in the same part of the trail can put the fissure and the emerging heads inside the previous meteor. Both effects must leave room for the other's aftermath. |
+| Forest air and light | Fog occupies fixed upright sheets across the negative-Z side of the map. The two clearing shafts turn broadside to the original arrival point. Looking across the route flattens those cues. |
+
+## Why the last passes missed these shots
+
+The camera solver tests the fallen actor's center at camera keys. It ignores the scripted gaze, the travel between keys and the geometry of a tree's roots. Navigation cylinders describe clearance for movement. They do a poor job of describing what the lens sees. Animation has a similar mismatch. The generic death pose bends a biped's spine and knees after the creature-specific acting has run. When the body has eight legs or a chain for a spine, those corrections can undermine a deliberate pose. The original forest and the first shader budgets assumed one casting view. Shot previews in that clearing, tests of event timing and a successful build all miss failures which depend on the actual slope, facing direction and preceding encounter.
+
+## Implementation order and acceptance
+
+1. Select a farewell orientation using the authored gaze and intervening camera positions. Include nearby rendered trunks, rocks and solid landmark geometry, terrain and enough lateral margin to see a subject's silhouette. Bound the search to scene entry. Preserve the fallen mark and the camera-attached hand. Plant the ending field on the local stage height. Compare the same eight deaths, especially Grael's palm and the King's first kneel and return of the flowers.
+2. Fit flying actors within the trial view without changing campaign combat range, health or targeting. Give the Widow a weighted folded posture and the Fenwyrm a grounded lateral rest. Check them from close up and in the live death shots, then rerun Herald contact and encounter regressions.
+3. Paint distinct stationary marks into the trail, with more broken edges and changes of soil along the walk. Give the fungus a stem, domed cap, folded underside and a quiet palette. Check near, grazing-angle and reverse views. Retain the fissure opening through the tread.
+4. Give fog banks thickness in all viewing directions, distribute them across the journey and orient volumetric shafts to the moon. Preserve occlusion, fight visibility and reduced motion. Inspect the route in both directions and the flat horizon in the Herald shot. Keep atmospheric costs bounded.
+5. Separate the meteor landing from an existing fissure and the fissure from an existing meteor. Check both activation orders, event cues, damage immunity and continued traversal.
+6. Run the complete test suite and production build. Repeat the campaign, close-up and mechanical checks after integration. Record the limits of verification and the actual shipping commits.
+
+
+## Acting and contact pass
+
+The cast review uses a full windup, release and recovery for each creature at its trial distance. The close-up review follows the hand, cord, feet and face through the story beats. Movement has to communicate the following intentions with captions hidden.
+
+| Priority and performance | Current cause | Direction and acceptance check |
+| --- | --- | --- |
+| 1. Herald's final toll | Both early reaches use a similar miss offset, the hanging knot moves before he touches it, and a fixed left-palm constraint outlasts his effort. The bell and its clapper share a pivot. | Show an eye/head turn before the first lift. Miss once, brush the knot on the second reach, then close the fingers and take up slack. Separate the clapper's response from the swinging bell. On release, keep his palm on the soil while the supporting elbow yields and his train settles. Check the distance at the grip, the contact frame of the brush and the single audible toll. |
+| 2. Widow and brood | The storm caption describes shielding an egg. The pose mostly lowers the head and hips. | Put the wind against her back and the front of her hand against the actual shell. Let her wait for a response after the light goes out. Check that the claw stays at the shell through a held drawing. |
+| 3. Fenwyrm | The water spirit first appears along a line in authored space. Turning or lowering the corpse has little effect on its origin. | Trace the body from skull to tail at takeoff. Lead with the head and leave the tail behind. Let the tail catch first at the player's wrist, then let the head fight the current. Inspect the moment of separation and the last free joint. |
+| 4. Wanderer gathering the lights | The hips vibrate at a constant frequency during effort. Both arms lift together. The narrated second pull has little distinct weight or cost. | Start the pull from the leading wrist, let the first attempt give way, bend the knees and make the second attempt from planted feet. Follow the last lights with his gaze and close his fingers in sequence. Check the palm-to-light contact already established in the following scene. |
+| 5. Stag and the ground cast | Rush animation receives commanded speed even on a blocked or slowed step. The Stag cycles a walking stride length at full charge. A held drawing can persist into a new action and its sampling interval varies with display refresh. | Drive locomotion from measured displacement, lengthen the Stag's gallop as his hindquarters push and let his shoulders take the landing. Keep the first tell visible at common refresh rates. Check a rush at full speed and a charge stopped near the caster. |
+| 6. Attack contact and recovery | The combat clock releases melee damage as windup ends. Several bodies only start the forward stroke on that frame. The Gloom Moth goes straight from a folded dive into its usual hover. The Wraith's lantern arm resets after the throw. | Put the last part of the attacking motion into the existing tell so the blow reaches its terminal pose on the contact beat. Preserve the damage window and interrupt rules. Give the moth a braking beat and the lantern a delayed counter-swing. Watch the other trials through their own recoveries, including Gorrik's club, Grael's hands, the Mossling's jaw and Thornback's charge. |
+
+The first fix addresses contacts which a change of camera or shading cannot conceal. The next three depend on the final skinned pose and run after it is evaluated. The gait and attack work depends on preserving the encounter clock. Verify all three layers together on the mapped terrain. Preserve the legible Matron wing fan, the Stag's carried hide, the goblin's asymmetric rake and the authored silence around the last toll.
+
+## Ranged attacks at casting distance
+
+The Wraith trial shows a flat orange flame sliding toward the lens. The Widow throws the same green silhouette as the Fenwyrm, from her hand while her fangs are working. All three leave a luminous ribbon and break into sparks against wood. In the Matron farewell the five escaping moths are points of light. The returning veil starts far beyond the camera's sightline while the shot turns through the trees.
+
+1. Give the Wraith a tumbling, burning wick with a brass collar and cinder trail. Give the Fenwyrm a rolling curl of fen water, with a crest that stretches during flight. Launch a barbed silk spindle from the Widow's working fangs. Check the physical silhouettes head-on and obliquely, the launch and contact sounds, and hits against the ward, the ground and the player.
+2. Follow the first moth back from the Matron's cage until the veil lands on the player's finger. Stage Tuck beside the Matron and keep the passing moths inside the same camera arc. Check the full movement through the trees on the mapped battlefield.
+
+## Ground attacks on the trail
+
+The King’s grasp and Grael’s roots use one six-sided cone. The spike lane draws at the higher of its two endpoints, which leaves it hanging over dips. Its damage timer can fire even when the caster has left the marked lane. Each boss wave scales a horizontal ring around the attacker's elevation, so it can pass beneath uphill ground before reaching the player.
+
+Give Grael branching roots and the King jointed fingers that close as each wrist emerges. Plant and bend the warning along the slope, retain the marked destination at release, and check for a caster within the arriving front. Give the expanding waves a visible terrain-following crest and distinguish disturbed earth, frost and sound. Verify the tip and crest on the contact frame, a miss outside the lane and the return to bare ground after recovery.
+
+## Forest, perch and chapel
+
+The matched views at checkpoints 1 and 27 put a large, smooth root beside the player. Tree meshes are selected once relative to the original clearing. A distant tree can keep its 1,300-triangle silhouette when the player is standing at its feet. The paint distinguishes foliage from bark but gives rocks and the gate the same finish. At dawn the horizon and upper sky collapse into a yellow-green wash. The Herald sits above three plain swept tubes. At the chapel the arch is one smooth pipe, with gaps through the walls between identical blocks. From inside there is no clear evidence of how the arch carries weight or where the lost bell used to hang.
+
+1. Keep the trees on their authored marks. Bring the detailed meshes to the moving camera within a bounded draw budget and give bark, foliage and stone distinct, surface-anchored shapes in paint. Check near trunks in motion, including a reverse traversal and a side turn.
+2. Keep the Herald's sitting mark. Build up the branch collar and root flare, give the seated fork a compressed upper surface and retain clear sky along his gaze. Check the wide, seated and upward shots, as well as the same perch at the present-day encounter.
+3. Construct the chapel from battered piers, individual arch stones, bonded wall courses and remains of a bell frame. Carry wet staining, moss and a tide line around the inner faces. Inspect from both sides and from a passing player's height.
+4. Use a cooler overhead sky and directional warm horizon at dawn. Keep the night composition centered on the Herald's eyeline. Compare daylight and starlight at the same camera poses, then run the complete build, traversal and screen-space checks.
+
+## Where the trail doubles back and where a fight ends
+
+The nursery, orchard and antler landmarks currently appear on neighboring loops because the streaming test measures straight-line distance alone. The Herald's memory also looks past a permanent painted gate. Isolate the gate, the local perch and the surrounding landmarks in matching views before changing their construction. Keep web silk within the Widow's approach, nursery and departure. Let its edge strands thin continuously during either direction of travel. Give the bone orchard rooted, empty fruit trees and a history visible in the objects under them. Keep the Matron's individual suspension threads.
+
+The victory clock and the film currently own two different bodies. Keep the mortally struck boss in the encounter until the film takes ownership of its evaluated pose. Continue from the last position, orientation, scale and posture into the first authored action. Preserve the Herald's staff through his loss of balance, the last pull and his release. Check the actual killing blow, skips, court cleanup, reward and checkpoint transition for all eight bosses, including kills away from the middle of the road. Previewing a film from its first camera key cannot test this seam.
+
+## The Herald's face and the last grasp
+
+At the toll, the original hood encloses both eye slits. The oblique view shows a blank cone above a bright, straight sleeve. The scene computes an early glance toward the cord, but never applies it to a joint. At the final pull one cylinder reaches the knot while most of the fingers disappear inside the cuff. The staff's bell also inherits the entire tilt of the shaft on its walk.
+
+The Herald stays faceless, including when he looks up at the stars and makes his final reach. Keep the tall eight-bell cap and a deeply shadowed, pointed chin. The angle of his cap, the bracing arm and the timing of his fingers carry his attention and effort. Check beneath the brim from the low camera and in profile, and keep the single bell note aligned to the physical pull.
+
+## First passage into each chapter
+
+A 712-frame round trip through all 48 checkpoints at 800 × 450 exposed three long frames on the chapter boundaries. The throne built 66 ms of birches and standing stones before discarding them. The first approach to the coils took 42 ms to construct their mesh. After the geometry work moved behind loading, a 67 ms stall still recurred on entry to each new chapter. The renderer was uploading a 3072 × 1536 painting even though the travelling ground was shading entirely from its own surface colours.
+
+The trail now reuses its prepared landmarks and chapter dressing. A region painting is requested when a projected cutscene needs it. The matching round trip had a 16.8 ms 99th-percentile frame interval, down from 33.3 ms in the original capture. Landmark visibility matched on both legs. These timings describe local headless Chrome on the Mac.

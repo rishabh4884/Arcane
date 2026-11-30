@@ -65,11 +65,22 @@ export function trailPlants() {
       for(let j=0;j<5;j++){
         const a=turn+j*2.4,tx=x+Math.cos(a)*rng()*.43,tz=z+Math.sin(a)*rng()*.43;
         const h=scale*(.14+rng()*.27),r=h*(.72+rng()*.48),base=terrainHeight(tx,tz);
-        leaf(tx,base,tz,a,.035,h,.028,'#818276');
-        for(let k=0;k<8;k++){
-          const a0=k*Math.PI/4,a1=a0+Math.PI/4;
-          const edge=(v:number):Point=>[tx+Math.cos(v)*r,base+h+r*.17*Math.sin(v*3+turn),tz+Math.sin(v)*r];
-          tri([tx+r*.19,base+h+r*.59,tz],edge(a0),edge(a1),'#81998c',.73+.20*Math.cos(a0));
+        const lean=r*.15, crown:Point=[tx+lean,base+h+r*.50,tz];
+        const ring=(ang:number,span:number,lift:number):Point=>[
+          tx+lean+Math.cos(ang)*r*span,base+h+r*(lift+.09*Math.sin(ang*3+turn)*span),tz+Math.sin(ang)*r*span];
+        const stalk=(ang:number,top:boolean):Point=>[
+          tx+(top?lean:0)+r*.12*Math.cos(ang),base+(top?h:.005),tz+r*.12*Math.sin(ang)];
+        for(let k=0;k<10;k++){
+          const a0=k*Math.PI/5,a1=(k+1)*Math.PI/5;
+          const shade=.82+.16*Math.cos(a0+.68);
+          const shoulder=ring(a0,.58,.39),nextShoulder=ring(a1,.58,.39);
+          const lip=ring(a0,1,.015),nextLip=ring(a1,1,.015);
+          const top=stalk(a0,true),nextTop=stalk(a1,true),foot=stalk(a0,false);
+          tri(foot,top,nextTop,'#aa9278',shade);tri(foot,nextTop,stalk(a1,false),'#aa9278',shade);
+          tri(crown,shoulder,nextShoulder,'#938875',shade);
+          tri(shoulder,lip,nextLip,'#7e7666',shade);tri(shoulder,nextLip,nextShoulder,'#7e7666',shade);
+          const gill=ring((a0+a1)*.5,.89,-.09);
+          tri(top,lip,gill,'#b49a79',.67);tri(top,gill,nextLip,'#92785e',.63);tri(top,nextLip,nextTop,'#92785e',.64);
         }
       }
     }else{

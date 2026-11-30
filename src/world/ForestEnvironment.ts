@@ -166,7 +166,8 @@ export class ForestEnvironment {
         star*=(.93+.07*sin(uTime*(.55+h(cell+3.))+h(cell)*30.))*smoothstep(.035,.25,d.y);
         // Thin clouds drifting across, silvered where they pass the moon.
         vec2 cp=d.xz/max(d.y+.12,.05)*1.6+vec2(uTime*.012,uTime*.004);
-        float cloud=smoothstep(.45,.85,fbm(cp))*smoothstep(-.02,.25,d.y);
+        float cloudMass=fbm(cp);
+        float cloud=smoothstep(.45,.85,cloudMass)*smoothstep(-.02,.25,d.y);
         vec3 sky=c*mix(.72,1.0,smoothstep(-.12,.42,d.y));
         vec2 gas=vec2(d.x-d.z*.34,d.y)*4.2;
         float billow=fbm(gas+vec2(.7,1.4));
@@ -180,8 +181,13 @@ export class ForestEnvironment {
         sky=mix(sky,mix(vec3(.05,.07,.08),vec3(.32,.38,.44),clamp(halo*3.,0.,1.)),cloud*.65);
         // Dawn belongs to the same painted air as the trees and cast, including sky newly exposed
         // by a travelling camera. Clouds remain broad shapes; no foreground is baked into them.
-        vec3 daylight=mix(mix(uAir,uLitColor*.85,.55),uAir*.95,smoothstep(-.1,.8,d.y));
-        daylight=mix(daylight,uLitColor*.92,cloud*.22);
+        float sunward=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
+        vec3 horizon=mix(uAir*.79+vec3(.045,.055,.085),uLitColor*vec3(.89,.72,.56),sunward*sunward);
+        vec3 zenith=mix(uAir,vec3(.18,.35,.51),.81);
+        vec3 daylight=mix(horizon,zenith,smoothstep(-.05,.78,d.y));
+        float cloudBank=smoothstep(.40,.63,cloudMass)*smoothstep(-.08,.08,d.y);
+        float brightLip=1.-smoothstep(.00,.113,abs(cloudMass-.49));
+        daylight=mix(daylight,mix(vec3(.32,.38,.43),uLitColor*.86,brightLip*(.34+.64*sunward)),cloudBank*.51);
         daylight+=uLitColor*(disc*.6+halo*.24);
         sky=mix(sky,daylight,uDaylight);
         gl_FragColor=vec4(sky,1.0);
@@ -309,6 +315,8 @@ export class ForestEnvironment {
     this.painted?.setTint(this.paintTint);
     void this.painted?.useRegion(key);
   }
+
+  get solidSet(): THREE.Object3D | undefined { return this.painted?.group ?? this.woodland?.group; }
 
   /** A cutscene's own painted backgrounds (none in the cut-out wood). */
   prepareShots(script: string): Promise<void> { return this.painted?.prepareShots(script) ?? Promise.resolve(); }

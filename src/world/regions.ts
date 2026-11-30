@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
+import { drownedChapel, heraldPerch } from './landmarkArt.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { INK } from './render/InkPaint.ts';
 import { MIST_TINT } from './LanternLighting.ts';
@@ -27,13 +28,13 @@ import { glowSprite } from './vfx.ts';
 export type RegionKey = 'edge' | 'fen' | 'deeps' | 'throne' | 'dawn';
 export type SetPiece =
   | 'stile' | 'market' | 'warcamp' | 'bower' | 'chapel' | 'coils' | 'heartwood' | 'gallery' | 'lanterns' | 'coldfire'
-  | 'orchard' | 'webs' | 'antlerhall' | 'loom' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
+  | 'orchard' | 'antlerhall' | 'loom' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
 
 export interface RegionSpec { key: RegionKey; depth: number; set?: SetPiece; seed: number; route?: 'aisle' | 'grove' | 'canopy' }
 
 const SETS: Partial<Record<number, SetPiece>> = {
   5: 'stile', 8: 'market', 9: 'warcamp', 10: 'bower', 15: 'chapel', 19: 'coils', 20: 'heartwood', 22: 'gallery',
-  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 27: 'webs', 29: 'antlerhall', 30: 'loom', 33: 'bellfields', 35: 'origin', 36: 'lastflower', 39: 'bellfields', 40: 'throne',
+  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 29: 'antlerhall', 30: 'loom', 33: 'bellfields', 35: 'origin', 36: 'lastflower', 39: 'bellfields', 40: 'throne',
 };
 const CHAPTER_REGION: Record<number, RegionKey> = { 1: 'edge', 2: 'fen', 3: 'deeps', 4: 'throne' };
 
@@ -103,15 +104,15 @@ function rough(g: THREE.BufferGeometry, amp: number, freq: number, stretch = 1):
 }
 
 /** A point in a ring around the clearing, clear of the caster and (for tall things) of the lanes. */
-function ringPoint(rng: () => number, rMin: number, rMax: number, tall: boolean): THREE.Vector3 {
+function ringPoint(rng: () => number, rMin: number, rMax: number, tall: boolean, ground = terrainHeight): THREE.Vector3 {
   for (let k = 0; k < 40; k++) {
     const a = rng() * Math.PI * 2, r = rMin + rng() * (rMax - rMin);
     const x = CENTRE.x + Math.cos(a) * r, z = CENTRE.z + Math.sin(a) * r;
     if (Math.hypot(x, z - 17) < 6) continue;
     if (tall && Math.abs(x) < 7 && z > -26 && z < 16) continue;
-    return new THREE.Vector3(x, terrainHeight(x, z), z);
+    return new THREE.Vector3(x, ground(x, z), z);
   }
-  return new THREE.Vector3(18, terrainHeight(18, -12), -12);
+  return new THREE.Vector3(18, ground(18, -12), -12);
 }
 
 /** Rows flanking the clearing on both sides, where tall props frame the fight without hiding it. */
@@ -152,8 +153,18 @@ export class Regions {
   private readonly routeObstacles: Obstacle[] = [];
   readonly group = new THREE.Group();
   private current = '';
+  private borrowed?: Regions;
   private animated: Array<(t: number, dt: number) => void> = [];
   private time = 0;
+  private nurserySilk?: { lattice:THREE.LineBasicMaterial; leads:THREE.LineBasicMaterial; remnants:THREE.LineBasicMaterial };
+
+  setNurserySilk(offset:number):void {
+    if(!this.nurserySilk)return;
+    const distance=Math.abs(offset), fade=1-THREE.MathUtils.smoothstep(distance,1.04,1.49);
+    this.nurserySilk.lattice.opacity=.37*(1-THREE.MathUtils.smoothstep(distance,.18,.84));
+    this.nurserySilk.leads.opacity=.39*fade*(1-THREE.MathUtils.smoothstep(offset,.1,.74));
+    this.nurserySilk.remnants.opacity=.32*fade*THREE.MathUtils.smoothstep(offset,-.72,-.12);
+  }
 
   constructor(private readonly env: ForestEnvironment, private readonly particles: ParticleSystem, private readonly mist: ParticleSystem) {
     this.group.name = 'Region';
@@ -161,9 +172,9 @@ export class Regions {
 
   get key(): string { return this.current; }
 
-  apply(spec: RegionSpec): void {
+  apply(spec: RegionSpec, prepared?: Regions): void {
     const id = `${spec.key}:${spec.set ?? ''}:${spec.seed}:${spec.route ?? ''}`;
-    if (id === this.current) return;
+    if (id === this.current && prepared === this.borrowed) return;
     this.clear();
     this.current = id;
     const look = LOOKS[spec.key];
@@ -173,44 +184,67 @@ export class Regions {
     for (const [k, c] of Object.entries(look.light)) (FIGURE_LIGHT as Record<string, { value: THREE.Color }>)[k].value.set(c);
     // In the painted Edge, figures sink into the painting's own air.
     if (PAINTED_WORLD && spec.key === 'edge') FIGURE_LIGHT.uAir.value.set('#3e5a56');
-    const rng = mulberry(spec.seed);
-    const build = { edge: this.edge, fen: this.fen, deeps: this.deeps, throne: this.throne, dawn: this.dawn }[spec.key];
-    build.call(this, rng, spec.depth);
-    if (PAINTED_WORLD) {
-      // Each region is painted, its dressing in the painting: the built props step aside, the living
-      // things (glowworms, butterflies, the emitters) stay.
-      this.dropProps();
-      this.env.paintRegion(spec.key, darken);
-    }
+    if (PAINTED_WORLD) this.env.paintRegion(spec.key, darken);
     // The mist takes the region's air: near-black teal in the Deeps, warm and pale at dawn.
     MIST_TINT.value.set(MIST_TINTS[spec.key]);
     // Figures and props are drawn in the region's light.
     const ink = INK_LIGHT[spec.key];
     INK.uLitColor.value.set(ink[0]); INK.uMidColor.value.set(ink[1]); INK.uShadeColor.value.set(ink[2]); INK.uRimColor.value.set(ink[3]);
     INK.uDaylight.value = spec.key === 'dawn' ? 1 : 0;
+    if (prepared) {
+      this.borrowed = prepared;
+      this.group.add(prepared.group);
+    } else {
+      this.buildDressing(spec);
+    }
+  }
+
+  /** Build the fixed chapter scenery while the loading image is up. Lighting
+   * belongs to the currently visible region and is only applied on entry. */
+  buildDressing(spec: RegionSpec): void {
+    const rng = mulberry(spec.seed);
+    // Pure painted backdrops have their water, reeds and birches in the painting.
+    // Named sets and cut-out mode still run the original seeded layout in full.
+    const backdrop = PAINTED_WORLD && !spec.set && !spec.route;
+    if (backdrop && spec.key === 'throne') this.ashFall();
+    else if (backdrop && spec.key === 'fen') this.fenLights();
+    else {
+      const build = { edge: this.edge, fen: this.fen, deeps: this.deeps, throne: this.throne, dawn: this.dawn }[spec.key];
+      build.call(this, rng, spec.depth);
+      if (PAINTED_WORLD) this.dropProps();
+    }
     if (spec.set) this.set(spec.set, rng);
     if (spec.route) this.trail(spec, spec.route, rng);
     if (DRAWN_LOOK) drawn(this.group);
   }
 
   placeLandmark(piece:SetPiece, seed:number, matrix:THREE.Matrix4):void {
-    this.set(piece,mulberry(seed));
+    // Props are authored in clearing coordinates. Sample the terrain under
+    // each final footprint, including the scale of pocket-sized landmarks.
+    const m=matrix.elements;
+    const ground=(x:number,z:number)=>(terrainHeight(m[0]*x+m[8]*z+m[12],m[2]*x+m[10]*z+m[14])-m[13])/m[5];
+    this.set(piece,mulberry(seed),ground);
     if (DRAWN_LOOK) drawn(this.group);
     this.group.applyMatrix4(matrix);
   }
 
   update(dt: number): void {
+    this.borrowed?.update(dt);
     this.time += dt;
     for (const fn of this.animated) fn(this.time, dt);
   }
 
   clear(): void {
+    // Prepared chapters belong to the trail for the life of the world.
+    this.borrowed?.group.removeFromParent();
+    this.borrowed = undefined;
     for (const obstacle of this.routeObstacles) {
       const index = this.env.obstacles.indexOf(obstacle);
       if (index >= 0) this.env.obstacles.splice(index, 1);
     }
     this.routeObstacles.length = 0;
     this.animated = [];
+    this.nurserySilk=undefined;
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.LineSegments) {
         o.geometry.dispose();
@@ -436,6 +470,10 @@ export class Regions {
     }
     this.merged(trunks, std('#8a917f'));
     this.boulders(rng, 8, '#4c5048', '#3f5a30');
+    this.fenLights();
+  }
+
+  private fenLights(): void {
     // Fen-lights: cold green motes that wander over the water.
     this.emitter(5, (r) => {
       const q = ringPoint(r, 4, 28, false);
@@ -527,6 +565,10 @@ export class Regions {
       stones.push(g);
     }
     this.merged(stones, std('#7d7b77', { flat: true }));
+    this.ashFall();
+  }
+
+  private ashFall(): void {
     // Ash falls without end.
     this.emitter(40, (r) => {
       if (r() < INK.uDaylight.value) return;
@@ -562,19 +604,19 @@ export class Regions {
     this.particles.emit({...particle,x:p.x,y:p.y,z:p.z});
   }
 
-  private set(piece: SetPiece, rng: () => number): void {
+  private set(piece: SetPiece, rng: () => number, ground = terrainHeight): void {
     const wood = std('#4a3826'), cloth = std('#6a3a34', { side: THREE.DoubleSide }), stone = std('#6e6b66', { flat: true });
     switch (piece) {
       case 'stile': {
         const parts: THREE.BufferGeometry[] = [];
         for (let x = -16; x <= 16; x += 2) {
           if (Math.abs(x) < 3) continue;
-          const z = -20 + Math.sin(x * 0.3) * 1.5, y = terrainHeight(x, z);
+          const z = -20 + Math.sin(x * 0.3) * 1.5, y = ground(x, z);
           parts.push(tube([[x, y - 0.2, z], [x + 0.05, y + 1.2, z]], [0.07, 0.06], { radial: 6 }));
-          parts.push(tube([[x, y + 0.9, z], [x + 2, terrainHeight(x + 2, z) + 0.95, -20 + Math.sin((x + 2) * 0.3) * 1.5]], [0.04, 0.04], { radial: 5 }));
-          parts.push(tube([[x, y + 0.45, z], [x + 2, terrainHeight(x + 2, z) + 0.5, -20 + Math.sin((x + 2) * 0.3) * 1.5]], [0.035, 0.035], { radial: 5 }));
+          parts.push(tube([[x, y + 0.9, z], [x + 2, ground(x + 2, z) + 0.95, -20 + Math.sin((x + 2) * 0.3) * 1.5]], [0.04, 0.04], { radial: 5 }));
+          parts.push(tube([[x, y + 0.45, z], [x + 2, ground(x + 2, z) + 0.5, -20 + Math.sin((x + 2) * 0.3) * 1.5]], [0.035, 0.035], { radial: 5 }));
         }
-        const y0 = terrainHeight(0, -20);
+        const y0 = ground(0, -20);
         for (const [h, w] of [[0.35, 0.8], [0.7, 0.8]]) parts.push(plain(new THREE.BoxGeometry(w * 2, 0.06, 0.4).translate(0, y0 + h, -20)));
         this.merged(parts, wood);
         break;
@@ -582,7 +624,7 @@ export class Regions {
       case 'market': {
         const posts: THREE.BufferGeometry[] = [], awnings: THREE.BufferGeometry[] = [];
         for (const [x, z, a] of [[-11, -8, 0.5], [12, -6, -0.6], [-13, -18, 0.9], [13, -19, -0.9], [-6, -27, 0.2], [7, -28, -0.2]] as const) {
-          const y = terrainHeight(x, z);
+          const y = ground(x, z);
           const g = new THREE.Group();
           for (const [dx, dz] of [[-1.2, -0.8], [1.2, -0.8], [-1.2, 0.8], [1.2, 0.8]]) posts.push(plain(new THREE.CylinderGeometry(0.06, 0.07, 2.4, 6).translate(dx, 1.2, dz).rotateY(a).translate(x, y, z)));
           posts.push(plain(new THREE.BoxGeometry(2.4, 0.08, 1.4).translate(0, 0.9, 0).rotateY(a).translate(x, y, z)));
@@ -605,12 +647,12 @@ export class Regions {
         const stakes: THREE.BufferGeometry[] = [];
         for (let i = 0; i < 40; i++) {
           const a = -Math.PI * 0.85 + (i / 39) * Math.PI * 0.7, r = 22;
-          const x = Math.cos(a) * r, z = -12 + Math.sin(a) * r, y = terrainHeight(x, z);
+          const x = Math.cos(a) * r, z = -12 + Math.sin(a) * r, y = ground(x, z);
           stakes.push(plain(new THREE.ConeGeometry(0.16, 2.6 + rng() * 0.8, 6).translate(0, 1.2, 0).rotateZ((rng() - 0.5) * 0.3).rotateX(-0.35).translate(x, y, z)));
         }
         this.merged(stakes, wood);
         for (const [x, z] of [[-9, -26], [9, -27], [0, -31]] as const) {
-          const y = terrainHeight(x, z);
+          const y = ground(x, z);
           this.merged([tube([[x, y, z], [x, y + 4.5, z]], [0.07, 0.05], { radial: 6 })], wood);
           const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.2, 6, 10), std('#5b1f1a', { side: THREE.DoubleSide }));
           banner.position.set(x + 0.62, y + 3.3, z);
@@ -619,7 +661,7 @@ export class Regions {
           this.animated.push((t) => { for (let i = 0; i < bp.count; i++) bp.setZ(i, Math.sin(t * 2.2 + base[i * 3] * 3 + base[i * 3 + 1]) * 0.12 * (base[i * 3] + 0.6)); bp.needsUpdate = true; });
         }
         // A bonfire throwing sparks.
-        const fx = 0, fz = -22, fy = terrainHeight(fx, fz);
+        const fx = 0, fz = -22, fy = ground(fx, fz);
         this.merged(Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI; return tube([[fx + Math.cos(a) * 1, fy + 0.1, fz + Math.sin(a) * 1], [fx - Math.cos(a) * 1, fy + 0.25, fz - Math.sin(a) * 1]], [0.12, 0.1], { radial: 6 }); }), std('#2a1d14'));
         const fire = glowSprite('#ff9a4a', 2.6, undefined, 0.8);
         fire.position.set(fx, fy + 0.9, fz);
@@ -635,12 +677,12 @@ export class Regions {
         const supports: THREE.CatmullRomCurve3[] = [];
         for (let k = 0; k < 6; k++) {
           const side = k % 2 ? -1 : 1, x = side * (11 + (k % 3) * 2), z = -7 - Math.floor(k / 2) * 10;
-          const y = terrainHeight(x, z), h = 11 + (k % 3);
+          const y = ground(x, z), h = 11 + (k % 3);
           const points: [number, number, number][] = [[x,y-0.2,z], [x+side*0.5,y+4,z-0.5], [x,y+h-2,z], [x-side*3,y+h,z+0.6], [x-side*7,y+h-0.5,z+1.5]];
           this.add(new THREE.Mesh(tube(points, [0.75,0.56,0.34,0.2,0.035], {radial:12,segments:48}), wood));
           for (let r = 0; r < 3; r++) {
             const a = r * Math.PI * 2 / 3;
-            this.add(new THREE.Mesh(tube([[x,y+0.5,z],[x+Math.cos(a),y+0.08,z+Math.sin(a)],[x+Math.cos(a)*2.3,terrainHeight(x+Math.cos(a)*2.3,z+Math.sin(a)*2.3)-0.03,z+Math.sin(a)*2.3]], [0.35,0.2,0.02], {radial:8}), wood));
+            this.add(new THREE.Mesh(tube([[x,y+0.5,z],[x+Math.cos(a),y+0.08,z+Math.sin(a)],[x+Math.cos(a)*2.3,ground(x+Math.cos(a)*2.3,z+Math.sin(a)*2.3)-0.03,z+Math.sin(a)*2.3]], [0.35,0.2,0.02], {radial:8}), wood));
           }
           supports.push(new THREE.CatmullRomCurve3(points.map((p)=>new THREE.Vector3(...p)), false, 'centripetal'));
         }
@@ -657,7 +699,7 @@ export class Regions {
         }
         if (piece === 'bower') {
           const pot = this.add(new THREE.Group());
-          pot.position.set(-2.8,terrainHeight(-2.8,-8.5),-8.5);
+          pot.position.set(-2.8,ground(-2.8,-8.5),-8.5);
           const shell = lathe([[0.46,0.13],[0.71,0.19],[0.84,0.46],[0.79,0.82],[0.68,0.91],[0.72,0.96],[0.67,0.97],[0.63,0.85]],{segments:40});
           pot.add(new THREE.Mesh(shell,std('#46352f',{side:THREE.DoubleSide})));
           for(const sign of [-1,1]){
@@ -672,25 +714,13 @@ export class Regions {
             bowl.position.set(-0.9+i*0.48,0,1.2+Math.sin(i)*0.14);pot.add(bowl);
           }
         }
-        if (piece === 'loom') this.webs(rng, 7);
+        if (piece === 'loom') this.webs(rng, 7, ground);
         break;
       }
-      case 'webs': this.webs(rng, 10); break;
       case 'chapel': {
-        // A drowned chapel: two broken walls and a pointed arch where the window was.
-        const z = -27, parts: THREE.BufferGeometry[] = [];
-        for (const sx of [-1, 1]) {
-          for (let row = 0; row < 7; row++) for (let k = 0; k < 4; k++) {
-            if (row > 4 + k % 2 && sx > 0) continue;
-            const x = sx * (3.2 + k * 1.05), y = terrainHeight(x, z) + row * 0.62 + 0.2;
-            parts.push(rough(plain(new THREE.BoxGeometry(1, 0.58, 0.8, 2, 2, 2)).translate(x + (row % 2) * 0.3, y, z + (rng() - 0.5) * 0.1), 0.03, 4));
-          }
-        }
-        const arch: V3[] = [];
-        for (let i = 0; i <= 16; i++) { const a = (i / 16) * Math.PI; arch.push([Math.cos(a) * 2.6, terrainHeight(0, z) + 4.2 + Math.sin(a) * 2.2 * (1 + 0.2 * Math.sin(a)), z]); }
-        parts.push(tube(arch, [0.4], { radial: 6, segments: 30 }));
-        for (const x of [-2.6, 2.6]) parts.push(rough(tube([[x, terrainHeight(x, z) - 0.2, z], [x, terrainHeight(x, z) + 4.3, z]], [0.42, 0.38], { radial: 8 }), 0.04, 3));
-        this.merged(parts, stone);
+        const {masonry,rope}=drownedChapel(ground,rng);
+        this.add(masonry);this.add(rope);
+        this.animated.push(t=>{rope.rotation.z=.036*Math.sin(t*.83)+.009*Math.sin(t*1.75);});
         break;
       }
       case 'coils': {
@@ -700,13 +730,13 @@ export class Regions {
         for(let i=0;i<10;i++){
           const u=i/9,z=-30+i*2.05,cx=-.9+1.4*Math.sin(u*3.7);
           const breadth=2.35+Math.sin(u*Math.PI)*1.95;
-          const y=terrainHeight(cx,z);
+          const y=ground(cx,z);
           joints.push(ellipsoid([cx,y+.12,z],[.56,.37,.8],{widthSegments:12,heightSegments:8}));
           joints.push(tube([[cx,y+.15,z],[cx+.12,y+.65,z-.22],[cx+.14,y+.78,z-.41]],[.19,.14,.055],{radial:7}));
           for(const side of [-1,1]){
             const lean=(rng()-.5)*.64, ex=cx+side*breadth, broken=rng()<.28;
             const h=(broken?.68:1.7)+rng()*.72;
-            const bed=terrainHeight(ex,z);
+            const bed=ground(ex,z);
             const base:V3=[cx+side*.32,y+.05,z];
             const foot:V3=[ex-.24*side,bed+.06,z+.45];
             ribs.push(tube([base,[cx+side*breadth*.66,y-.08,z+.45],foot,
@@ -722,33 +752,33 @@ export class Regions {
         const roots: THREE.BufferGeometry[] = [];
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * Math.PI * 2, r0 = 4, r1 = 16 + rng() * 6;
-          const p0: V3 = [Math.cos(a) * r0, terrainHeight(Math.cos(a) * r0, -20 + Math.sin(a) * r0) - 0.5, -20 + Math.sin(a) * r0];
+          const p0: V3 = [Math.cos(a) * r0, ground(Math.cos(a) * r0, -20 + Math.sin(a) * r0) - 0.5, -20 + Math.sin(a) * r0];
           // The front roots spread across the soil beneath Grael and the player's palm.
           // Farther back, lifted knees still break the skyline around the old heart.
           const px=Math.cos(a)*(r0+r1)*0.5, pz=-20+Math.sin(a)*(r0+r1)*0.5;
           const height = Math.sin(a)>0 ? 0.08+rng()*0.23 : 0.9+rng()*1.4;
-          const p1: V3 = [px,terrainHeight(px,pz)+height,pz];
+          const p1: V3 = [px,ground(px,pz)+height,pz];
           const ex=Math.cos(a)*r1+Math.sin(a)*1.3, ez=-20+Math.sin(a)*r1;
-          const p2: V3 = [ex,terrainHeight(ex,ez)-0.25,ez];
+          const p2: V3 = [ex,ground(ex,ez)-0.25,ez];
           roots.push(rough(tube([p0,p1,p2], [0.87,0.49,0.09], { radial: 12, segments: 24 }), 0.06, 1.2, 0.4));
           const tx=ex+Math.sin(a)*2.3,tz=ez-Math.cos(a)*2.3;
-          roots.push(tube([p1,[(px+tx)*0.5,terrainHeight((px+tx)*0.5,(pz+tz)*0.5)+0.09,(pz+tz)*0.5],[tx,terrainHeight(tx,tz)-0.18,tz]], [0.24,0.13,0.02],{radial:8}));
+          roots.push(tube([p1,[(px+tx)*0.5,ground((px+tx)*0.5,(pz+tz)*0.5)+0.09,(pz+tz)*0.5],[tx,ground(tx,tz)-0.18,tz]], [0.24,0.13,0.02],{radial:8}));
         }
         this.merged(roots, std('#3a2c20'));
         const heart = glowSprite('#ffd27a', 7, undefined, 0.45);
-        heart.position.set(0, terrainHeight(0, -20) + 0.6, -20);
+        heart.position.set(0, ground(0, -20) + 0.6, -20);
         this.add(heart);
         this.animated.push((t) => { heart.material.opacity = 0.35 + Math.sin(t * 1.4) * 0.1; });
         break;
       }
       case 'gallery': {
         // Extra glowworms in a low cloud over the clearing.
-        this.emitter(20, (r) => { const q = ringPoint(r, 0, 20, false); this.landmarkParticle({ x: q.x, y: q.y + 3 + r() * 5, z: q.z, vx: 0, vy: 0.02, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.05, sizeEnd: 0.02, ttl: 5, drag: 0.1, style: 'glow', fadeIn: 1 }); });
+        this.emitter(20, (r) => { const q = ringPoint(r, 0, 20, false, ground); this.landmarkParticle({ x: q.x, y: q.y + 3 + r() * 5, z: q.z, vx: 0, vy: 0.02, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.05, sizeEnd: 0.02, ttl: 5, drag: 0.1, style: 'glow', fadeIn: 1 }); });
         break;
       }
       case 'lanterns': {
         for (let i = 0; i < 26; i++) {
-          const p = ringPoint(rng, 5, 22, false);
+          const p = ringPoint(rng, 5, 22, false, ground);
           const l = hangingLantern(1 + rng() * 2.5);
           l.group.position.set(p.x, p.y + 6 + rng() * 4, p.z);
           l.set(0.5 + rng() * 0.4);
@@ -760,7 +790,7 @@ export class Regions {
       }
       case 'coldfire': {
         for (let i = 0; i < 9; i++) {
-          const p = ringPoint(rng, 7, 20, false);
+          const p = ringPoint(rng, 7, 20, false, ground);
           this.merged([rough(ellipsoid([p.x, p.y + 0.2, p.z], [0.6, 0.35, 0.5], { widthSegments: 10, heightSegments: 6 }), 0.08, 3)], std('#4a4e58', { flat: true }));
           const f = glowSprite('#8fdcff', 1.6, undefined, 0.6);
           f.position.set(p.x, p.y + 0.9, p.z);
@@ -772,20 +802,30 @@ export class Regions {
         break;
       }
       case 'orchard': {
-        const bones: THREE.BufferGeometry[] = [];
-        for (let i = 0; i < 12; i++) {
-          const b = ringPoint(rng, 9, 26, true), h = 4 + rng() * 3;
-          bones.push(tube([[b.x, b.y - 0.2, b.z], [b.x + (rng() - 0.5), b.y + h * 0.5, b.z], [b.x + (rng() - 0.5) * 1.5, b.y + h, b.z]], [0.22, 0.14, 0.06], { radial: 8 }));
-          for (let k = 0; k < 5; k++) {
-            const t = 0.5 + rng() * 0.45, a = rng() * Math.PI * 2, len = 1 + rng() * 1.5;
-            const o: V3 = [b.x, b.y + h * t, b.z];
-            const end: V3 = [o[0] + Math.cos(a) * len, o[1] + len * 0.5, o[2] + Math.sin(a) * len];
-            bones.push(tube([o, end], [0.07, 0.04], { radial: 5 }));
-            bones.push(ellipsoid(end, [0.08, 0.08, 0.08], { widthSegments: 6, heightSegments: 4 }));
-            if (k % 2 === 0) bones.push(tube([end, [end[0], end[1] - 0.7, end[2]]], [0.03, 0.025], { radial: 4 }));
+        const trees:THREE.BufferGeometry[]=[], relics:THREE.BufferGeometry[]=[];
+        for(let i=0;i<7;i++){
+          const side=i%2?1:-1,x=side*(8.2+rng()*2.1),z=1-Math.floor(i/2)*6.7+rng();
+          const y=ground(x,z),h=2.65+rng()*.85;
+          const crotch:V3=[x+.22,y+h*.72,z-.06];
+          trees.push(tube([[x,y-.14,z],[x-.23,y+.85,z+.11],crotch,[x+.34,y+h,z-.28]],
+            [.42,.29,.21,.105],{radial:8,segments:10,wobble:.18}));
+          for(let k=0;k<3;k++){
+            const a=i*.67+k*2.15,dx=Math.cos(a),dz=Math.sin(a),len=1.25+.65*rng();
+            const elbow:V3=[crotch[0]+dx*.9,y+h-.29,crotch[2]+dz*.9];
+            const tip:V3=[x+dx*len,y+h+.54+rng()*.66,z+dz*len];
+            trees.push(tube([crotch,elbow,tip],[.17,.115,.027],{radial:6,segments:8,wobble:.14}),
+              tube([elbow,[elbow[0]+dx*.27,y+h+.21,elbow[2]+dz*.42],[tip[0]+dz*.49,tip[1]-.08,tip[2]-dx*.49]],[.085,.058,.012],{radial:5,segments:6}));
+            const ex=x+dx*1.22,ez=z+dz*1.22;
+            trees.push(tube([[x,y+.39,z],[x+dx*.48,y+.13,z+dz*.48],[ex,ground(ex,ez)-.045,ez]],[.22,.13,.015],{radial:5,segments:6}));
+          }
+          // The keepers laid small ribs by the roots after the fruit failed.
+          for(let k=0;k<4;k++){
+            const bx=x-side*(.8+k*.22),bz=z+.4+.12*Math.sin(k);
+            const by=ground(bx,bz);
+            relics.push(tube([[bx,by+.035,bz],[bx+.067,by+.19,bz+.13],[bx+.053,by+.17,bz+.36],[bx+.022,ground(bx+.022,bz+.46)+.025,bz+.46]],[.044,.04,.027,.007],{radial:5,segments:6}));
           }
         }
-        this.merged(bones, std('#d6ccb4'));
+        this.merged(trees,std('#61503d'));this.merged(relics,std('#a9a08a'));
         break;
       }
       case 'antlerhall': {
@@ -793,22 +833,22 @@ export class Regions {
         for (let i = 0; i < 6; i++) {
           const z = 6 - i * 7;
           for (const s of [-1, 1]) {
-            const base: V3 = [s * 9, terrainHeight(s * 9, z) - 0.2, z];
-            antlers.push(tube([base, [s * 7, 5, z], [s * 3, 9, z], [0, 10, z]], [0.35, 0.25, 0.15, 0.06], { radial: 7, wobble: 0.15 }));
-            for (let k = 0; k < 3; k++) antlers.push(tube([[s * (7 - k * 2), 5 + k * 2, z], [s * (7.5 - k * 2), 7 + k * 2, z + 0.3]], [0.1, 0.02], { radial: 5 }));
+            const y=ground(s*9,z), crown=y+5.8+i*.12;
+            const beam:V3[]=[[s*9,y-.14,z],[s*8.68,y+2.3,z+.18],[s*7.3,y+3.95,z-.38],[s*5.92,crown-.68,z-.13],[s*(4.2+.45*Math.sin(i)),crown,z-.48]];
+            antlers.push(tube(beam,[.36,.29,.22,.14,.023],{radial:7,segments:12,wobble:.12}));
+            for(let k=1;k<=3;k++){
+              const [x,b,z0]=beam[k];
+              antlers.push(tube([[x,b,z0],[x+s*.13,b+.54,z0+.25],[x-s*.21,b+1.05+k*.12,z0+.45]], [.09+k*.015,.075,.01],{radial:5,segments:6}));
+            }
           }
         }
         this.merged(antlers, std('#3a3128'));
         break;
       }
       case 'bellfields': {
-        this.merged([
-          tube([[1.45,-0.3,-11],[0.91,3.6,-11.1],[0.95,5.9,-10.9],[0.1,8.4,-11.6],[1.4,10.8,-12], [1.6,11.2,-12.3]], [0.73,0.49,0.38,0.23,0.08,0.018], {radial: 12}),
-          tube([[0.94,5.65,-10.98],[0.45,6.25,-10.75],[-0.67,6.48,-10.0],[-2.1,6.68,-10.2],[-3.2,7.3,-10.1]], [0.38,0.3,0.23,0.12,0.022], {radial: 12}),
-          tube([[-1.7,6.65,-10.18],[-2.05,7.28,-10.6],[-2.62,7.9,-10.9]], [0.15,0.074,0.012], {radial: 8})
-        ], wood);
+        this.add(heraldPerch(ground));
         for (let i = 0; i < 16; i++) {
-          const p = ringPoint(rng, 6, 24, false), h = 2.2 + rng() * 1.2;
+          const p = ringPoint(rng, 6, 24, false, ground), h = 2.2 + rng() * 1.2;
           this.merged([tube([[p.x, p.y - 0.2, p.z], [p.x, p.y + h, p.z]], [0.06, 0.05], { radial: 6 }), tube([[p.x, p.y + h, p.z], [p.x + 0.6, p.y + h, p.z]], [0.04], { radial: 5 })], wood);
           const bell = new THREE.Group();
           bell.position.set(p.x + 0.55, p.y + h - 0.02, p.z);
@@ -821,7 +861,7 @@ export class Regions {
       }
       case 'origin': {
         const f = lanternFlower(0.9);
-        f.group.position.copy(new THREE.Vector3(0, terrainHeight(0, 11), 11));
+        f.group.position.copy(new THREE.Vector3(0, ground(0, 11), 11));
         f.set(0.4, 0.5);
         this.add(f.group);
         break;
@@ -829,7 +869,7 @@ export class Regions {
       case 'lastflower': {
         const f = lanternFlower(1);
         f.group.scale.setScalar(4);
-        f.group.position.set(0, terrainHeight(0, -24), -24);
+        f.group.position.set(0, ground(0, -24), -24);
         f.set(1, 1);
         this.add(f.group);
         this.animated.push((t) => f.set(1, 0.8 + Math.sin(t * 1.5) * 0.2));
@@ -837,7 +877,7 @@ export class Regions {
       }
       case 'throne': {
         const throne = rootThrone();
-        throne.position.set(0, terrainHeight(0, -32), -32);
+        throne.position.set(0, ground(0, -32), -32);
         throne.scale.setScalar(1.5);
         this.add(throne);
         break;
@@ -845,12 +885,34 @@ export class Regions {
     }
   }
 
-  private webs(rng: () => number, count: number): void {
-    const positions: number[] = [];
+  private webs(rng: () => number, count: number, ground: typeof terrainHeight): void {
+    const boughs:THREE.BufferGeometry[]=[];
+    const positions: number[] = [], leads:number[]=[],remnants:number[]=[];
     for (let w = 0; w < count; w++) {
-      const c = ringPoint(rng, 8, 22, false), r = 1.5 + rng() * 2;
+      const c = ringPoint(rng, 8, 22, false, ground), r = 1.5 + rng() * 2;
       const cy = c.y + 3 + rng() * 4, a0 = rng() * 6, face = Math.atan2(-c.x, 17 - c.z);
       const pt = (a: number, rr: number) => new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), face).add(new THREE.Vector3(c.x, cy, c.z));
+      // The two upper hauling lines pull against forked deadwood. Two low
+      // guy lines put the web under tension and sag slightly to the soil.
+      for(const side of [-1,1]){
+        const spoke=Array.from({length:12},(_,j)=>a0+j*Math.PI/6)
+          .reduce((best,a)=>side*Math.cos(a)+.48*Math.sin(a)>side*Math.cos(best)+.48*Math.sin(best)?a:best,a0);
+        const edge=pt(spoke,r), tip=pt(spoke,r*(1.29+.09*Math.sin(w)));
+        const dx=side*Math.cos(face), dz=-side*Math.sin(face);
+        const foot:V3=[tip.x+dx*.58,ground(tip.x+dx*.58,tip.z+dz*.58)-.12,tip.z+dz*.58];
+        const fork:V3=[tip.x+dx*.44,tip.y-.71,tip.z+dz*.44];
+        boughs.push(tube([foot,[foot[0]-dx*.28,(foot[1]+fork[1])*.5,foot[2]+.16],fork,[tip.x,tip.y,tip.z]],
+          [.14,.109,.067,.014],{radial:6,segments:12}));
+        boughs.push(tube([fork,[tip.x+dx*.57,tip.y+.28,tip.z+dz*.64]], [.062,.009],{radial:5}));
+        const guy=w===0?leads:w===1?remnants:positions;
+        guy.push(edge.x,edge.y,edge.z,tip.x,tip.y,tip.z);
+        if(w<2){
+          const sag=new THREE.Vector3(c.x,cy-r*(w===0?.18:.72),c.z+.13);
+          guy.push(edge.x,edge.y,edge.z,sag.x,sag.y,sag.z);
+        }
+        const low=pt(spoke+Math.PI,r),gx=low.x-dx*.53,gz=low.z-dz*.53;
+        guy.push(low.x,low.y,low.z,gx,ground(gx,gz)+.02,gz);
+      }
       for (let s = 0; s < 12; s++) { const a = a0 + (s / 12) * Math.PI * 2; const p0 = pt(a, 0), p1 = pt(a, r); positions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z); }
       for (let ring = 1; ring < 9; ring++) for (let s = 0; s < 12; s++) {
         const a1 = a0 + (s / 12) * Math.PI * 2, a2 = a0 + ((s + 1) / 12) * Math.PI * 2, rr = (ring / 9) * r;
@@ -858,8 +920,15 @@ export class Regions {
         positions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    this.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#d8dce4', transparent: true, opacity: 0.35 })));
+    this.merged(boughs,std('#594a3c'));
+    const strands=(points:number[],name:string)=>{
+      const g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+      const mat=new THREE.LineBasicMaterial({color:'#d8dce4',transparent:true,opacity:.35,depthWrite:false});
+      const lines=new THREE.LineSegments(g,mat);lines.name=name;this.add(lines);
+      return mat;
+    };
+    this.nurserySilk={lattice:strands(positions,'Nursery webs'),leads:strands(leads,'Approach silk'),remnants:strands(remnants,'Torn silk')};
+    this.setNurserySilk(0);
   }
 }

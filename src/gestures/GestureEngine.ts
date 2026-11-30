@@ -340,7 +340,9 @@ export class GestureEngine {
           if (now < since) continue;
         }
         if (g.thumbUp) since = Math.max(since, this.thumbSince!);
-        const progress = clamp01(((now - since) * chargeRate) / (g.holdMs ?? this.tuning.poseHoldMs));
+        const holdMs = g.holdMs ?? this.tuning.poseHoldMs;
+        const duration = g.id === 'aegis' && hasMatchingMotion ? Math.max(700, holdMs) : holdMs;
+        const progress = clamp01(((now - since) * chargeRate) / duration);
         hold = { gestureId: g.id, progress };
         if (progress >= 1 && ready) {
           fired.push({ gestureId: g.id });
