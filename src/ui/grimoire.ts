@@ -38,6 +38,7 @@ export class GrimoireScreen {
   readonly root = screen('grimoire', 'Grimoire');
   private readonly count = el('p', { class: 'grimoire-count' });
   private readonly index = el('nav', { class: 'grimoire-index', 'aria-label': 'Spells' });
+  private readonly picker = el('select', { id: 'grimoire-picker', 'aria-controls': 'grimoire-page' });
   private readonly page = el('article', { class: 'grimoire-page', id: 'grimoire-page', 'aria-labelledby': 'grimoire-page-title' });
   private readonly entries = new Map<string, HTMLButtonElement>();
   private selected: SpellDef = SPELLS[0];
@@ -61,8 +62,13 @@ export class GrimoireScreen {
         button('← Back', onBack, 'g-button g-button--quiet', ui, null),
         el('h2', {}, 'The Grimoire'),
         this.count),
-      el('div', { class: 'grimoire-book' }, this.index, this.page),
+      el('div', { class: 'grimoire-book' }, this.index,
+        el('label', { class: 'grimoire-picker', for: 'grimoire-picker' }, 'Spell index', this.picker), this.page),
     );
+    this.picker.addEventListener('change', () => {
+      const spell = SPELLS.find((s) => s.id === this.picker.value);
+      if (spell) this.select(spell);
+    });
     this.index.addEventListener('keydown', (e) => this.step(e));
     book.onChange(() => { if (!this.root.hidden) this.render(); });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.root.hidden) { e.stopImmediatePropagation(); onBack(); } });
@@ -73,7 +79,7 @@ export class GrimoireScreen {
     this.render();
     this.root.hidden = false;
     this.root.scrollTop = 0;
-    const entry = this.entries.get(this.selected.id);
+    const entry = this.picker.getClientRects().length ? this.picker : this.entries.get(this.selected.id);
     entry?.focus({ preventScroll: true });
     entry?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -274,6 +280,9 @@ export class GrimoireScreen {
 
   private renderIndex(): void {
     const focused = this.index.contains(document.activeElement);
+    this.picker.replaceChildren(...groups.map(({ label, spells }) => el('optgroup', { label },
+      ...spells.map((s) => el('option', { value: s.id }, this.book.isKnown(s.id) ? s.name : `${s.name} · sealed`)))));
+    this.picker.value = this.selected.id;
     this.entries.clear();
     this.index.replaceChildren(...groups.map(({ label, spells }) => el('section', { class: 'index-group' },
       el('h3', {}, label),
