@@ -329,9 +329,9 @@ const heraldMemory: Script = {
   camera: [
     { t: 0, p: G(-6, 2.3, 3), l: G(-5, 2.5, -10), fov: 51 },
     { t: 5.65, p: G(3, 3, 1), l: G(0, 3, -10), fov: 51 },
-    { t: 8.3, p: G(4, 7.8, -2), l: G(0, 7.65, -10), fov: 48 },
-    { t: 11.4, p:G(3.8,7.65,-2.2), l:G(-.8,8.5,-11.4), fov:50 },
-    { t: 17, p: G(2.6, 8.6, -4), l: G(-1.4, 14.7, -17), fov: 55 },
+    { t: 8.3, p: G(3.4, 5.1, -3.2), l: G(-.55, 7.67, -10), fov: 46 },
+    { t: 11.4, p:G(2.4,5.52,-3.4), l:G(-.83,8.2,-11.4), fov:47 },
+    { t: 17, p: G(1.85, 5.84, -3.8), l: G(-1.7, 11.2, -15.3), fov: 52 },
   ],
   sounds: [{ at: 2.5, kind: 'bell' }, { at: 5.4, kind: 'bell' }],
   lines: [
@@ -340,7 +340,7 @@ const heraldMemory: Script = {
   ],
   build(s) {
     s.actor('herald', PALE_HERALD, -8, -10, 1.3, 0, 0.5).group.scale.setScalar(0.75);
-    const stars = Array.from({ length: 7 }, (_, i) => s.lumen(i === 3 ? '#ffdfaa' : '#d5e4ff', 0.2));
+    const stars = Array.from({ length: 7 }, (_, i) => s.lumen(i === 3 ? '#ffdfaa' : '#d5e4ff', [0.23,0.15,0.19,0.28,0.16,0.21,0.14][i]));
     stars.forEach((star, i) => { star.place(s.at(-11 + i * 2.4, -30, 18 + Math.sin(i * 0.85) * 1.3 + i * 0.47)); star.trail.opacity = 0; });
     lumens.set(s, stars);
   },
@@ -370,7 +370,7 @@ const heraldMemory: Script = {
         .rot('shoulderL',.19,0,-.31).rot('elbowL',-.44).rot('wristL',.75)
         .rot('shoulderR',-.38,0,.21).rot('elbowR',-.7);
     }
-    lumens.get(s)!.forEach(({ sprite }, i) => { sprite.material.opacity = smooth(6.8, 7.5, t) * (0.64 + 0.26 * Math.sin(t * 1.5 + i)); });
+    lumens.get(s)!.forEach(({ sprite }, i) => { sprite.material.opacity = smooth(6.8, 7.5, t) * (0.81 + 0.08 * Math.sin(t * .77 + i)); });
   },
 };
 

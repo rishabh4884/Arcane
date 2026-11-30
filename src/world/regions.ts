@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
+import { drownedChapel, heraldPerch } from './landmarkArt.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { INK } from './render/InkPaint.ts';
 import { MIST_TINT } from './LanternLighting.ts';
@@ -681,20 +682,9 @@ export class Regions {
       }
       case 'webs': this.webs(rng, 10, ground); break;
       case 'chapel': {
-        // A drowned chapel: two broken walls and a pointed arch where the window was.
-        const z = -27, parts: THREE.BufferGeometry[] = [];
-        for (const sx of [-1, 1]) {
-          for (let row = 0; row < 7; row++) for (let k = 0; k < 4; k++) {
-            if (row > 4 + k % 2 && sx > 0) continue;
-            const x = sx * (3.2 + k * 1.05), y = ground(x, z) + row * 0.62 + 0.2;
-            parts.push(rough(plain(new THREE.BoxGeometry(1, 0.58, 0.8, 2, 2, 2)).translate(x + (row % 2) * 0.3, y, z + (rng() - 0.5) * 0.1), 0.03, 4));
-          }
-        }
-        const arch: V3[] = [];
-        for (let i = 0; i <= 16; i++) { const a = (i / 16) * Math.PI; arch.push([Math.cos(a) * 2.6, ground(0, z) + 4.2 + Math.sin(a) * 2.2 * (1 + 0.2 * Math.sin(a)), z]); }
-        parts.push(tube(arch, [0.4], { radial: 6, segments: 30 }));
-        for (const x of [-2.6, 2.6]) parts.push(rough(tube([[x, ground(x, z) - 0.2, z], [x, ground(x, z) + 4.3, z]], [0.42, 0.38], { radial: 8 }), 0.04, 3));
-        this.merged(parts, stone);
+        const {masonry,rope}=drownedChapel(ground,rng);
+        this.add(masonry);this.add(rope);
+        this.animated.push(t=>{rope.rotation.z=.036*Math.sin(t*.83)+.009*Math.sin(t*1.75);});
         break;
       }
       case 'coils': {
@@ -806,11 +796,7 @@ export class Regions {
         break;
       }
       case 'bellfields': {
-        this.merged([
-          tube([[1.45,-0.3,-11],[0.91,3.6,-11.1],[0.95,5.9,-10.9],[0.1,8.4,-11.6],[1.4,10.8,-12], [1.6,11.2,-12.3]], [0.73,0.49,0.38,0.23,0.08,0.018], {radial: 12}),
-          tube([[0.94,5.65,-10.98],[0.45,6.25,-10.75],[-0.67,6.48,-10.0],[-2.1,6.68,-10.2],[-3.2,7.3,-10.1]], [0.38,0.3,0.23,0.12,0.022], {radial: 12}),
-          tube([[-1.7,6.65,-10.18],[-2.05,7.28,-10.6],[-2.62,7.9,-10.9]], [0.15,0.074,0.012], {radial: 8})
-        ], wood);
+        this.add(heraldPerch(ground));
         for (let i = 0; i < 16; i++) {
           const p = ringPoint(rng, 6, 24, false, ground), h = 2.2 + rng() * 1.2;
           this.merged([tube([[p.x, p.y - 0.2, p.z], [p.x, p.y + h, p.z]], [0.06, 0.05], { radial: 6 }), tube([[p.x, p.y + h, p.z], [p.x + 0.6, p.y + h, p.z]], [0.04], { radial: 5 })], wood);
