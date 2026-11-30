@@ -78,11 +78,13 @@ function createMoonShadows(): THREE.Object3D[] {
 
 /** What a cutscene may use while it holds the camera. */
 export interface Stage {
+  keep?(group:THREE.Group,dispose:()=>void):void;
+  fall?: import('../cutscene/FallenPerformance.ts').FallenPerformance;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   particles: Pick<Particles,'emit'|'burst'>;
   mist: Pick<Particles,'emit'|'burst'>;
-  field?: {ground(x:number,z:number):number;begin():void;finish():void;dispose():void};
+  field?: {ground(x:number,z:number):number;aim?(eye:THREE.Vector3,look:THREE.Vector3):void;begin():void;finish():void;dispose():void};
   light(position: THREE.Vector3, color: THREE.Color, intensity: number, duration: number, distance?: number): void;
   illuminate(slot: number, position: THREE.Vector3, color: THREE.Color, level: number, radius: number): void;
   shake(amount: number): void;
@@ -323,7 +325,7 @@ export class World {
       } else if (event.type === 'enemy-death') {
         if(event.boss && this.roadLevel) this.fallen=event.position.clone();
         this.hitStop = Math.max(this.hitStop, event.boss ? 0.35 : 0.06);
-        this.releaseSpirit(event.position, event.height);
+        if(!(event.boss && this.roadLevel?.after))this.releaseSpirit(event.position, event.height);
       } else if (event.type === 'screech' && event.source === 'widow') {
         // Her cry is felt as much as heard: the view shudders and blanches at the edges.
         this.screenFx.edge('#d8434f', 0.18 * event.strength);
@@ -377,6 +379,7 @@ export class World {
     disposeGroup(this.understory);
     this.tread.geometry.dispose(); this.tread.material.dispose();
     this.controls.dispose();
+    this.remains?.dispose();
     this.encounter.dispose();
     this.environment.dispose();
     for (const side of SIDES) {
@@ -606,6 +609,7 @@ export class World {
       this.hideJourney(); this.regions.apply(regionFor(level));
       this.encounter.startLevel(level); return;
     }
+    if(this.remains?.id===level.id){this.remains.dispose();this.remains=undefined;}
     const progress=checkpointProgress(level.id);
     this.fallen=undefined;
     this.roadNow=this.roadGoal=progress;
@@ -681,9 +685,11 @@ export class World {
   private roadEnd=0;
   private roadLevel?:LevelDef;
   private fallen?:THREE.Vector3;
+  private remains?:{id:number;group:THREE.Group;dispose:()=>void};
   private landmarks=new Map<number,Regions>();
 
   private hideJourney():void {
+    if(this.remains)this.remains.group.visible=false;
     this.roadLevel=undefined; this.tread.visible=this.understory.visible=false;
     for(const landmark of this.landmarks.values()) landmark.group.visible=false;
   }
@@ -719,6 +725,7 @@ export class World {
     if(!force && Math.abs(progress-this.landmarkProgress)<.00055)return;
     this.landmarkProgress=progress;
     const camera=trailFrame(progress), checkpoint=1+progress*(LEVELS.length-1);
+    if(this.remains)this.remains.group.visible=Math.abs(checkpoint-this.remains.id)<2.2;
     for(const {stop,key,matrix,centre} of this.landmarkSites){
       const along=Math.abs(checkpoint-stop.id);
       const localSilk=key==='loom';
@@ -784,6 +791,7 @@ export class World {
   setAmbient(on: boolean): void {
     this.ambient = on;
     if (on) {
+      this.remains?.dispose();this.remains=undefined;
       this.immunity=0; this.hideJourney();
       this.secrets.forEach(s=>s.dispose()); this.secrets.clear();
     }
@@ -809,10 +817,11 @@ export class World {
 
   /** Hand the camera and the stage to a cutscene. */
   private cinematicCamera?: {position: THREE.Vector3; rotation: THREE.Quaternion; fov: number};
-  beginCinematic(focus?:readonly [number,number],shots:readonly CameraKey[]=[]): Stage {
+  beginCinematic(focus?:readonly [number,number],shots:readonly CameraKey[]=[],bodyYaw=0,bodyScale=1): Stage {
     const onTrail=focus && this.roadLevel && this.fallen;
     this.cinematicCamera = {position:this.camera.position.clone(), rotation:this.camera.quaternion.clone(), fov:this.camera.fov};
     if(!onTrail){
+      if(this.remains)this.remains.group.visible=false;
       this.tread.visible=this.understory.visible=false;
       for(const landmark of this.landmarks.values()) landmark.group.visible=false;
     }
@@ -820,6 +829,11 @@ export class World {
     this.ambient = false;
     const stage: Stage = {
       scene: this.scene, camera: this.camera, particles: this.particles, mist: this.mist,
+      keep:(group,dispose)=>{
+        this.remains?.dispose();
+        this.scene.attach(group);
+        this.remains={id:this.roadLevel!.id,group,dispose};
+      },
       light: (p, c, i, d, r) => this.flashLight(p, c, i, d, r),
       illuminate: (slot, position, color, level, radius) => {
         const light = this.worldLights[slot];
@@ -831,7 +845,9 @@ export class World {
       setMood: (mood, seconds) => this.setMood(mood, seconds),
     };
     if (onTrail) {
-      this.cinematic = fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,this.solidScenery());
+      const figure=this.encounter.takeFallenBoss();
+      this.cinematic = fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,this.solidScenery(),figure,bodyYaw,bodyScale);
+      if(figure)this.stopLevel();
     } else this.cinematic = stage;
     return this.cinematic;
   }

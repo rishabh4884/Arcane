@@ -339,6 +339,18 @@ export class Game {
     const level = this.level;
     const run = this.run;
     const stats = this.deps.world.snapshot().stats;
+    // A field farewell takes the living rig before the encounter can clear it.
+    const scene=level.after ? SCRIPTS[level.after] : undefined;
+    if(scene?.fallenAt && !level.trial){
+      this.hud.hide();
+      this.setBody('cutscene');
+      await this.cutscenes.play(scene,true);
+      if(this.run!==run)return;
+      this.progress.markSeen(scene.id);
+      this.deps.world.stopLevel();
+      this.setBody('level');
+      this.hud.root.hidden=false;
+    }
     this.hud.show(level.trial ? 'Trial complete' : 'Checkpoint reached', level.trial ? CREATURE_SPECS[level.boss!].name : level.whisper, 3.4);
     let remaining = 3400;
     let last = performance.now();
@@ -354,11 +366,11 @@ export class Game {
     this.deps.book.setLearned(this.progress.learned);
     this.hud.hide();
     this.deps.world.stopLevel();
-    if (level.after && SCRIPTS[level.after]) {
+    if (scene && !scene.fallenAt) {
       this.setBody('cutscene');
-      await this.cutscenes.play(SCRIPTS[level.after], true);
+      await this.cutscenes.play(scene);
       if (this.run !== run) return;
-      this.progress.markSeen(level.after);
+      this.progress.markSeen(scene.id);
     }
     const next = levelById(level.id + 1);
     if (!next) { this.toMenu(); return; }

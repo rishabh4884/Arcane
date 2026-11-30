@@ -1,3 +1,4 @@
+import type { Character } from '../world/rig/Character.ts';
 import * as THREE from 'three';
 import { FENWYRM, GORRIK, GRAEL, HOLLOW_STAG, PALE_HERALD, UNLIT_KING, WIDOW, EGG } from '../world/characters/bosses.ts';
 import { bump, smooth, TAU } from '../world/rig/Rig.ts';
@@ -150,7 +151,7 @@ const graelGift: Script = {
 const blooms = new WeakMap<Shot, { garden: Array<ReturnType<typeof lanternFlower>>; from: THREE.Vector3; honey: ReturnType<Shot['lumen']> }>();
 
 const stagFall: Script = {
-  id: 'stag-fall', fallenAt:[0,-9], region: 'antlerhall', mood: 'deeps', duration: 14,
+  id: 'stag-fall', bodyYaw:.44, fallenAt:[0,-9], region: 'antlerhall', mood: 'deeps', duration: 14,
   camera: [
     { t: 0, p: G(4.1, 1.1, -3), l: G(0, 1.1, -9), fov: 57 },
     { t: 9, p: G(3.2, 1.7, -4), l: G(0, 3.3, -9), fov: 55 },
@@ -200,7 +201,7 @@ const stagFall: Script = {
 const riverSouls = new WeakMap<Shot, ReturnType<typeof waterSerpent>>();
 
 const fenwyrmFall: Script = {
-  id: 'fenwyrm-fall', fallenAt:[0,-8], region: 'coils', mood: 'fen', duration: 15,
+  id: 'fenwyrm-fall', bodyYaw:.7, fallenAt:[0,-8], region: 'coils', mood: 'fen', duration: 15,
   camera: [
     { t: 0, p: G(5.8, 1.75, -3.8), l: G(0, 0.85, -8.1), fov: 58 },
     { t: 8, p: G(4.8, 1.55, -3.1), l: G(-2, 1.85, -9), fov: 57 },
@@ -292,7 +293,7 @@ const emptyBowls: Script = {
 };
 
 const gorrikFall: Script = {
-  id: 'gorrik-fall', fallenAt:[0,-8], region: 'edge', mood: 'edge', duration: 12,
+  id: 'gorrik-fall', bodyYaw:.7, fallenAt:[0,-8], region: 'edge', mood: 'edge', duration: 12,
   camera: [
     { t: 0, p: G(2.3, 1.6, -3.9), l: G(0, 1.5, -8), fov: 53 },
     { t: 12, p: G(1.4, 1.15, -4.8), l: G(0, 0.8, -8), fov: 50 },
@@ -375,7 +376,7 @@ const heraldMemory: Script = {
 };
 
 const heraldFall: Script = {
-  id: 'herald-fall', fallenAt:[.24,-9.25], region: 'bellrest', mood: 'throne', duration: 15,
+  id: 'herald-fall', bodyYaw:-.04,bodyScale:.77, fallenAt:[.24,-9.25], region: 'bellrest', mood: 'throne', duration: 15,
   camera: [
     { t:0, p:G(3.25,1.45,-4.2), l:G(-.26,1.14,-7.2), fov:53 },
     { t:4.9, p:G(2.35,1.10,-4.75), l:G(-0.04,0.65,-7.35), fov:48 },
@@ -389,36 +390,15 @@ const heraldFall: Script = {
   ],
   build(s) {
     s.actor('herald', PALE_HERALD, 0.24, -9.25, -0.04, 0, 0.6).group.scale.setScalar(0.77);
-    const staff = new THREE.Group();
-    staff.position.copy(s.at(-1.14,-6.00));
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.8, 9), new THREE.MeshStandardMaterial({ color: '#544030' }));
-    shaft.position.y = 1.4;
-    const bell = new THREE.Mesh(new THREE.LatheGeometry([
-      new THREE.Vector2(0.015, 0.25), new THREE.Vector2(0.11, 0.19), new THREE.Vector2(0.14, 0.08), new THREE.Vector2(0.2, 0), new THREE.Vector2(0.16, 0.02),
-    ], 24), new THREE.MeshStandardMaterial({ color: '#b09455', roughness: 0.55, side: THREE.DoubleSide }));
-    const mount = new THREE.Group();
-    mount.position.set(0.65,2.44,0);
-    const crook=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0,2.68,0),new THREE.Vector3(.11,2.81,0),new THREE.Vector3(.43,2.7,0),new THREE.Vector3(.65,2.44,0)
-    ]),20,.034,8,false),shaft.material);
-    staff.add(crook);
-    bell.position.y = -0.25;
-    const cordMaterial = new THREE.MeshStandardMaterial({ color: '#baaa87', roughness: 1 });
-    const links = Array.from({ length: 15 }, () => new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 1, 6), cordMaterial));
-    const knot=new THREE.Mesh(new THREE.TorusGeometry(.039,.015,7,14),cordMaterial);
-    knot.name='Herald cord knot'; mount.add(...links,bell,knot);
-    for(const h of [0.38,1.03,1.10,2.38,2.61]){
-      const collar=new THREE.Mesh(new THREE.TorusGeometry(.052,.012,6,18),bell.material);
-      collar.rotation.x=Math.PI/2; collar.position.y=h; staff.add(collar);
-    }
-    const clapper=new THREE.Mesh(new THREE.SphereGeometry(.055,12,8),bell.material);
-    const tongue=new THREE.Group();
-    tongue.position.y=-.045; clapper.position.y=-.20; tongue.add(clapper); mount.add(tongue);
-    const rim=new THREE.Mesh(new THREE.TorusGeometry(.188,.012,8,32),new THREE.MeshStandardMaterial({color:'#d0b676',roughness:.62}));
-    rim.rotation.x=Math.PI/2;rim.position.y=-.247;mount.add(rim);
-    staff.add(shaft, mount);
-    s.add(staff);
-    heraldBell.set(s, { mount, links, knot,tongue });
+    const figure=s.get('herald'), gear=figure.bellStaff!;
+    const staff=gear.staff;
+    // Reparent at the last evaluated grip. The combat crook is the one he plants.
+    s.root.attach(staff);
+    const from=staff.position.clone(), rotation=staff.quaternion.clone();
+    const planted=s.at(-1.14,-6);
+    const gripAt=staff.worldToLocal(figure.bones.handR.localToWorld(new THREE.Vector3(0,-.07,.02)));
+    if(!s.stage.fall){staff.position.copy(planted);staff.quaternion.identity();staff.scale.setScalar(1);}
+    heraldBell.set(s,{gear,from,rotation,planted,gripAt});
     stageHands(s);
     lumens.set(s, [s.lumen('#c6d5da', 0.33)]);
   },
@@ -445,7 +425,7 @@ const heraldFall: Script = {
         a.rig.rot('digit'+i+'R',.62-close*1.23).rot('tip'+i+'R',.34-close*.86)
           .rot('digit'+i+'L',.18+.12*rise);
       }
-      a.rig.rot('thumbR',-.44*grab,.46*grab).scl('staff', -1)
+      a.rig.rot('thumbR',-.44*grab,.46*grab)
       .rot('hips',-.18*rise,0,.06*miss).rot('tail1',.20*rise).rot('tail2',.10*rise+.12*bump(9.2,10.7,t))
       .rot('spine', -.85*rise-.26*miss,-.30*grab,.25*rise)
       .rot('chest',-.58*rise-.17*miss,-.19*grab,-.17*miss)
@@ -457,10 +437,17 @@ const heraldFall: Script = {
     };
     figure.overrides.dissolve = smooth(9.1, 14.4, t);
     const ring = Math.max(0, t - 8.25);
-    const { mount, links, knot,tongue } = heraldBell.get(s)!;
+    const {gear,from,rotation,planted,gripAt}=heraldBell.get(s)!;
+    const {staff,mount,knot,tongue}=gear;
+    const entering=s.entrance<1;
+    if(s.stage.fall){
+      const plant=smooth(.02,.67,s.entrance);
+      staff.position.copy(from).lerp(planted,plant);
+      staff.position.y+=.19*Math.sin(Math.PI*plant);
+      staff.quaternion.copy(rotation).slerp(new THREE.Quaternion(),plant);
+    }
     mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
     tongue.rotation.z=.47*smooth(7.97,8.25,t)*(1-smooth(8.25,8.44,t))-.33*Math.sin(ring*16)*Math.exp(-ring*2.7);
-    const start = new THREE.Vector3(0, -0.27, 0);
     const end = new THREE.Vector3(-.06+swing,-1.87,.12);
     const pull=smooth(7.9,8.24,t)*(1-smooth(8.4,9.05,t));
     end.x+=.11*pull;end.y-=.28*pull;end.z-=.19*pull;
@@ -476,19 +463,15 @@ const heraldFall: Script = {
       plantHand(figure,'R',reach,s.at(-.91,-7.03,.24+.32*effort),1,new THREE.Vector3(0,-.07,.02));
       knot.position.copy(end);
       knot.rotation.z=.25+.31*pull;
-      let previous = start;
-      links.forEach((link, i) => {
-      const u = (i + 1) / links.length;
-      const joint = start.clone().lerp(end, u);
-      const slack = Math.sin(Math.PI * u) * (1 - 0.8 * grab);
-      joint.x += slack * (0.13 + swing * Math.sin(u * 3.1));
-      joint.y -= slack * 0.12;
-      link.position.copy(previous).lerp(joint, 0.5);
-      const direction = previous.clone().sub(joint);
-      link.scale.y = direction.length() + 0.008;
-      link.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
-      previous = joint;
-    });
+      gear.cord(end,1-.8*grab,swing);
+      if(entering){
+        s.afterEntrance=()=>{
+          const carry=smooth(.001,.12,s.entrance)*(1-smooth(.56,.83,s.entrance));
+          if(!carry)return;
+          const grip=staff.localToWorld(gripAt.clone());
+          plantHand(figure,'R',grip,s.at(-1.03,-8.83,.86),carry,new THREE.Vector3(0,-.07,.02),true);
+        };
+      }
     const note = lumens.get(s)![0];
     note.place(s.at(-0.47,-6.00,2.4).lerp(palm(s), smooth(9, 12.4, t)));
     note.sprite.material.opacity = bump(8.25, 13.4, t);
@@ -501,7 +484,7 @@ const heraldFall: Script = {
     });
   },
 };
-const heraldBell = new WeakMap<Shot, { mount: THREE.Group; links: THREE.Mesh[]; knot:THREE.Mesh; tongue:THREE.Group }>();
+const heraldBell = new WeakMap<Shot, { gear: NonNullable<Character['bellStaff']>;from:THREE.Vector3;rotation:THREE.Quaternion;planted:THREE.Vector3;gripAt:THREE.Vector3 }>();
 
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,

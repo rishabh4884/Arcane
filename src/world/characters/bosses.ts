@@ -474,13 +474,8 @@ export const PALE_HERALD: Design = {
     b.pairBone('thumbL','handL',[.52,2.15,.34],[.487,2.07,.40]);
     b.pair(tube([[.53,2.15,.34],[.49,2.11,.36],[.479,2.05,.39]],[.022,.017,.009],{radial:7}),
       {color:'#b9aea0',surface:'bone',bones:['thumbL']});
-    // The staff and its great bell.
-    b.part(tube([[-0.56, 1.2, 0.34], [-0.57, 3.0, 0.38], [-0.58, 4.62, 0.42]], [0.03, 0.028, 0.025], { radial: 7, wobble: 0.1 }), { color: '#3b3229', surface: 'bark', bones: ['staff'] });
-    b.part(tube([[-0.58, 4.62, 0.42], [-0.58, 4.66, 0.5], [-0.58, 4.58, 0.56]], [0.022, 0.02, 0.015], { radial: 6 }), { color: '#3b3229', surface: 'bark', bones: ['staff'] });
-    b.part(lathe([[0.02, 4.56], [0.09, 4.52], [0.13, 4.4], [0.16, 4.22], [0.21, 4.12], [0.215, 4.1]], { center: [-0.58, 0, 0.58], segments: 22, closeTop: true }),
-      { color: '#8f7d50', shade: '#4a3e24', surface: 'metal', bones: ['bell'] });
-    b.part(ellipsoid([-0.58, 4.12, 0.58], [0.15, 0.02, 0.15]), { color: '#0b0a08', surface: 'dark', bones: ['bell'] });
-    b.part(ellipsoid([-0.58, 4.08, 0.58], [0.035, 0.05, 0.035]), { color: '#d8e8ff', surface: 'glow', glow: 0.6, bones: ['bell'] });
+    // The detachable bell staff is carried by the staff bone.
+
   },
   animate(a: Anim) {
     const r = a.rig;

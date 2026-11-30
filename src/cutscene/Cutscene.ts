@@ -32,6 +32,8 @@ export interface Script {
   region?: string;
   memory?: boolean;
   fallenAt?:readonly [number,number];
+  bodyYaw?:number;
+  bodyScale?:number;
   sounds?: Array<{ at: number; kind: StorySound }>;
   /** Mood to settle into while it plays (the ending turns to dawn). */
   toMood?: { mood: Mood; at: number; seconds: number };
@@ -56,6 +58,10 @@ export class Shot {
   readonly actors = new Map<string, ActorState>();
   readonly trails: Trail[] = [];
   afterPose?:()=>void;
+  afterEntrance?:()=>void;
+  entrance=1;
+  returnToTrail=0;
+  private tookBody=false;
   private readonly disposers: Array<() => void> = [];
   private readonly cues = new Set<string>();
   private readonly lookAt = new THREE.Vector3();
@@ -73,7 +79,9 @@ export class Shot {
 
   /** Place a character on the ground (or hovering) facing `yaw`. */
   actor(key: string, design: Design, x: number, z: number, yaw = 0, hover = 0, seed = Math.random()): Character {
-    const figure = new Character(design, seed);
+    const survivor=!this.tookBody && this.stage.fall?.figure.design===design ? this.stage.fall.figure : undefined;
+    const figure=survivor ?? new Character(design,seed);
+    if(survivor){this.tookBody=true;this.stage.fall!.floor=this.ground(x,z);}
     figure.group.position.copy(this.at(x, z));
     figure.setYaw(yaw);
     this.root.add(figure.group);
@@ -147,6 +155,7 @@ export class Shot {
     cam.position.set(a.p[0] + (b.p[0] - a.p[0]) * u, a.p[1] + (b.p[1] - a.p[1]) * u, a.p[2] + (b.p[2] - a.p[2]) * u);
     this.lookAt.set(a.l[0] + (b.l[0] - a.l[0]) * u, a.l[1] + (b.l[1] - a.l[1]) * u, a.l[2] + (b.l[2] - a.l[2]) * u);
     if(this.stage.field){
+      this.stage.field.aim?.(cam.position,this.lookAt);
       // Hold the lens above uphill terrain without moving the action off its mark.
       cam.position.y=Math.max(cam.position.y,this.ground(cam.position.x,cam.position.z)+.43);
     }
@@ -154,18 +163,41 @@ export class Shot {
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     cam.lookAt(this.lookAt);
     cam.updateMatrixWorld(true);
+    if(this.entrance<1 || this.returnToTrail>0)this.stage.fall?.mixCamera(cam,Math.min(this.entrance,1-this.returnToTrail));
   }
 
   update(dt: number): void {
     for (const a of this.actors.values()) {
       const p = a.figure.group.position;
       a.input.groundY = this.ground(p.x,p.z) + a.hover;
-      a.figure.update(dt, a.input);
+      const fall=this.stage.fall;
+      if(fall?.figure===a.figure && this.entrance<1){
+        const extra=a.input.extra;
+        a.figure.update(dt,{...a.input,continuous:true,extra:anim=>{
+          extra?.(anim);fall.act(anim,this.entrance);
+        }});
+      }else a.figure.update(dt,a.input);
       a.figure.lift.position.y += a.hover;
     }
     this.afterPose?.();
     this.afterPose=undefined;
+    if(this.entrance<1)this.stage.fall?.mixPose(this.entrance);
+    this.afterEntrance?.();
+    this.afterEntrance=undefined;
     for (const t of this.trails) t.update(dt, this.camera.position);
+  }
+
+  settleOnTrail():void {
+    const body=this.stage.fall?.figure, keep=this.stage.keep;
+    if(!body || !keep || (body.fade>=.97 && !body.bellStaff))return;
+    const remains=new THREE.Group(),figures:Character[]=[];
+    this.stage.scene.add(remains);
+    for(const [key,a] of this.actors){
+      if(a.figure!==body && a.figure.kind!=='egg')continue;
+      this.actors.delete(key);remains.attach(a.figure.group);figures.push(a.figure);
+    }
+    if(body.bellStaff)remains.attach(body.bellStaff.staff);
+    keep(remains,()=>{for(const f of figures)f.dispose();remains.removeFromParent();});
   }
 
   dispose(): void {
@@ -246,26 +278,28 @@ export class CutscenePlayer {
     this.title.replaceChildren();
     this.onUi?.('story');
     // The scene's own painted backgrounds start loading at once; the opening fade covers them.
-    const stage = this.world.beginCinematic(atEncounter ? script.fallenAt : undefined,script.camera);
+    const stage = this.world.beginCinematic(atEncounter ? script.fallenAt : undefined,script.camera,script.bodyYaw,script.bodyScale);
     const backgrounds = stage.field ? Promise.resolve() : Promise.race([this.world.preparePaintedShots(script.id), new Promise<void>((r) => window.setTimeout(r, 4000))]);
-    stage.setMood(script.mood, 0.01);
+    if(!stage.fall)stage.setMood(script.mood, 0.01);
     if(!stage.field) this.world.setRegion(script.region ?? 'edge');
     const shot = new Shot(stage);
     script.build(shot);
     const fadeIn = script.fadeIn ?? 1.4;
+    let elapsed=0;
     let last = performance.now();
     let raf = 0;
     let shownLines = new Set<number>();
     let titleShown = false;
     return new Promise((resolve) => {
       let finished = false;
-      const finish = () => {
+      const finish = (natural=false) => {
         if (finished) return;
         finished = true;
         this.finishNow = null;
         cancelAnimationFrame(raf);
-        this.fade.style.opacity = '1';
+        this.fade.style.opacity = natural && stage.fall?'0':'1';
         window.setTimeout(() => {
+          if(natural)shot.settleOnTrail();
           shot.dispose();
           this.world.releasePaintedShots();
           this.world.endCinematic();
@@ -274,7 +308,7 @@ export class CutscenePlayer {
           document.body.classList.remove('is-cutscene');
           this.playing = false;
           resolve();
-        }, 650);
+        },natural && stage.fall?0:650);
       };
       this.finishNow = finish;
       const loop = () => {
@@ -282,8 +316,11 @@ export class CutscenePlayer {
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
         // After the end the scene keeps breathing (actors idle, camera holds) until you move on.
-        shot.t = Math.min(shot.t + dt, script.duration + 30);
+        elapsed+=dt;
+        shot.entrance=stage.fall ? Math.min(1,elapsed/stage.fall.duration) : 1;
+        shot.t=Math.min(Math.max(0,elapsed-(stage.fall?.duration??0)),script.duration+30);
         const t = Math.min(shot.t, script.duration);
+        shot.returnToTrail=stage.fall?Math.min(1,Math.max(0,shot.t-script.duration)/1.45):0;
         stage.field?.begin();
         shot.camera_(script.camera, t);
         script.tick(shot, t, dt);
@@ -318,13 +355,13 @@ export class CutscenePlayer {
           if (t >= script.title.until) this.title.classList.remove('shown');
         }
         const fadeOut = script.fadeOut ? Math.min(1, Math.max(0, (t - (script.duration - 1.2)) / 1.2)) : 0;
-        this.fade.style.opacity = String(Math.max(Math.max(0, 1 - t / fadeIn), fadeOut));
+        this.fade.style.opacity = String(Math.max(stage.fall ? 0 : Math.max(0, 1 - t / fadeIn), fadeOut));
         this.progress.style.transform = `scaleX(${t / script.duration})`;
-        if (shot.t >= script.duration) { finish(); return; }
+        if (shot.t >= script.duration + (stage.fall?1.45:0)) { finish(true); return; }
         raf = requestAnimationFrame(loop);
       };
       // Held in black until the scene's backgrounds are in.
-      this.fade.style.opacity = '1';
+      this.fade.style.opacity = stage.fall?'0':'1';
       void backgrounds.then(() => { if (finished) return; last = performance.now(); loop(); });
     });
   }

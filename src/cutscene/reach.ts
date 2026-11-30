@@ -2,12 +2,11 @@ import * as THREE from 'three';
 import type { Character } from '../world/rig/Character.ts';
 
 /** Reach with a particular spot on the hand. Leave wrist rotation and finger acting intact. */
-export function plantHand(figure:Character, side:'L'|'R', target:THREE.Vector3, pole:THREE.Vector3, weight:number, grip=new THREE.Vector3()) {
+export function plantHand(figure:Character, side:'L'|'R', target:THREE.Vector3, pole:THREE.Vector3, weight:number, grip=new THREE.Vector3(),fromEvaluated=false) {
   const shoulder=figure.bones['shoulder'+side], elbow=figure.bones['elbow'+side], hand=figure.bones['hand'+side];
   // Between drawings the last contact correction is still on the skeleton. Begin
   // from the held drawing every time, or partial constraints creep at high fps.
-  figure.rig.restoreBone(shoulder.name);
-  figure.rig.restoreBone(elbow.name);
+  if(!fromEvaluated){figure.rig.restoreBone(shoulder.name);figure.rig.restoreBone(elbow.name);}
   if(weight<=0) return;
   const point=(joint:THREE.Object3D)=>joint.getWorldPosition(new THREE.Vector3());
   const start=point(shoulder), hinge=point(elbow), end=hand.localToWorld(grip.clone());

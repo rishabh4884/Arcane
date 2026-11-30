@@ -270,6 +270,20 @@ export class Encounter {
     this.fx.events?.emit({ type: 'encounter', mode: 'active' });
   }
 
+  private get storyBody():Actor|null {
+    return this.level?.after && !this.level.trial && this.boss && !this.boss.state.alive ? this.boss : null;
+  }
+
+  /** The film assumes ownership. Encounter cleanup still owns every other actor and attack. */
+  takeFallenBoss():Character|undefined {
+    const a=this.storyBody;
+    if(!a)return;
+    this.actors.splice(this.actors.indexOf(a),1);
+    a.warning.removeFromParent();a.warning.material.dispose();
+    this.boss=null;
+    return a.figure;
+  }
+
   /** Clear the field (leaving a level, returning to the menu). */
   stop(): void {
     this.ward = undefined;
@@ -418,10 +432,11 @@ export class Encounter {
         if (this.modeTime > 3.4) this.beginWave(this.waveIndex + 1);
         break;
       case 'boss-intro':
+        if(this.storyBody && !living){this.win();break;}
         if (this.boss && this.modeTime > (level.boss === 'herald' && !level.trial ? 7.2 : 1)) this.updateBossIntroduction(this.boss);
         break;
       case 'boss':
-        if (this.boss && !this.boss.state.alive && this.boss.state.progress >= 0.6 && !living) this.win();
+        if (this.boss && !this.boss.state.alive && (this.storyBody || this.boss.state.progress >= 0.6) && !living) this.win();
         break;
     }
   }
@@ -954,7 +969,7 @@ export class Encounter {
     this.camera.getWorldDirection(this.viewForward).setY(0).normalize();
     const fighting = this.active && this.player.alive && (this.mode !== 'boss-intro' || !!this.level?.trial);
     PLAYER_GROUND.copy(this.camera.position).setY(terrainHeight(this.camera.position.x, this.camera.position.z));
-    for (const a of this.actors) this.updateActor(a, dt, fighting, reducedMotion);
+    for (const a of this.actors) if(a!==this.storyBody)this.updateActor(a, dt, fighting, reducedMotion);
     // Spells queued on the game clock.
     for (let i = this.queued.length - 1; i >= 0; i--) {
       const q = this.queued[i];
@@ -965,7 +980,7 @@ export class Encounter {
     // Remove creatures that have finished dissolving.
     for (let i = this.actors.length - 1; i >= 0; i--) {
       const a = this.actors[i];
-      if (!a.state.alive && a.state.progress >= 1) {
+      if (a!==this.storyBody && !a.state.alive && a.state.progress >= 1) {
         if (a.removeAt < 0) a.removeAt = this.time + 0.3;
         else if (this.time > a.removeAt) { a.figure.dispose(); a.warning.removeFromParent(); (a.warning.material as THREE.Material).dispose(); this.actors.splice(i, 1); }
       }

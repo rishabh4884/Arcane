@@ -4,6 +4,7 @@ import { figureMaterial, type FigureUniforms } from './figureMaterial.ts';
 import { canUseModel, modelBody } from '../render/modelRig.ts';
 import { figureUniforms, mapsFrom, stylizedMaterial } from '../render/StylizedMaterial.ts';
 import { inkLineMaterial, inkMapsFrom, inkPaintMaterial } from '../render/InkPaint.ts';
+import { heraldStaff } from '../characters/heraldStaff.ts';
 import { INK_LAYER } from '../render/InkEdgePass.ts';
 import { DRAWN_LOOK } from '../authored.ts';
 import { clamp, Rig, smooth, Spring, type Anim, type CreaturePose } from './Rig.ts';
@@ -48,6 +49,8 @@ export interface Design {
 }
 
 export interface CharacterInput {
+  /** A live contact transition is evaluated on each presentation frame. */
+  continuous?:boolean;
   pose: CreaturePose;
   progress: number;
   attack?: string;
@@ -90,6 +93,7 @@ export class Character {
   readonly rig: Rig;
   readonly u: FigureUniforms;
   readonly bones: Record<string, THREE.Bone>;
+  readonly bellStaff?:ReturnType<typeof heraldStaff>;
   yaw = 0;
   /** Scripted values that win over the figure's own (cutscenes, spells made of light). */
   readonly overrides: { dissolve?: number; flash?: number; eyes?: number } = {};
@@ -167,6 +171,12 @@ export class Character {
       this.mesh.layers.enable(INK_LAYER);
     }
     this.bones = built.bones;
+    if(design.kind==='herald' && this.bones.staff){
+      this.bellStaff=heraldStaff();
+      const gear=this.bellStaff.staff;
+      gear.scale.setScalar(1.22);gear.position.y=-1.22;
+      this.bones.staff.add(gear);
+    }
     this.mesh.name = design.name;
     this.rig = new Rig(this.bones, design.stiffness);
     this.calmEye = new THREE.Color(design.eye);
@@ -294,7 +304,7 @@ export class Character {
     this.drawAcc += dt;
     this.sinceDrawing += dt;
     const rate = input.pose === 'strike' || input.pose === 'stagger' ? 24 : 12;
-    const drawStep = !DRAWN_LOOK || this.first || poseChanged || this.drawAcc+1e-8 >= 1 / rate;
+    const drawStep = input.continuous || !DRAWN_LOOK || this.first || poseChanged || this.drawAcc+1e-8 >= 1 / rate;
     const stepDt = DRAWN_LOOK ? Math.min(this.sinceDrawing, 0.2) : dt;
     if (drawStep) {
       this.drawAcc=this.first || poseChanged ? 0 : (this.drawAcc+1e-8)%(1/rate);
@@ -340,6 +350,10 @@ export class Character {
     if (this.overrides.eyes !== undefined) u.uEyes.value = this.overrides.eyes;
     if (d.cloth) u.uCloth.value.w = clamp(speed / d.pace) * (d.cloth[3] ?? 0.15) * Math.max(0, fwd);
     this.group.visible = !(dead && input.progress >= 1) && (this.overrides.dissolve ?? 0) < 0.999;
+    if(this.bellStaff && this.bellStaff.staff.parent===this.bones.staff){
+      this.bellStaff.carry(this.t,this.bones.bell.rotation.x);
+      this.bellStaff.staff.visible=u.uDissolve.value<.76;
+    }
     // Half-dissolved figures stop casting: a ghost should not leave a solid shadow.
     this.mesh.castShadow = d.kind !== 'hands' && u.uDissolve.value < 0.5;
     if (this.line) this.line.visible = this.mesh.visible;
@@ -362,6 +376,7 @@ export class Character {
     (this.mesh.material as THREE.Material).dispose();
     (this.line?.material as THREE.Material | undefined)?.dispose();
     this.blob?.material.dispose();
+    this.bellStaff?.dispose();
     this.mesh.skeleton.dispose();
     this.group.removeFromParent();
   }
