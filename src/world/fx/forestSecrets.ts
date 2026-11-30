@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { crystalMeteor } from './crystalMeteor.ts';
 import { PAINTED_WORLD } from '../authored.ts';
 import { MOON_DIRECTION } from '../Atmosphere.ts';
 import { terrainHeight } from '../spatial.ts';
@@ -18,50 +19,6 @@ interface Effects {
 const purple = new THREE.Color('#ba73ff');
 const iron = new THREE.Color('#ff6223');
 const ease = THREE.MathUtils.smoothstep;
-
-function crystalStone() {
-  const group = new THREE.Group();
-  const stone = new THREE.Mesh(new THREE.IcosahedronGeometry(1.35, 2),
-    new THREE.MeshBasicMaterial({vertexColors:true}));
-  const shell=stone.geometry.attributes.position;
-  const colors:number[]=[], dark=new THREE.Color('#503949'), seam=new THREE.Color('#b799c9'), tint=new THREE.Color();
-  for(let i=0;i<shell.count;i++) {
-    const x=shell.getX(i), y=shell.getY(i), z=shell.getZ(i);
-    const fold=Math.sin(x*4.6+y*3-z*1.8)+0.4*Math.sin(z*8+x*3);
-    const scale=1+0.11*fold+0.08*Math.cos(z*4-y*2);
-    shell.setXYZ(i,x*scale,y*scale,z*scale);
-    tint.copy(dark).lerp(seam,0.16+0.56*Math.exp(-Math.abs(fold)*12)+0.12*Math.cos(y*5));
-    tint.multiplyScalar(0.65+0.27*y-0.13*x);colors.push(tint.r,tint.g,tint.b);
-  }
-  stone.geometry.computeVertexNormals();
-  stone.geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  stone.material.color.set('#ffffff');stone.material.vertexColors=true;
-  stone.scale.set(1.3,0.86,1.04); group.add(stone);
-  for(let i=0;i<23;i++){
-    const turn=i*2.39996, y=0.12+0.85*i/23, r=Math.sqrt(1-y*y);
-    const ray=new THREE.Vector3(r*Math.cos(turn),y,r*Math.sin(turn));
-    const size=0.17+(i%5)*0.069;
-    const crystal=new THREE.Mesh(new THREE.LatheGeometry([[0,0],[0.76,0.1],[0.65,1.6],[0,2.45]].map(([x,h])=>new THREE.Vector2(x*size,h*size)),5),
-      new THREE.MeshStandardMaterial({color:i%2?'#9a59d1':'#d794fa',emissive:'#7137a0',emissiveIntensity:0.65,roughness:0.44,flatShading:true}));
-    const prism=crystal.geometry, facets:number[]=[];
-    const normal=prism.attributes.normal, amethyst=new THREE.Color('#9e60d2'), light=new THREE.Color('#f0d4ff');
-    for(let j=0;j<normal.count;j++){
-      const t=Math.max(0,normal.getY(j)*.5-normal.getX(j)*.39+normal.getZ(j)*.34);
-      tint.copy(amethyst).lerp(light,t).multiplyScalar(.65+t*.45);
-      facets.push(tint.r,tint.g,tint.b);
-    }
-    prism.setAttribute('color',new THREE.Float32BufferAttribute(facets,3));
-    crystal.material.vertexColors=true;crystal.material.color.set('#ffffff');
-    crystal.material.emissiveIntensity=.35;
-    crystal.position.copy(ray).multiply(new THREE.Vector3(1.56,0.94,1.26));
-    crystal.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),ray);
-    group.add(crystal);
-    const splinter=crystal.clone();
-    splinter.scale.set(0.62,0.58,0.75);splinter.rotateZ(0.49);
-    splinter.position.x+=size*0.46;group.add(splinter);
-  }
-  return group;
-}
 
 /** Each jaw pivots below its own muzzle; the shoulders and hocks carry the bounds. */
 function hellhound() {
@@ -189,13 +146,22 @@ export class ForestSecret {
   private impact=false;
   private swallowed=0;
   private emission=0;
+  private readonly meteor;
   private readonly stone;
+  private readonly flight = new THREE.Vector3();
+  private readonly spark = new THREE.Vector3();
+  private readonly landingYaw:number;
   private readonly crack;
   private readonly beast;
   private readonly previous=new THREE.Vector3();
   private readonly glow;
   constructor(readonly kind:Secret, readonly site:THREE.Vector3, private prey:Quarry[], private fx:Effects){
-    this.stone=kind==='rishabh'?crystalStone():null;
+    this.meteor=kind==='rishabh'?crystalMeteor():null;
+    this.stone=this.meteor?.root;
+    const facing=this.fx.eye.clone().sub(site).setY(0).normalize();
+    this.landingYaw=Math.atan2(facing.x,facing.z);
+    this.flight.set(-8,12,-5).applyAxisAngle(new THREE.Vector3(0,1,0),this.landingYaw);
+    if(this.meteor)this.group.add(this.meteor.vapour.group,this.meteor.chips.group);
     this.crack=kind==='darshil'?fissure():null;
     this.beast=this.crack?hellhound():null;
     this.glow=this.stone?glowSprite('#bf7bff',5,undefined,0.65):null;
@@ -248,10 +214,15 @@ export class ForestSecret {
     this.age+=dt;const t=this.age;
     this.emission+=dt;const emit=this.emission>=0.1;if(emit)this.emission=0;
     if(this.stone){
-      const fall=1-Math.min(1,(t/1.3)**1.8);
-      this.stone.position.copy(this.site).addScaledVector(new THREE.Vector3(-11,23,-6),fall);
-      this.stone.position.y+=0.57;this.stone.rotation.set(fall*2,fall*3.7,0.3+fall);
-      this.glow!.material.opacity=0.22+fall*0.6+0.06*Math.sin(t*2);
+      const fall=1-Math.min(1,(t/1.3)**1.65);
+      const settled=Math.max(0,t-1.3);
+      this.stone.position.copy(this.site).addScaledVector(this.flight,fall);
+      this.stone.position.y+=.57+.14*Math.exp(-settled*11)*Math.sin(settled*25);
+      this.stone.rotation.order='YXZ';
+      this.stone.rotation.set(fall*1.45-.08,this.landingYaw+fall*2.1,.14+fall*.87+.08*Math.sin(settled*21)*Math.exp(-settled*9));
+      this.meteor!.vapour.update(settled,this.site);
+      this.meteor!.chips.update(settled,this.site);
+      this.glow!.material.opacity=0.08+fall*0.42+0.026*Math.sin(t*2);
       if(t>=1.3&&!this.impact){
         this.impact=true;this.prey.forEach(q=>q.take());this.prey=[];
         this.fx.sound('impact');this.fx.shake(0.36);this.fx.light(this.site,purple,11,1.3,27);
@@ -260,15 +231,20 @@ export class ForestSecret {
         const p=this.stone.position;
         if(!this.impact){
           this.fx.light(p,purple,2.8,.17,12);
-          for(let i=0;i<9;i++) this.fx.mist.emit({x:p.x-i*.21,y:p.y+i*.46,z:p.z-i*.12,vx:-1.6,vy:2.1,vz:-.9,color:purple,size:.35+i*.13,sizeEnd:2,alpha:.42,ttl:.75,style:'mist'});
+          for(let i=0;i<7;i++){
+            const along=i*.026;
+            this.fx.mist.emit({x:p.x+this.flight.x*along,y:p.y+this.flight.y*along,z:p.z+this.flight.z*along,
+              vx:this.flight.x*.13,vy:1.3,vz:this.flight.z*.13,color:purple,size:.3+i*.055,sizeEnd:.95,alpha:.27,ttl:.58,style:'mist'});
+          }
         }
-        this.fx.particles.emit({x:p.x+Math.cos(t*5)*1.3,y:p.y+1.1,z:p.z+Math.sin(t*5),vx:0,vy:0.7,vz:0,color:purple,size:0.09,ttl:0.8,style:'spark'});
-        if(this.impact && t<3.65){
-          const r=(t-1.3)*8;
-          for(let i=0;i<26;i++){
-            const a=i*Math.PI*2/26+t;
-            const x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r;
-            this.fx.mist.emit({x,y:terrainHeight(x,z)+0.48,z,vx:Math.cos(a)*3,vy:0.26,vz:Math.sin(a)*3,color:purple,size:2.3,sizeEnd:4,alpha:0.31,ttl:1.65,style:'mist'});
+        const tips=this.meteor!.tips, tip=tips[Math.floor(t*7)%tips.length];
+        this.spark.copy(tip);this.stone.localToWorld(this.spark);
+        this.fx.particles.emit({x:this.spark.x,y:this.spark.y,z:this.spark.z,vx:.03,vy:.32,vz:0,color:purple,size:.062,ttl:.66,style:'spark'});
+        if(this.impact && settled<.52){
+          for(let i=0;i<11;i++){
+            const a=i*2.39996+t*6, speed=2.4+(i%4)*1.1;
+            this.fx.particles.emit({x:p.x+Math.cos(a),y:p.y-.1,z:p.z+Math.sin(a),vx:Math.cos(a)*speed,
+              vy:1.4+i%3,vz:Math.sin(a)*speed,gravity:7,color:purple,size:.065,ttl:.68,style:'spark'});
           }
         }
       }
