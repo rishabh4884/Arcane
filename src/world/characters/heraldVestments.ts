@@ -2,57 +2,39 @@ import * as THREE from 'three';
 import { ellipsoid, lathe, tube, type Body, type V3 } from '../rig/Body.ts';
 import { BodyProxy, drape } from '../rig/Cloth.ts';
 
-/** The bell-ringer wears a storm hood over a separate, cord-bound bone mask. */
+/** The original tall travelling cap. Its low brim and lining stay closed in every pose. */
 export function heraldVestments(b:Body):void {
-  const head=['head'];
-  const ivory='#dfd8c6', linen='#b5afa2', facing='#524b4b', bronze='#9c8155';
-  // The raised front of the rim follows the brow. The two sides drop behind
-  // the cheekbones and the back covers the nape when the head looks down.
-  const profile=[[.023,4.29],[.128,4.28],[.209,4.16],[.26,4.02],[.284,3.88],[.303,3.72]] as const;
-  const fold=(p:THREE.Vector3,a:number,u:number)=>{
-    const front=Math.max(0,-Math.sin(a)), top=(1-u)**2;
-    const pleat=1+.045*Math.sin(5*a+.8*u)+.034*Math.cos(3*a-u*1.5);
-    p.x=p.x*pleat-.13*top;
-    p.z=p.z*pleat-.195*top-.023;
-    p.y+=u*u*(.272*front**1.8-.071*(1-front))+.048*top*Math.cos(a);
-  };
-  b.part(lathe(profile,{segments:36,closeTop:true,deform:fold}),
-    {color:linen,shade:'#897f72',surface:'cloth',bones:head,relief:0});
-  const edge:V3[]=[];
-  for(let i=0;i<=36;i++){
-    const a=i*Math.PI/18, p=new THREE.Vector3(.303*Math.cos(a),0,-.303*Math.sin(a));
-    fold(p,a,1);edge.push([p.x,3.72+p.y,p.z]);
+  const head=['head'],bronze='#9c8155';
+  const capProfile=[[.02,4.55],[.08,4.4],[.14,4.15],[.22,3.95],[.27,3.78],[.24,3.62]] as const;
+  b.part(lathe(capProfile,{segments:24,closeTop:true,center:[0,0,.04]}),
+    {color:'#bdb6a8',shade:'#5e5a53',surface:'cloth',bones:head});
+  for(let i=0;i<8;i++){
+    const a=i*Math.PI/4;
+    b.part(lathe([[.004,3.78],[.02,3.76],[.03,3.72],[.033,3.7]],
+      {center:[Math.cos(a)*.27,0,.04+Math.sin(a)*.27],segments:8,closeTop:true}),
+      {color:'#9a8a5c',surface:'metal',bones:head});
   }
-  b.part(tube(edge,[.014],{radial:6,segments:46}),{color:facing,surface:'fabric',bones:head,relief:0});
-  // Three suspended bells on each side sit on loops through the actual hem.
-  for(const i of [1,5,12,17,21,32]){
-    const [x,y,z]=edge[i], h=i%2?.09:.073;
-    b.part(tube([[x,y+.004,z],[x,y-.028,z],[x,y-.043,z]],[.009,.008,.009],{radial:5,segments:4}),
-      {color:facing,surface:'thread',bones:head,relief:0});
-    b.part(lathe([[.01,0],[.024,-.014],[.029,-h*.67],[.039,-h]],{center:[x,y-.035,z],segments:12,closeTop:true}),
-      {color:bronze,shade:'#61543f',surface:'metal',bones:head,relief:0});
+  // The turned-under brim meets a recessed, opaque lining. A low camera
+  // sees deep shadow behind the chin, even when the bell-ringer looks up.
+  b.part(lathe([[.241,3.623],[.227,3.625],[.160,3.690],[.090,3.741],[.004,3.749]],
+    {segments:28,center:[0,0,.04],closeBottom:true}),
+    {color:'#15141a',shade:'#201f24',surface:'dark',bones:head,relief:0});
+  // One continuous, tapered underside. Only its last plane clears the brim.
+  // It comes forward as it narrows, catching a trace of reflected light at the tip.
+  const chin=lathe([[.150,3.755],[.146,3.675],[.116,3.624],[.073,3.596],[.031,3.562],[.003,3.546]],
+    {segments:30,scaleZ:.73,closeBottom:true,center:[0,0,.110],
+      deform:(p,_a,u)=>{p.z+=.115*u; p.y+=.029*u*(1-Math.max(0,p.z-.115*u)/.11)*(1-u);}});
+  const pos=chin.attributes.position,colors:number[]=[];
+  pos.setXYZ(pos.count-1,0,3.546,.225);
+  chin.computeVertexNormals();
+  const umber=new THREE.Color('#201e23'),ash=new THREE.Color('#7e756c'),tone=new THREE.Color();
+  for(let i=0;i<pos.count;i++){
+    const depth=1-THREE.MathUtils.smoothstep(pos.getY(i),3.547,3.625);
+    tone.copy(umber).lerp(ash,.7*depth*THREE.MathUtils.smoothstep(pos.getZ(i),.158,.226));
+    colors.push(tone.r,tone.g,tone.b);
   }
-  // The mask extends beyond the cheek flaps. Its broad brow is cut back on the
-  // underside, leaving two deep, tapered sockets and a narrow ridge between.
-  b.part(ellipsoid([0,3.81,.164],[.206,.249,.151],{
-    deform:(d,p)=>{p.x*=.71+.29*THREE.MathUtils.smoothstep(d.y,-.74,.19);if(d.z<0)p.z*=.68;}
-  }),{color:ivory,shade:'#ada18d',surface:'bone',bones:head,relief:0});
-  b.part(tube([[0,3.946,.259],[0,3.865,.302],[0,3.771,.341],[0,3.746,.331]],[.04,.037,.026,.007],{radial:9,segments:8}),
-    {color:'#d7cbb5',shade:'#9b8775',surface:'bone',bones:head,relief:0});
-  for(const s of [-1,1]){
-    const ridge:V3[]=[[s*.017,3.878,.307],[s*.077,3.894,.301],[s*.137,3.918,.273],[s*.175,3.925,.238]];
-    b.part(tube(ridge,[.012,.021,.016,.004],{radial:8,segments:8}),
-      {color:'#ece2cd',shade:'#aa9a84',surface:'bone',bones:head,relief:0});
-    const socket=ellipsoid([0,0,0],[.077,.031,.018]).rotateZ(.21*s).rotateY(.39*s).translate(.091*s,3.851,.292);
-    b.part(socket,{color:'#302f35',surface:'dark',bones:head,relief:0});
-    b.part(ellipsoid([s*.071,3.851,.314],[.016,.012,.007]),
-      {color:'#c5d7cb',surface:'glow',glow:1,bones:['eyes'],relief:0});
-    const cut:V3[]=[[s*.157,3.84,.255],[s*.134,3.81,.277],[s*.095,3.782,.294]];
-    b.part(tube(cut,[.004,.009,.003],{radial:6,segments:6}),{color:'#918372',surface:'bone',bones:head,relief:0});
-  }
-  // A repair through the left temple holds an old split shut.
-  b.part(tube([[-.155,3.94,.247],[-.134,3.93,.262],[-.119,3.94,.274],[-.102,3.92,.284]],
-    [.003,.005,.005,.002],{radial:4,segments:7}),{color:'#796a5a',surface:'bone',bones:head,relief:0});
+  chin.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  b.part(chin,{color:'#262328',surface:'dark',bones:head,relief:0});
 
   const collar=new BodyProxy().ellipsoid([0,3.25,.015],[.394,.40,.274])
     .capsule([0,3.3,0],[0,3.62,.03],.212,.119);

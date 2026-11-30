@@ -1,11 +1,38 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { Character } from '../src/world/rig/Character.ts';
+import { PALE_HERALD } from '../src/world/characters/bosses.ts';
+import { SURFACES } from '../src/world/rig/Body.ts';
 import { Shot } from '../src/cutscene/Cutscene.ts';
 import { heraldStaff } from '../src/world/characters/heraldStaff.ts';
 import { SCRIPTS } from '../src/cutscene/scripts.ts';
 import type { Stage } from '../src/world/World.ts';
 
 describe('the Herald’s last toll',()=>{
+  it('keeps the Herald faceless under the cap in both story shots',()=>{
+    const walker=new Character(PALE_HERALD),geometry=walker.mesh.geometry;
+    const {aSurf,position,skinIndex}=geometry.attributes;
+    const head=walker.mesh.skeleton.bones.indexOf(walker.bones.head);
+    let chin=Infinity,brim=Infinity,emissive=false;
+    for(let i=0;i<position.count;i++){
+      if(aSurf.getX(i)===SURFACES.glow)emissive=true;
+      if(skinIndex.getX(i)!==head)continue;
+      if(aSurf.getX(i)===SURFACES.dark)chin=Math.min(chin,position.getY(i));
+      if(aSurf.getX(i)===SURFACES.cloth)brim=Math.min(brim,position.getY(i));
+    }
+    expect(emissive).toBe(false);
+    expect(brim-chin).toBeGreaterThan(.05);
+    expect(brim-chin).toBeLessThan(.10);
+    for(const [id,t] of [['herald-memory',10.5],['herald-fall',8.25]] as const){
+      const shot=new Shot({scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera(),mist:{emit:vi.fn()}} as unknown as Stage);
+      const script=SCRIPTS[id];script.build(shot);shot.t=t;
+      script.tick(shot,t,1/24);shot.update(1/24);
+      expect(shot.get('herald').mesh.geometry).toBe(geometry);
+      shot.dispose();
+    }
+    walker.dispose();
+  });
+
   it('lets the suspended bell hang under a tilted moving crook',()=>{
     const hand=new THREE.Group(),gear=heraldStaff(false),down=new THREE.Vector3(0,-1,0);
     hand.add(gear.staff);
