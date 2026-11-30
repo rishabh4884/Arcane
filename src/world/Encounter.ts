@@ -14,6 +14,7 @@ import type { EmberContact } from './rig/emberBrand.ts';
 import { BOSS_SNARE_SECONDS, SNARE_RADIUS, SNARE_SECONDS, snareCinch, snareWrapTime, type SnareCatch } from '../spells/snare.ts';
 import { EnemyIndicators } from '../ui/EnemyIndicators.ts';
 import { createCreatureProjectile, animateCreatureProjectile, type ProjectileStyle } from './fx/creatureProjectiles.ts';
+import { waveFront, advanceWave, groundGrowth, type WaveSurface } from './fx/groundAttacks.ts';
 import { crossWard, WARD_RADIUS, type Ward } from './ward.ts';
 
 /**
@@ -40,6 +41,7 @@ interface Actor extends Foe {
   strafe: number;
   strafeTimer: number;
   lastPose: string;
+  spikeTarget?: THREE.Vector3;
   warning: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   /** A charge or dive in progress. */
   rush: { dir: THREE.Vector3; speed: number; hit: boolean; from?: THREE.Vector3; remainder?: number } | null;
@@ -91,6 +93,7 @@ interface Hazard {
   hit: boolean;
   color: THREE.Color;
   spikes?: THREE.Mesh[];
+  surface?: WaveSurface;
   source: Actor | null;
 }
 
@@ -153,7 +156,7 @@ export class Encounter {
   private readonly hitBox = new THREE.Box3();
   private readonly viewPoint = new THREE.Vector3();
   private readonly viewForward = new THREE.Vector3();
-  private readonly spikeGeometry = new THREE.ConeGeometry(0.28, 1.7, 6, 1);
+  private readonly growthModels = new Map<'hand'|'root', THREE.BufferGeometry>();
   private readonly ringGeometry = new THREE.RingGeometry(0.86, 1, 72);
   private readonly projectileModels = new Map<string, THREE.Group>();
   private readonly shared: THREE.Material[] = [];
@@ -1224,6 +1227,7 @@ export class Encounter {
     this.fx.events?.emit({ type: 'enemy-windup', kind: a.kind, position: p.clone(), pan: this.pan(p), attack: attack.type, boss: a.boss });
     if (attack.type === 'spikes' || attack.type === 'charge') {
       const to = PLAYER_GROUND.clone();
+      if (attack.type === 'spikes') a.spikeTarget = to;
       this.telegraph(p.clone(), to, attack.windup, attack.type === 'spikes' ? 1.2 : a.spec.radius * 1.6, new THREE.Color(BOSS_COLOR[a.kind] ?? '#ff8a5a'));
     }
   }
@@ -1551,12 +1555,15 @@ export class Encounter {
 
   private telegraph(from: THREE.Vector3, to: THREE.Vector3, life: number, width: number, color: THREE.Color): void {
     const length = Math.hypot(to.x - from.x, to.z - from.z);
-    const geometry = new THREE.PlaneGeometry(length, width, 24, 1);
-    geometry.translate(length / 2, 0, 0);
+    const geometry = new THREE.PlaneGeometry(length, width, Math.max(1, Math.ceil(length)), 2);
+    const vertices = geometry.attributes.position, uv = geometry.attributes.uv;
+    const dx = (to.x-from.x)/Math.max(length,.001), dz = (to.z-from.z)/Math.max(length,.001);
+    for (let i=0; i<vertices.count; i++) {
+      const along = length*uv.getX(i), across = width*(uv.getY(i)-.5);
+      const x = from.x + along*dx - across*dz, z = from.z + along*dz + across*dx;
+      vertices.setXYZ(i,x,terrainHeight(x,z)+.06,z);
+    }
     const mesh = new THREE.Mesh(geometry, this.hazardMaterial(color));
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = Math.atan2(-(to.z - from.z), to.x - from.x);
-    mesh.position.set(from.x, Math.max(terrainHeight(from.x, from.z), terrainHeight(to.x, to.z)) + 0.06, from.z);
     mesh.renderOrder = 3;
     this.group.add(mesh);
     this.hazards.push({ kind: 'telegraph', object: mesh, age: 0, life, origin: from, dir: new THREE.Vector3(), reach: length, speed: 0, damage: 0, hit: true, color, source: null });
@@ -1573,35 +1580,51 @@ export class Encounter {
 
   private shockwave(a: Actor, damage: number, speed: number, color: THREE.Color, toll: boolean): void {
     const at = a.figure.group.position.clone();
-    const mesh = new THREE.Mesh(this.ringGeometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.copy(at).setY(at.y + 0.1);
+    const surface: WaveSurface = toll ? 'toll' : a.kind === 'stag' ? 'frost' : a.kind === 'grael' ? 'roots' : a.kind === 'king' ? 'shadow' : 'loam';
+    const mesh = waveFront(surface);
+    advanceWave(mesh,at,0.06,surface);
     this.group.add(mesh);
     const reach = Math.hypot(this.camera.position.x - at.x, this.camera.position.z - at.z) + 4;
-    this.hazards.push({ kind: 'shockwave', object: mesh, age: 0, life: reach / speed, origin: at, dir: new THREE.Vector3(), reach, speed, damage, hit: false, color, source: a });
-    this.groundBurst(at, color, 1.2);
+    this.hazards.push({ kind: 'shockwave', surface, object: mesh, age: 0, life: reach / speed, origin: at, dir: new THREE.Vector3(), reach, speed, damage, hit: false, color, source: a });
+    if (surface === 'loam' || surface === 'roots') this.groundBurst(at, color, 1.2);
     if (toll) this.fx.events?.emit({ type: 'toll', position: at });
   }
 
   private spikes(a: Actor, damage: number, color: THREE.Color): void {
     const from = a.figure.group.position.clone();
-    const to = PLAYER_GROUND.clone();
+    const to = a.spikeTarget ?? PLAYER_GROUND;
+    a.spikeTarget = undefined;
     const dir = to.clone().sub(from).setY(0);
     const reach = dir.length();
     dir.normalize();
     const holder = new THREE.Group();
     const dark = a.kind === 'king';
-    const material = new THREE.MeshStandardMaterial({ color: dark ? '#14101c' : '#3a2b1e', roughness: 0.8, emissive: dark ? '#3a2a6a' : '#1a1008', flatShading: true });
+    const style = dark ? 'hand' : 'root';
+    let geometry = this.growthModels.get(style);
+    if (!geometry) {
+      geometry = groundGrowth(dark);
+      this.growthModels.set(style, geometry);
+    }
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors:true, roughness:1, emissive:dark ? '#251c30' : '#23170d',
+    });
     const spikes: THREE.Mesh[] = [];
-    const count = Math.ceil(reach / 1.1);
+    const count = Math.max(1, Math.ceil(reach / 1.1));
     for (let i = 0; i < count; i++) {
-      const s = new THREE.Mesh(this.spikeGeometry, material);
-      const at = from.clone().addScaledVector(dir, (i + 1) * 1.1).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6));
-      at.y = terrainHeight(at.x, at.z) - 1.8;
+      const s = new THREE.Mesh(geometry, material);
+      const along = Math.min(reach, (i + 1) * 1.1);
+      const lateral = i+1 === count ? 0 : (Math.random()-.5)*.54;
+      const at = from.clone().addScaledVector(dir,along);
+      at.x += dir.z*lateral;
+      at.z -= dir.x*lateral;
+      at.y = terrainHeight(at.x,at.z);
+      const size = 0.95+Math.random()*.32;
+      s.scale.set((i%2 ? -1 : 1)*size,size,size);
+      s.rotation.y = Math.atan2(dir.x,dir.z) + (Math.random()-.5)*.65;
       s.position.copy(at);
-      s.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * 3, (Math.random() - 0.5) * 0.5);
-      s.scale.set(1, 0.8 + Math.random() * 0.6, 1).multiplyScalar(a.boss ? 1.3 : 1);
       s.userData.base = at.y;
+      s.userData.along = along;
+      s.visible = false;
       holder.add(s);
       spikes.push(s);
     }
@@ -1637,25 +1660,41 @@ export class Encounter {
         h.object.scale.setScalar(h.reach * (1.4 - t * 0.4));
       } else if (h.kind === 'shockwave') {
         const radius = h.age * h.speed;
-        h.object.scale.setScalar(Math.max(0.1, radius));
-        ((h.object as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t);
+        const front = h.object as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+        advanceWave(front, h.origin, radius, h.surface!);
+        front.material.opacity = .88 * (1 - THREE.MathUtils.smoothstep(t,.82,1));
         const d = Math.hypot(this.camera.position.x - h.origin.x, this.camera.position.z - h.origin.z);
         if (Math.random() < dt * 40) {
           const a = Math.random() * Math.PI * 2;
           const q = h.origin.clone().add(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
           q.y = terrainHeight(q.x, q.z) + 0.1;
-          this.fx.mist?.emit({ x: q.x, y: q.y, z: q.z, vx: Math.cos(a) * 2, vy: 0.8, vz: Math.sin(a) * 2, color: new THREE.Color('#5d5448'), size: 0.7, sizeEnd: 1.6, alpha: 0.3, ttl: 0.9, drag: 2, style: 'mist' });
+          if (h.surface === 'frost') {
+            this.fx.particles?.burst(q,3,{speed:1.1,direction:UP,spread:1.6,color:h.color,size:.07,sizeEnd:.015,ttl:.7,gravity:1.7,style:'spark'});
+          } else if (h.surface !== 'toll') {
+            const shade = h.surface === 'shadow' ? '#352c45' : '#60523e';
+            this.fx.mist?.emit({x:q.x,y:q.y,z:q.z,vx:Math.cos(a)*2,vy:.8,vz:Math.sin(a)*2,color:new THREE.Color(shade),size:.7,sizeEnd:1.6,alpha:.3,ttl:.9,drag:2,style:'mist'});
+          }
         }
         if (!h.hit && radius >= d) { h.hit = true; this.damage(h.damage, 'shockwave', h.origin); }
       } else if (h.kind === 'spikes') {
         const front = h.age * h.speed;
-        h.spikes!.forEach((s, k) => {
-          const along = (k + 1) * 1.1;
-          const rise = THREE.MathUtils.clamp((front - along) * 3, 0, 1) * (1 - THREE.MathUtils.clamp((h.age - h.life + 0.6) / 0.6, 0, 1));
-          s.position.y = s.userData.base + rise * 2.2;
-          if (rise > 0 && rise < 0.2 && Math.random() < 0.3) this.groundBurst(s.position.clone(), h.color, 0.25);
-        });
-        if (!h.hit && front >= h.reach) { h.hit = true; this.damage(h.damage, 'spikes', h.origin); }
+        const retract = THREE.MathUtils.smoothstep(h.age, h.life-.62, h.life);
+        for (const s of h.spikes!) {
+          const phase = front - s.userData.along;
+          const rise = THREE.MathUtils.smoothstep(phase,-1.2,.32)*(1-retract);
+          s.visible = rise > .04;
+          s.position.y = s.userData.base - (1-rise)*2.1*s.scale.y - .08;
+          s.morphTargetInfluences![0] = THREE.MathUtils.smoothstep(phase,-.2,2.5)*(1-.6*retract);
+        }
+        if (!h.hit) {
+          const x = this.camera.position.x-h.origin.x, z = this.camera.position.z-h.origin.z;
+          const along = x*h.dir.x+z*h.dir.z, across = x*h.dir.z-z*h.dir.x;
+          if (along >= -.45 && along <= h.reach+.65 && Math.abs(across) <= .72 &&
+              front >= along && front-h.speed*dt < along+.45) {
+            h.hit = true;
+            this.damage(h.damage,'spikes',h.origin);
+          }
+        }
       }
       if (h.age >= h.life + (h.kind === 'spikes' ? 0 : 0.05)) {
         this.disposeHazard(h);
@@ -1668,7 +1707,7 @@ export class Encounter {
     hazard.object.removeFromParent();
     hazard.object.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
-      if (object.geometry !== this.ringGeometry && object.geometry !== this.spikeGeometry) object.geometry.dispose();
+      if (object.geometry !== this.ringGeometry && object.geometry !== this.growthModels.get('hand') && object.geometry !== this.growthModels.get('root')) object.geometry.dispose();
       (object.material as THREE.Material).dispose();
     });
   }
@@ -1700,7 +1739,7 @@ export class Encounter {
     this.indicators.dispose();
     for (const model of this.projectileModels.values()) disposeGroup(model);
     this.projectileModels.clear();
-    this.spikeGeometry.dispose();
+    for (const geometry of this.growthModels.values()) geometry.dispose();
     this.ringGeometry.dispose();
     for (const m of this.shared) m.dispose();
     this.scene.remove(this.group);

@@ -57,3 +57,9 @@ The Wraith trial shows a flat orange flame sliding toward the lens. The Widow th
 
 1. Give the Wraith a tumbling, burning wick with a brass collar and cinder trail. Give the Fenwyrm a rolling curl of fen water, with a crest that stretches during flight. Launch a barbed silk spindle from the Widow's working fangs. Check the physical silhouettes head-on and obliquely, the launch and contact sounds, and hits against the ward, the ground and the player.
 2. Follow the first moth back from the Matron's cage until the veil lands on the player's finger. Stage Tuck beside the Matron and keep the passing moths inside the same camera arc. Check the full movement through the trees on the mapped battlefield.
+
+## Ground attacks on the trail
+
+The King’s grasp and Grael’s roots use one six-sided cone. The spike lane draws at the higher of its two endpoints, which leaves it hanging over dips. Its damage timer can fire even when the caster has left the marked lane. Each boss wave scales a horizontal ring around the attacker's elevation, so it can pass beneath uphill ground before reaching the player.
+
+Give Grael branching roots and the King jointed fingers that close as each wrist emerges. Plant and bend the warning along the slope, retain the marked destination at release, and check for a caster within the arriving front. Give the expanding waves a visible terrain-following crest and distinguish disturbed earth, frost and sound. Verify the tip and crest on the contact frame, a miss outside the lane and the return to bare ground after recovery.
