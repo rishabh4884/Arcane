@@ -24,6 +24,7 @@ import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from 
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
 import { SPELL_LIGHT_COUNT } from './LanternLighting.ts';
 import type { CameraKey } from '../cutscene/Cutscene.ts';
+import { nearbyScenery, sceneryDistance } from '../cutscene/scenerySightline.ts';
 import { fieldStage } from '../cutscene/fieldStage.ts';
 import { trailPlants } from './trailPlants.ts';
 import { checkpointProgress, encounterMatrix, trailFrame, trailTread } from './journeyFrame.ts';
@@ -619,6 +620,12 @@ export class World {
   private readonly secrets = new Map<'rishabh'|'darshil', ForestSecret>();
   private immunity = 0;
 
+  private solidScenery():THREE.Object3D[] {
+    const scenery:THREE.Object3D[] = [...this.landmarks.values()].filter(l => l.group.visible).map(l => l.group);
+    if (this.environment.solidSet) scenery.push(this.environment.solidSet);
+    return scenery;
+  }
+
   awakenSecret(kind: 'rishabh'|'darshil'): boolean {
     const mode = this.encounter.snapshot().mode;
     if (mode !== 'wave' && mode !== 'boss') return false;
@@ -627,15 +634,30 @@ export class World {
     const forward=this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const sight=new THREE.Ray(this.camera.position.clone(),new THREE.Vector3());
     let site=this.camera.position.clone(),best=-Infinity;
-    for(const distance of (kind==='darshil'?[8,6,4.5]:[12,9,6])){
-      for(const angle of [0,-0.22,0.22,-0.38,0.38]){
+    const other = this.secrets.get(kind === 'darshil' ? 'rishabh' : 'darshil');
+    const solids = nearbyScenery(this.solidScenery(),this.camera.position,28);
+    const otherDirection = other?.site.clone().sub(this.camera.position).setY(0).normalize();
+    const distances = kind === 'darshil' ? [8,6,4.5] : [12,9,6];
+    if (other) distances.push(16,20,25);
+    for(const distance of distances){
+      for(const angle of [0,-0.22,0.22,-0.38,0.38,-.56,.56]){
         const candidate=forward.clone().applyAxisAngle(new THREE.Vector3(0,1,0),angle).multiplyScalar(distance).add(this.camera.position);
         candidate.y=terrainHeight(candidate.x,candidate.z);
         sight.direction.copy(candidate).sub(sight.origin);sight.direction.y+=0.8;
         const length=sight.direction.length();sight.direction.normalize();
-        const hit=this.environment.intersect(sight,length);
+        const visible = sceneryDistance(sight,solids,this.environment.intersect(sight,length) ?? length);
+        const head=candidate.clone(); head.y+=kind==='darshil'?3.2:1.8;
+        sight.direction.copy(head).sub(sight.origin);
+        const headRange=sight.direction.length(); sight.direction.normalize();
+        const faceVisible=sceneryDistance(sight,solids,headRange);
+        const separation=otherDirection ? Math.acos(THREE.MathUtils.clamp(otherDirection.dot(candidate.clone().sub(sight.origin).setY(0).normalize()),-1,1)) : 1;
         const clearance=Math.min(4,...this.environment.obstacles.map(o=>Math.hypot(candidate.x-o.x,candidate.z-o.z)-o.radius));
-        const score=(hit===null?10:hit/length)+clearance-Math.abs(angle)*5-Math.abs(distance-(kind==='darshil'?8:12))*.2;
+        // The crevice runs along world X. Keep its full lip and the meteor's
+        // crystal skirt clear of one another, in either invocation order.
+        const gap = other ? Math.hypot(Math.max(0,Math.abs(candidate.x-other.site.x)-8),
+          Math.max(0,Math.abs(candidate.z-other.site.z)-2)) : Infinity;
+        const overlap = Math.max(0,2.8-gap);
+        const score=(visible>=length-.05?10:visible/length)+(faceVisible>=headRange-.05?9:0)+clearance-overlap*80-Math.max(0,.42-separation)*24-Math.abs(angle)*5-Math.abs(distance-(kind==='darshil'?8:12))*.2;
         if(score>best){best=score;site=candidate;}
       }
     }
@@ -787,9 +809,7 @@ export class World {
       setMood: (mood, seconds) => this.setMood(mood, seconds),
     };
     if (onTrail) {
-      const scenery = [...this.landmarks.values()].filter(l => l.group.visible).map(l => l.group as THREE.Object3D);
-      if (this.environment.solidSet) scenery.push(this.environment.solidSet);
-      this.cinematic = fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,scenery);
+      this.cinematic = fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,this.solidScenery());
     } else this.cinematic = stage;
     return this.cinematic;
   }

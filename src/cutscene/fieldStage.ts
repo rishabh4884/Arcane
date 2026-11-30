@@ -1,37 +1,8 @@
 import * as THREE from 'three';
 import { terrainHeight, intersectTerrain, intersectObstacle, type Obstacle } from '../world/spatial.ts';
 import type { CameraKey } from './Cutscene.ts';
-import { sceneryDistance, type SolidInstance } from './scenerySightline.ts';
+import { sceneryDistance, nearbyScenery } from './scenerySightline.ts';
 import type { Stage } from '../world/World.ts';
-
-// Extract only the opaque scenery in reach of the camera move. Instanced tree
-// roots and leaning boughs can fill a shot well outside the movement collider.
-function nearbyScenery(groups: readonly THREE.Object3D[], centre: THREE.Vector3, reach: number) {
-  const solids: SolidInstance[] = [];
-  const area = new THREE.Sphere(centre, reach);
-  const matrix = new THREE.Matrix4(), bounds = new THREE.Box3();
-  const add = (source: THREE.Mesh, placement: THREE.Matrix4) => {
-    if (!source.geometry.boundingBox) source.geometry.computeBoundingBox();
-    bounds.copy(source.geometry.boundingBox!).applyMatrix4(placement);
-    if (!bounds.intersectsSphere(area)) return;
-    solids.push({geometry:source.geometry, bounds:bounds.clone(), inverse:placement.clone().invert()});
-  };
-  for (const group of groups) {
-    group.updateWorldMatrix(true, true);
-    group.traverseVisible(object => {
-      if (!(object instanceof THREE.Mesh) || /ground/i.test(object.name)) return;
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      if (materials.every(m => m.transparent && !m.depthWrite)) return;
-      if (object instanceof THREE.InstancedMesh) {
-        for (let i = 0; i < object.count; i++) {
-          object.getMatrixAt(i, matrix);
-          add(object, matrix.premultiply(object.matrixWorld));
-        }
-      } else add(object, object.matrixWorld);
-    });
-  }
-  return solids;
-}
 
 /** Author shots in metres around the fallen creature, then render them in the live forest. */
 export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THREE.Vector3, shots:readonly CameraKey[], obstacles:readonly Obstacle[], landmarks:THREE.Object3D[]):Stage {

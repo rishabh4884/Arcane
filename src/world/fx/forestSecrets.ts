@@ -71,6 +71,7 @@ function hellhound() {
   const pelt=new THREE.MeshStandardMaterial({color:'#947366',emissive:'#58313b',emissiveIntensity:.66,roughness:.98});
   const teeth=new THREE.MeshStandardMaterial({color:'#efcfac',roughness:0.84});
   const ember=new THREE.MeshBasicMaterial({color:'#ffa23e'});
+  const gums=new THREE.MeshStandardMaterial({color:'#74383d',emissive:'#4d1715',emissiveIntensity:.38,roughness:1});
   const joint=(parent:THREE.Object3D,x:number,y:number,z:number)=>{
     const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);return g;
   };
@@ -99,7 +100,14 @@ function hellhound() {
       mass(skull,side*0.27,-0.01,0.46,0.12,0.14,0.23,pelt);
       const ridge=mass(neck,side*.29,.41,.37,.075,.42,.09,pelt);ridge.rotation.z=side*.33;
     }
+    // Ash-catching brows and a pale bridge split the three faces at howl distance.
+    mass(skull,0,.12,.56,.12,.094,.31,pelt);
+    for(const sign of [-1,1]){
+      mass(skull,sign*.25,.17,.53,.16,.065,.16,pelt).rotation.z=-sign*.36;
+      mass(skull,sign*.20,-.17,.72,.089,.083,.23,pelt);
+    }
     const jaw=joint(skull,0,-0.23,0.38);
+    mass(jaw,0,.075,.37,.175,.042,.29,gums);
     mass(jaw,0,0,0.27,0.22,0.09,0.4,mane);
     const ears=[-1,1].map(side=>{
       const ear=joint(skull,side*0.29,0.24,-0.08);
