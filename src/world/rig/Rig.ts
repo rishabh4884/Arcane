@@ -93,6 +93,12 @@ export class Rig {
   /** Throw away targets without moving (a frozen figure keeps its last pose). */
   hold(): void { for (const e of this.entries) e.t.fill(0); }
 
+  /** Remove a post-pose contact correction without advancing the animation clock. */
+  restoreBone(name:string):void {
+    const entry=this.byName.get(name);
+    if(entry) this.write(entry);
+  }
+
   private write(e: Entry): void {
     euler.set(e.c[0], e.c[1], e.c[2], 'YXZ');
     e.bone.quaternion.copy(e.restQ).multiply(q.setFromEuler(euler));

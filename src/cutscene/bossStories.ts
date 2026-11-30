@@ -70,21 +70,23 @@ const widowGift: Script = {
     s.act('hands', 'strike', smooth(8.5, 11, t));
     s.actors.get('hands')!.input.extra = (a) => a.rig.rotPair('wrist', -0.16 * lookToBrood, 0.21 * surrender)
       .rot('wristR', Math.sin(t * 24) * 0.13 * bump(12.8, 16.3, t));
-    const from = s.get('widow').bones.chest.localToWorld(new THREE.Vector3(0,.08,.16)), to = palm(s);
-    widowDrops.get(s)?.forEach(({ bead, ribbon }, i) => {
-      const start = 11.4 + i * 0.14;
-      const end = 14.6 + i * 0.11;
-      const k = smooth(start, end, t);
-      const splay = Math.sin(Math.PI * k);
-      const shiver = Math.sin(Math.floor(t * 36) + i * 0.9) * splay;
-      const at = from.clone().lerp(to, k).add(new THREE.Vector3(shiver * 0.075, splay * 0.47 + Math.sin(t * 21 + i) * splay * 0.07, shiver * 0.07));
-      bead.position.copy(at);
-      bead.scale.set(1 - 0.49 * k, 1.5 + Math.abs(shiver) * 1.4, 1 - 0.49 * k);
-      bead.visible = t > start && t < end;
-      ribbon.opacity = bead.visible ? 0.72 * (1 - smooth(0.8, 1, k)) : 0;
-      if (bead.visible) ribbon.push(at);
-    });
-    s.stage.illuminate(0, to, new THREE.Color('#ee3e67'), bump(13, 17, t) * 2, 4);
+    s.afterPose=()=>{
+      const from = s.get('widow').bones.chest.localToWorld(new THREE.Vector3(0,.08,.16)), to = palm(s);
+      widowDrops.get(s)?.forEach(({ bead, ribbon }, i) => {
+        const start = 11.4 + i * 0.14;
+        const end = 14.6 + i * 0.11;
+        const k = smooth(start, end, t);
+        const splay = Math.sin(Math.PI * k);
+        const shiver = Math.sin(Math.floor(t * 36) + i * 0.9) * splay;
+        const at = from.clone().lerp(to, k).add(new THREE.Vector3(shiver * 0.075, splay * 0.47 + Math.sin(t * 21 + i) * splay * 0.07, shiver * 0.07));
+        bead.position.copy(at);
+        bead.scale.set(1 - 0.49 * k, 1.5 + Math.abs(shiver) * 1.4, 1 - 0.49 * k);
+        bead.visible = t > start && t < end;
+        ribbon.opacity = bead.visible ? 0.72 * (1 - smooth(0.8, 1, k)) : 0;
+        if (bead.visible) ribbon.push(at);
+      });
+      s.stage.illuminate(0, to, new THREE.Color('#ee3e67'), bump(13, 17, t) * 2, 4);
+    };
   },
 };
 const widowDrops = new WeakMap<Shot, Array<{ bead: THREE.Mesh; ribbon: Trail }>>();
@@ -127,19 +129,23 @@ const graelGift: Script = {
       });
       rig.rot('t1R', 0.52 * smooth(13.2, 15, t)).rot('t2R', 0.66 * smooth(13.6, 15.1, t));
     };
-    const to = palm(s), take = smooth(7, 12.2, t), melt = smooth(12.2, 14.3, t);
-    garden.forEach((flower, i) => {
-      const open = smooth(1 + i * 0.15, 3.4 + i * 0.15, t);
-      flower.set(open, open * (1 - smooth(13, 17, t)) * 0.8, t);
-    });
-    const blossom = garden[0].group;
-    const size = 1 - 0.78 * smooth(7.5, 12.1, t);
-    blossom.position.copy(from).lerp(to, take).y += 1.25 * Math.sin(take * Math.PI) - 0.2 * take * size;
-    blossom.rotation.z = -0.36 * Math.sin(take * Math.PI) - melt * 0.72;
-    blossom.scale.set(size * (1 + melt * 0.5) * (1 - melt), Math.max(0.001, size * (1 - melt) ** 2), size * (1 - melt));
-    honey.place(to);
-    honey.sprite.material.opacity = bump(12, 16, t);
-    s.stage.illuminate(0, garden[0].group.position, luminance, bump(2, 16.8, t) * 2.1, 7);
+    s.afterPose=()=>{
+      const to = palm(s), take = smooth(7, 12.2, t), melt = smooth(12.2, 14.3, t);
+      garden.forEach((flower, i) => {
+        const open = smooth(1 + i * 0.15, 3.4 + i * 0.15, t);
+        flower.set(open, open * (1 - smooth(13, 17, t)) * 0.8, t);
+      });
+      const blossom = garden[0].group;
+      const size = 1 - 0.78 * smooth(7.5, 12.1, t);
+      blossom.position.copy(from).lerp(to, take).y += 1.25 * Math.sin(take * Math.PI);
+      blossom.rotation.z = -0.36 * Math.sin(take * Math.PI) - melt * 0.72;
+      blossom.scale.set(size * (1 + melt * 0.5) * (1 - melt), Math.max(0.001, size * (1 - melt) ** 2), size * (1 - melt));
+      const corolla=new THREE.Vector3(.12,.32,.14).multiply(blossom.scale).applyQuaternion(blossom.quaternion);
+      blossom.position.addScaledVector(corolla,-take);
+      honey.place(to);
+      honey.sprite.material.opacity = bump(12, 16, t);
+      s.stage.illuminate(0, garden[0].group.position, luminance, bump(2, 16.8, t) * 2.1, 7);
+    };
   },
 };
 const blooms = new WeakMap<Shot, { garden: Array<ReturnType<typeof lanternFlower>>; from: THREE.Vector3; honey: ReturnType<Shot['lumen']> }>();
@@ -172,12 +178,18 @@ const stagFall: Script = {
     spirit.overrides.flash = 0.46 + 0.045 * Math.sin(t * 3.4);
     spirit.u.uFlashColor.value.set('#88bce3');
     const stand=smooth(1.7,4.6,t), pause=bump(4.2,8.6,t);
-    spirit.lift.rotation.z=(1-stand)*1.26;
-    s.hover('spirit',0.32*bump(1.8,5.1,t));
+    const fold=1-stand, roll=1-smooth(1.9,3.1,t), push=smooth(2.7,4.35,t);
+    s.hover('spirit',0.05*bump(3.9,5.1,t));
     s.act('spirit', t > 10.2 ? 'strike' : 'idle', 0.5, 'charge');
     const bow = bump(4.5, 8.9, t);
-    s.actors.get('spirit')!.input.extra = (a) => a.rig.pos('hips',.12*(1-stand),-.42*(1-stand),0)
-      .rotPair('fthigh',-.54*(1-stand)).rotPair('fknee',-.78*(1-stand))
+    s.actors.get('spirit')!.input.extra = (a) => a.rig.pos('hips',-1.84*roll,-1.34*(1-push),0)
+      .rot('hips',-.17*fold,.08*fold,1.26*roll)
+      .rot('spine',-.19*bump(2.4,4.2,t),0,-.19*roll)
+      .rot('neck',-.34*bump(1.8,3.8,t),-.16*roll)
+      .rotPair('fthigh',-.79*fold,0,.14*roll).rotPair('fknee',1.18*fold)
+      .rot('fthighR',-.27*bump(2.5,4.1,t)).rot('fkneeL',.33*bump(2.5,3.7,t))
+      .rotPair('hthigh',-1.04*(1-push),0,.18*roll).rotPair('hknee',1.65*(1-push))
+      .rotPair('hankle',-.64*(1-push))
       .rot('spine',.12*bow,-.13*pause).rot('neck',.29*bow,.21*pause).rot('head',.21*bow,-.12*pause)
       .rot('fthighL',-.29*bump(8.2,9.7,t)).rot('fkneeL',-.34*bump(8.45,9.9,t));
     if(t<9.2) s.look('spirit',s.camera.position);
@@ -213,28 +225,30 @@ const fenwyrmFall: Script = {
     s.act('hands', 'windup', smooth(9, 11.5, t));
     const leave = smooth(2, 8, t), bind = smooth(8, 12.5, t);
     const serpent = riverSouls.get(s)!;
-    const wrist = palm(s);
     const size = 1 - bind * 0.97;
     const struggle=bump(7.65,10.65,t);
     s.actors.get('hands')!.input.extra=({rig})=>rig.rot('wristR',-.27*struggle,.41*struggle)
       .rot('elbowR',-.19*struggle).rot('wristL',.23*bind,-.21*bind);
-    serpent.centres.forEach((joint, i) => {
-      const u = i / (serpent.centres.length - 1);
-      const phase = t * 2.3 - u * 5;
-      joint.copy(s.at(-4 * leave + u * 3.6, -8 - 3 * leave + Math.sin(phase) * 0.68, 0.4 + 2.4 * leave + Math.cos(phase) * 0.32));
-      // The head pulls for open water first. The snare tightens from the tail,
-      // leaving a travelling bow through the spine before the head turns inward.
-      joint.x-=struggle*(1-u)*1.65; joint.y+=struggle*Math.sin(u*6-t*4)*.57;
-      joint.lerp(wrist, smooth(7.9 + (1-u)*1.25, 12 + (1-u)*0.55, t));
-      joint.y += Math.sin(bind * Math.PI) * (1 - u) * 0.85;
-    });
-    serpent.draw(t, smooth(1.4, 3.8, t) * (1 - smooth(11.7, 12.8, t)), 0.56 * size);
-    const stream = serpent.centres[0];
-    const current = lumens.get(s)![0];
-    current.place(stream);
-    current.sprite.material.opacity = bump(3, 13.6, t);
-    current.trail.opacity = current.sprite.material.opacity;
-    s.stage.illuminate(0, stream, new THREE.Color('#62d7ff'), bump(5, 14, t) * 2, 6);
+    s.afterPose=()=>{
+      const wrist=palm(s);
+      serpent.centres.forEach((joint, i) => {
+        const u = i / (serpent.centres.length - 1);
+        const phase = t * 2.3 - u * 5;
+        joint.copy(s.at(-4 * leave + u * 3.6, -8 - 3 * leave + Math.sin(phase) * 0.68, 0.4 + 2.4 * leave + Math.cos(phase) * 0.32));
+        // The head pulls for open water first. The snare tightens from the tail,
+        // leaving a travelling bow through the spine before the head turns inward.
+        joint.x-=struggle*(1-u)*1.65; joint.y+=struggle*Math.sin(u*6-t*4)*.57;
+        joint.lerp(wrist, smooth(7.9 + (1-u)*1.25, 12 + (1-u)*0.55, t));
+        joint.y += Math.sin(bind * Math.PI) * (1 - u) * 0.85;
+      });
+      serpent.draw(t, smooth(1.4, 3.8, t) * (1 - smooth(11.7, 12.8, t)), 0.56 * size);
+      const stream = serpent.centres[0];
+      const current = lumens.get(s)![0];
+      current.place(stream);
+      current.sprite.material.opacity = bump(3, 13.6, t);
+      current.trail.opacity = current.sprite.material.opacity;
+      s.stage.illuminate(0, stream, new THREE.Color('#62d7ff'), bump(5, 14, t) * 2, 6);
+    };
   },
 };
 
@@ -291,13 +305,15 @@ const gorrikFall: Script = {
     s.get('gorrik').overrides.dissolve = smooth(9,12,t);
     s.act('gorrik', 'dead', 0.3 + smooth(0, 6, t) * 0.64);
     s.act('hands', 'strike', smooth(6, 9, t));
-    for (const [i, light] of lumens.get(s)!.entries()) {
-      const a = i * TAU / 9, n = smooth(2, 6, t) * 3;
-      const spot = s.at(Math.cos(a) * n, -7.3 + Math.sin(a) * n, 0.05);
-      light.place(spot.lerp(palm(s), smooth(6 + i * 0.1, 9.5 + i * 0.1, t)));
-      light.sprite.material.opacity = bump(2, 10.3, t);
-      light.trail.opacity = light.sprite.material.opacity;
-    }
+    s.afterPose=()=>{
+      for (const [i, light] of lumens.get(s)!.entries()) {
+        const a = i * TAU / 9, n = smooth(2, 6, t) * 3;
+        const spot = s.at(Math.cos(a) * n, -7.3 + Math.sin(a) * n, 0.05);
+        light.place(spot.lerp(palm(s), smooth(6 + i * 0.1, 9.5 + i * 0.1, t)));
+        light.sprite.material.opacity = bump(2, 10.3, t);
+        light.trail.opacity = light.sprite.material.opacity;
+      }
+    };
   },
 };
 
@@ -356,9 +372,10 @@ const heraldMemory: Script = {
 const heraldFall: Script = {
   id: 'herald-fall', fallenAt:[.24,-9.25], region: 'bellrest', mood: 'throne', duration: 15,
   camera: [
-    { t:0, p:G(2.9,1.22,-4.6), l:G(0,0.6,-7.4), fov:52 },
+    { t:0, p:G(3.25,1.45,-4.2), l:G(-.26,1.14,-7.2), fov:53 },
     { t:4.9, p:G(2.35,1.10,-4.75), l:G(-0.04,0.65,-7.35), fov:48 },
-    { t:8.4, p:G(1.65,1.35,-4.8), l:G(-0.27,1.00,-7.25), fov:52 },
+    { t:7.8, p:G(2.10,1.14,-4.85), l:G(-0.31,.67,-6.73), fov:47 },
+    { t:9.15, p:G(2.7,1.52,-4.1), l:G(-.47,1.19,-6.8), fov:54 },
     { t:15, p:G(2.35,1.45,-4.35), l:G(-0.22,0.73,-7.2), fov:51 },
   ],
   sounds: [{ at: 8.25, kind: 'bell' }],
@@ -368,7 +385,7 @@ const heraldFall: Script = {
   build(s) {
     s.actor('herald', PALE_HERALD, 0.24, -9.25, -0.04, 0, 0.6).group.scale.setScalar(0.77);
     const staff = new THREE.Group();
-    staff.position.copy(s.at(-1.14,-6.83));
+    staff.position.copy(s.at(-1.14,-6.00));
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.8, 9), new THREE.MeshStandardMaterial({ color: '#544030' }));
     shaft.position.y = 1.4;
     const bell = new THREE.Mesh(new THREE.LatheGeometry([
@@ -383,7 +400,8 @@ const heraldFall: Script = {
     bell.position.y = -0.25;
     const cordMaterial = new THREE.MeshStandardMaterial({ color: '#baaa87', roughness: 1 });
     const links = Array.from({ length: 15 }, () => new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 1, 6), cordMaterial));
-    mount.add(...links, bell);
+    const knot=new THREE.Mesh(new THREE.TorusGeometry(.039,.015,7,14),cordMaterial);
+    knot.name='Herald cord knot'; mount.add(...links,bell,knot);
     for(const h of [0.38,1.03,1.10,2.38,2.61]){
       const collar=new THREE.Mesh(new THREE.TorusGeometry(.052,.012,6,18),bell.material);
       collar.rotation.x=Math.PI/2; collar.position.y=h; staff.add(collar);
@@ -392,7 +410,7 @@ const heraldFall: Script = {
     clapper.position.y=-.24; mount.add(clapper);
     staff.add(shaft, mount);
     s.add(staff);
-    heraldBell.set(s, { mount, links });
+    heraldBell.set(s, { mount, links, knot });
     stageHands(s);
     lumens.set(s, [s.lumen('#c6d5da', 0.33)]);
   },
@@ -401,7 +419,12 @@ const heraldFall: Script = {
     const rise = 0.22 * miss + 0.62 * smooth(5.5, 7.7, t) * (1 - smooth(8.8, 10.45, t));
     const grab = smooth(5.2, 8.1, t) * (1 - smooth(8.8, 10, t));
     const figure = s.get('herald');
-    figure.lift.rotation.x = 1.46 - 0.54 * rise;
+    // His pelvis and train lie on the ground for the whole reach. The spine
+    // unfurls from there, while the supporting arm bears his weight.
+    const groundAtTrain=s.ground(.24,-9.25), groundAtHead=s.ground(.12,-6.25);
+    figure.lift.rotation.x=1.46-Math.atan2(groundAtHead-groundAtTrain,3);
+    const creep=smooth(2.55,3.3,t)*.08+smooth(4.5,6.6,t)*.16;
+    figure.group.position.z=-9.25+creep;
     s.act('herald', 'idle');
     s.actors.get('herald')!.input.extra = (a) => {
       for(let i=0;i<4;i++){
@@ -410,9 +433,9 @@ const heraldFall: Script = {
           .rot('digit'+i+'L',.18+.12*rise);
       }
       a.rig.rot('thumbR',-.44*grab,.46*grab).scl('staff', -1)
-      .rot('hips',.19*rise,0,.06*miss).rot('tail1',.54*rise).rot('tail2',.28*rise)
-      .rot('spine', -.31*rise-.16*miss,-.26*grab,.21*rise)
-      .rot('chest',-.30*rise,-.23*grab,-.16*miss)
+      .rot('hips',-.18*rise,0,.06*miss).rot('tail1',.20*rise).rot('tail2',.10*rise)
+      .rot('spine', -.85*rise-.26*miss,-.30*grab,.25*rise)
+      .rot('chest',-.58*rise-.17*miss,-.19*grab,-.17*miss)
       .rot('neck',-.19*rise,.31*grab)
       .rot('shoulderL', -0.55 - 0.31 * rise).rot('elbowL', -1.13 + 0.74 * rise)
       .rot('shoulderR', -1.27 * grab - 0.98 * miss, 0.31 * grab, -0.48 * (grab + miss))
@@ -421,19 +444,22 @@ const heraldFall: Script = {
     };
     figure.overrides.dissolve = smooth(9.1, 14.4, t);
     const ring = Math.max(0, t - 8.25);
-    const { mount, links } = heraldBell.get(s)!;
+    const { mount, links, knot } = heraldBell.get(s)!;
     mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
     const start = new THREE.Vector3(0, -0.27, 0);
     const end = new THREE.Vector3(-0.06 + 0.12 * Math.sin(t * 2.1) * Math.exp(-ring), -1.87, 0.12);
     const pull=smooth(7.9,8.24,t)*(1-smooth(8.4,9.05,t));
-    end.x+=.17*pull;end.y-=.16*pull;
+    end.x+=.11*pull;end.y-=.28*pull;end.z-=.19*pull;
     s.afterPose=()=>{
       const handle=mount.localToWorld(end.clone());
-      const reach=handle.clone();
-      reach.x+=.18*miss;reach.y-=.16*miss;
-      plantHand(figure,'L',s.at(.64,-7.06,.13),s.at(1.12,-7.54,.67),Math.min(1,.28+rise*2.2));
-      plantHand(figure,'R',reach,s.at(-.92,-7.67,.69),Math.min(1,grab+.85*miss));
-      if(t>=7.72 && t<=8.75) end.copy(mount.worldToLocal(figure.bones.handR.localToWorld(new THREE.Vector3(0,-.07,.02))));
+      const effort=Math.max(grab,miss);
+      const rest=s.at(-.36,-6.62+creep,.095);
+      const reach=rest.lerp(handle,effort);
+      reach.x+=.12*miss;reach.y-=.14*miss;reach.z-=.12*miss;
+      plantHand(figure,'L',s.at(.57,-6.85,.085),s.at(.99,-7.15,.30+.44*rise),1);
+      plantHand(figure,'R',reach,s.at(-.91,-7.03,.24+.32*effort),1,new THREE.Vector3(0,-.07,.02));
+      knot.position.copy(end);
+      knot.rotation.z=.25+.31*pull;
       let previous = start;
       links.forEach((link, i) => {
       const u = (i + 1) / links.length;
@@ -447,19 +473,19 @@ const heraldFall: Script = {
       link.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
       previous = joint;
     });
-    };
-    s.act('hands', 'strike', smooth(9, 12.2, t));
     const note = lumens.get(s)![0];
-    note.place(s.at(-0.47,-6.83,2.4).lerp(palm(s), smooth(9, 12.4, t)));
+    note.place(s.at(-0.47,-6.00,2.4).lerp(palm(s), smooth(9, 12.4, t)));
     note.sprite.material.opacity = bump(8.25, 13.4, t);
     note.trail.opacity = note.sprite.material.opacity;
+    };
+    s.act('hands', 'strike', smooth(9, 12.2, t));
     if (t > 9.5 && t < 13.8) s.stage.mist.emit({
       x: 0.7 + Math.sin(t * 59) * 0.7, y: s.ground(0, -8) + 0.4, z: -8,
       vx: 0.9, vy: 0.53, vz: -0.3, color: new THREE.Color('#a6aaa3'), size: 0.18, sizeEnd: 0.7, alpha: 0.25, ttl: 1.4, style: 'mist',
     });
   },
 };
-const heraldBell = new WeakMap<Shot, { mount: THREE.Group; links: THREE.Mesh[] }>();
+const heraldBell = new WeakMap<Shot, { mount: THREE.Group; links: THREE.Mesh[]; knot:THREE.Mesh }>();
 
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,
@@ -604,18 +630,21 @@ const gathering: Script = {
     s.actors.get('warden')!.input.extra = (a) => a.rig.rot('spine', -(lift - gather) * 0.4 + gather * 0.25)
       .rot('head', -(lift - gather) * 0.56).rotPair('shoulder', -1.8 * (lift - gather) - 1.03 * gather, 0, 0.4 * (lift - gather))
       .rotPair('elbow', -0.9 * gather).pos('hips', 0, Math.sin(t * 19) * bump(4.8, 8.6, t) * 0.11, 0);
-    const chest = s.at(0, -7.25, 3.25);
-    for (const [i, light] of lumens.get(s)!.entries()) {
-      const a = i * 2.4, r = 6 + (i % 8) * 1.75;
-      const flight = smooth(4.8 + i % 7 * 0.35, 9.4 + i % 4 * 0.37, t);
-      const descent = smooth(10.2 + i % 6 * 0.11, 16.3 + i % 5 * 0.19, t);
-      const p = s.at(Math.cos(a) * r, -8 + Math.sin(a) * r, 0.25 + 18 * flight + flight * (i % 5));
-      p.lerp(chest, descent).add(new THREE.Vector3(Math.sin(t * 2 + i), 0, Math.cos(t * 2 + i)).multiplyScalar(Math.sin(Math.PI * descent) * 2.4));
-      light.place(p);
-      light.sprite.material.opacity = smooth(4.5, 5.5, t) * (1 - smooth(16.7, 18, t));
-      light.trail.opacity = light.sprite.material.opacity;
-    }
-    s.stage.illuminate(0, chest, luminance, gather * 3, 12);
+    s.afterPose=()=>{
+      const warden=s.get('warden');
+      const chest=warden.bones.handL.getWorldPosition(new THREE.Vector3()).lerp(warden.bones.handR.getWorldPosition(new THREE.Vector3()),.5);
+      for (const [i, light] of lumens.get(s)!.entries()) {
+        const a = i * 2.4, r = 6 + (i % 8) * 1.75;
+        const flight = smooth(4.8 + i % 7 * 0.35, 9.4 + i % 4 * 0.37, t);
+        const descent = smooth(10.2 + i % 6 * 0.11, 16.3 + i % 5 * 0.19, t);
+        const p = s.at(Math.cos(a) * r, -8 + Math.sin(a) * r, 0.25 + 18 * flight + flight * (i % 5));
+        p.lerp(chest, descent).add(new THREE.Vector3(Math.sin(t * 2 + i), 0, Math.cos(t * 2 + i)).multiplyScalar(Math.sin(Math.PI * descent) * 2.4));
+        light.place(p);
+        light.sprite.material.opacity = smooth(4.5, 5.5, t) * (1 - smooth(16.7, 18, t));
+        light.trail.opacity = light.sprite.material.opacity;
+      }
+      s.stage.illuminate(0, chest, luminance, gather * 3, 12);
+    };
   },
 };
 
@@ -640,9 +669,6 @@ const lightHunger: Script = {
     const close = smooth(2, 5.8, t), morph = smooth(7.5, 20, t);
     const p = s.at(-9 + 17 * smooth(6, 21, t), -7);
     const glow = lumens.get(s)![0];
-    glow.place(p.clone().add(new THREE.Vector3(0.28 * (1 - close), 3.5 - close * 0.48, 1.32 - close * 0.8)));
-    glow.sprite.material.opacity = 1 - close;
-    glow.trail.opacity = glow.sprite.material.opacity;
     const phase = t < 6 ? 0 : Math.floor((t - 6) / 2.5) % 2;
     s.cue(`light-hunger-mood-${Math.floor(t / 2.5)}`, () => {
       s.stage.setMood(t < 11 && !phase ? 'dawn' : t < 15 && !phase ? 'fen' : 'throne', t < 6 ? 2 : 0.85);
@@ -658,7 +684,18 @@ const lightHunger: Script = {
       actor.input.extra = (a) => a.rig.rotPair('shoulder', -1.4 * (1 - close) - 0.3 * morph).rotPair('elbow', -0.9 * (1 - close))
         .rot('spine', 0.55 * morph).rot('head', Math.sin(t * 1.23) * 0.16 * morph - 0.4 * (1 - close));
     }
-    s.stage.illuminate(0, glow.sprite.position, luminance, (1 - close) * 4.3 + close * 0.55, 9);
+    s.afterPose=()=>{
+      const warden=s.get('warden'), chest=warden.bones.chest.localToWorld(new THREE.Vector3(0,-.12,.43));
+      const cupped=warden.bones.chest.localToWorld(new THREE.Vector3(0,.28,1.75));
+      const orb=cupped.lerp(chest,close);
+      for(const side of ['L','R'] as const){
+        const sign=side==='L'?1:-1;
+        const rest=warden.bones.chest.localToWorld(new THREE.Vector3(sign*1.55,-.8,.2));
+        plantHand(warden,side,orb.clone().add(new THREE.Vector3(sign*.11,-.04,0)),rest,1-smooth(5.8,6.8,t));
+      }
+      glow.place(orb);glow.sprite.material.opacity=1-close;glow.trail.opacity=1-close;
+      s.stage.illuminate(0,orb,luminance,(1-close)*4.3+close*.55,9);
+    };
   },
 };
 

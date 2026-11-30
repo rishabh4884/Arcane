@@ -9,6 +9,7 @@ import { terrainHeight } from '../world/spatial.ts';
 import { glowSprite } from '../world/vfx.ts';
 import { bloomkin, BLOOMKIN_COATS, butterflies, flowerField, KINDLER_HANDS, lanternFlower, rootThrone, WARDEN } from './cast.ts';
 import type { CameraKey, Script, Shot, V3 } from './Cutscene.ts';
+import { plantHand } from './reach.ts';
 import { BOSS_STORIES } from './bossStories.ts';
 
 /**
@@ -138,10 +139,21 @@ const TUCK: Script = {
       s.face('tuck', 0);
       extra = (a) => a.rig.rot('head', -0.16 * bump(8, 11, t)).rot('shoulderL', -0.38 * bump(8, 11, t)).rot('elbowL', -0.53);
     }
-    else if (t < 13) s.travel('tuck', TUCK_AT, [1.35, 12.45], 11, 13);
+    else if (t < 13) s.travel('tuck', TUCK_AT, [1.63, 12.46], 11, 13);
     else if (t < 21) {
       s.act('tuck', 'idle');
-      s.face('tuck', -0.4);
+      s.face('tuck',1.8);
+      s.afterPose=()=>{
+        const tuck=s.get('tuck'), lift=bump(13,21,t);
+        flower.group.rotation.z=.25*lift;
+        const bud=flower.group.localToWorld(new THREE.Vector3(.12,.56,.14));
+        for(const side of ['L','R'] as const){
+          const sign=side==='L'?1:-1;
+          const target=bud.clone().add(new THREE.Vector3(0,-.055,-sign*.055));
+          const pole=tuck.group.localToWorld(new THREE.Vector3(sign*.32,.35,-.07));
+          plantHand(tuck,side,target,pole,lift);
+        }
+      };
       // Kneels and cups the closed flower in both hands, then lifts it to show you.
       const k = bump(13, 21, t);
       extra = (a) => a.rig.rotPair('thigh', -0.9 * k).rotPair('knee', 1.4 * k).pos('hips', 0, -0.1 * k, 0).rot('spine', 0.4 * k).rotPair('shoulder', -1.1 * k, 0, -0.2 * k).rotPair('elbow', -0.8 * k);
@@ -221,28 +233,46 @@ const MATRON_FALL: Script = {
     s.actor('tuck', GNOME_DESIGNS.moss, -2.6, 7.8, 2.6, 0, 0.3).awaken(1.2);
     const colors = ['#ffd27a', '#9fe8ff', '#ffb3e6', '#d4ff9a', '#ffffff'];
     (s as Shot & { lights?: unknown }).lights = colors.map((c) => s.lumen(c, 0.45));
+    const cloth=new THREE.PlaneGeometry(.047,.032,10,6);
+    const points=cloth.attributes.position;
+    for(let i=0;i<points.count;i++){
+      const x=points.getX(i),y=points.getY(i);
+      points.setXYZ(i,x,y*(.68+.28*Math.cos(x*110))+.004*Math.sin(x*161),.005*Math.sin(x*160+y*70));
+    }
+    cloth.computeVertexNormals();
+    const hem=new THREE.Mesh(cloth,new THREE.MeshBasicMaterial({color:'#e5ce9b',side:THREE.DoubleSide}));
+    hem.name='Matron veil hem';hem.visible=false;s.root.add(hem);
   },
   tick(s, t) {
     s.act('matron', 'dead', smooth(1, 10, t));
     const lights = (s as Shot & { lights: Array<ReturnType<Shot['lumen']>> }).lights;
-    const cage = v(G(0, 3.0, -10.3));
-    lights.forEach((l, i) => {
-      const k = smooth(3.5 + i * 0.3, 12 + i * 0.4, t);
-      const swirl = new THREE.Vector3(Math.cos(t * 2 + i * 1.3) * 3 * bump(3, 9, t), Math.sin(t * 1.6 + i) * 1.5 * bump(3, 9, t) + k * 6, Math.sin(t * 2 + i * 1.3) * 2 * bump(3, 9, t));
-      const far = new THREE.Vector3((i - 2) * 6, 9 + i, -46);
-      l.place(cage.clone().lerp(far, smooth(8, 14 + i * 0.5, t)).add(swirl));
-      l.sprite.material.opacity = smooth(3.3, 4, t) * (1 - smooth(14, 16, t));
-      if (t > 3.5 && t < 4.6) s.stage.light(cage, new THREE.Color('#ffe2a8'), 8, 0.4, 14);
-    });
     s.act('hands', 'strike', smooth(15, 18.2, t));
-    if (t > 15) {
-      const veil = lights[0];
-      const received = smooth(15, 19.6, t);
-      const arrival = s.camera.localToWorld(new THREE.Vector3(0.14, -0.11, -0.5));
-      veil.place(cage.clone().lerp(arrival, received).add(new THREE.Vector3(-Math.sin(t * 2) * Math.sin(received * Math.PI), 0.55 * Math.sin(received * Math.PI), 0)));
-      veil.sprite.material.opacity = bump(15, 20.6, t);
-      veil.trail.opacity = veil.sprite.material.opacity;
-    }
+    s.afterPose=()=>{
+      const cage=s.get('matron').bones.cage.getWorldPosition(new THREE.Vector3());
+      lights.forEach((l, i) => {
+        if(i===0 && t>15) return;
+        const k = smooth(3.5 + i * 0.3, 12 + i * 0.4, t);
+        const swirl = new THREE.Vector3(Math.cos(t * 2 + i * 1.3) * 3 * bump(3, 9, t), Math.sin(t * 1.6 + i) * 1.5 * bump(3, 9, t) + k * 6, Math.sin(t * 2 + i * 1.3) * 2 * bump(3, 9, t));
+        const far = new THREE.Vector3((i - 2) * 6, 9 + i, -46);
+        l.place(cage.clone().lerp(far, smooth(8, 14 + i * 0.5, t)).add(swirl));
+        l.sprite.material.opacity = smooth(3.3, 4, t) * (1 - smooth(14, 16, t));
+        if (t > 3.5 && t < 4.6) s.stage.light(cage, new THREE.Color('#ffe2a8'), 8, 0.4, 14);
+      });
+      if (t > 15) {
+        const veil = lights[0];
+        const received = smooth(15, 19.6, t);
+        const arrival=s.get('hands').bones.i3R.localToWorld(new THREE.Vector3(0,0,-.012));
+        veil.sprite.scale.setScalar(.45*(1-received)+.025*received);
+        veil.place(new THREE.Vector3(-12,15,-46).lerp(arrival, received).add(new THREE.Vector3(-Math.sin(t * 2) * Math.sin(received * Math.PI), 0.55 * Math.sin(received * Math.PI), 0)));
+        veil.sprite.material.opacity = bump(15, 20.6, t);
+        const landing=smooth(18.1,19.6,t);
+        veil.trail.opacity=veil.sprite.material.opacity*(1-landing);
+        const hem=s.root.getObjectByName('Matron veil hem')!;
+        hem.position.copy(veil.sprite.position);hem.visible=landing>0;
+        hem.rotation.set(.36*Math.sin(t*9)*(1-landing),.43*Math.cos(t*7)*(1-landing),-.35);
+        hem.scale.setScalar(landing);
+      }
+    };
     s.act('tuck', t < 12 ? 'stagger' : 'idle', Math.min(1, (t - 11) / 1.2));
     s.look('tuck', v(G(0, 6, -30)));
     if (t > 16) { s.look('tuck', s.camera.position); const a = s.actors.get('tuck'); if (a) a.input.extra = (an) => an.rig.rot('shoulderR', -1.6 * bump(16, 20, t)).rot('elbowR', -0.2); }
@@ -348,12 +378,14 @@ const GRAEL_FALL: Script = {
   tick(s, t) {
     const { heart, field } = (s as Shot & { gf: { heart: ReturnType<Shot['lumen']>; field: ReturnType<typeof flowerField> } }).gf;
     s.act('grael', 'dead', smooth(1, 12, t) * 0.999);
-    const from = v(G(0, 4.4, -11.2));
-    const up = from.clone().setY(from.y + 5 * smooth(4, 11, t));
-    const away = new THREE.Vector3(6, 28, -60);
-    heart.place(up.lerp(away, smooth(15, 19, t)));
-    heart.sprite.scale.setScalar(2.2 + Math.sin(t * 3) * 0.2 + smooth(4, 10, t) * 2);
-    s.stage.illuminate(0, heart.sprite.position, new THREE.Color('#ffe7a3'), 2.4 * (1 - smooth(17, 20, t)), 22);
+    s.afterPose=()=>{
+      const from=s.get('grael').bones.chest.localToWorld(new THREE.Vector3(0,0,.42));
+      const up = from.clone().setY(from.y + 5 * smooth(4, 11, t));
+      const away = new THREE.Vector3(6, 28, -60);
+      heart.place(up.lerp(away, smooth(15, 19, t)));
+      heart.sprite.scale.setScalar(2.2 + Math.sin(t * 3) * 0.2 + smooth(4, 10, t) * 2);
+      s.stage.illuminate(0, heart.sprite.position, new THREE.Color('#ffe7a3'), 2.4 * (1 - smooth(17, 20, t)), 22);
+    };
     field.set(smooth(8, 15, t) * (1 - smooth(19, 22, t) * 0.6), t);
   },
 };
@@ -671,14 +703,16 @@ const ENDING: Script = {
     king.overrides.eyes = 1 + smooth(2, 9, t) * 3;
     king.overrides.flash = 0.3 * smooth(4, 9, t) * (1 + Math.sin(t * 12) * 0.3);
     king.u.uFlashColor.value.set('#ffe7a3');
-    const heart = v(G(0, 5.2, -11.2));
-    if (t > 9 && t < 9.2) { s.stage.flash('#fff6d8', 0.9); s.stage.shake(0.6); }
-    lights.forEach(({ l, dir }, i) => {
-      const k = smooth(9 + (i % 6) * 0.1, 15 + (i % 5), t);
-      l.place(heart.clone().add(dir.clone().multiplyScalar(k)).add(new THREE.Vector3(0, Math.sin(k * Math.PI) * 4, 0)));
-      l.sprite.material.opacity = smooth(8.9, 9.4, t) * (1 - smooth(17 + (i % 5), 20 + (i % 5), t) * 0.4);
-    });
-    s.stage.illuminate(0, heart, new THREE.Color('#fff2c8'), 3 * bump(8, 16, t), 30);
+    s.afterPose=()=>{
+      const heart=king.bones.chest.localToWorld(new THREE.Vector3(0,-.14,.67));
+      if (t > 9 && t < 9.2) { s.stage.flash('#fff6d8', 0.9); s.stage.shake(0.6); }
+      lights.forEach(({ l, dir }, i) => {
+        const k = smooth(9 + (i % 6) * 0.1, 15 + (i % 5), t);
+        l.place(heart.clone().add(dir.clone().multiplyScalar(k)).add(new THREE.Vector3(0, Math.sin(k * Math.PI) * 4, 0)));
+        l.sprite.material.opacity = smooth(8.9, 9.4, t) * (1 - smooth(17 + (i % 5), 20 + (i % 5), t) * 0.4);
+      });
+      s.stage.illuminate(0, heart, new THREE.Color('#fff2c8'), 3 * bump(8, 16, t), 30);
+    };
     // In his place, the Warden: small again, warm-eyed. He bows, and goes into the light.
     const w = s.get('warden');
     w.overrides.dissolve = t < 12 ? 1 : t < 17 ? 1 - smooth(12, 14, t) : smooth(17, 19.5, t);

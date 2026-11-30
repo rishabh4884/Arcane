@@ -440,7 +440,11 @@ export const PALE_HERALD: Design = {
     // Long thin arms in long sleeves; grey hands.
     b.pair(tube([[0.3, 3.34, 0.02], [0.5, 2.75, 0.12], [0.55, 2.28, 0.3]], [0.1, 0.09, 0.12], { radial: 10, capEnd: false }),
       { color: PALE, shade: '#7a756c', surface: 'cloth', bones: ['shoulderL', 'elbowL', 'wristL', 'chest'] });
-    b.pair(ellipsoid([0.56, 2.14, 0.33], [0.04, 0.06, 0.03]), { color: '#9d978b', surface: 'bone', bones: ['handL'] });
+    // The narrow forearm runs inside the open cuff and into the heel of the
+    // hand, even when the bracing wrist folds back under his weight.
+    b.pair(tube([[.54,2.43,.25],[.55,2.27,.30],[.554,2.19,.32],[.56,2.11,.34]],
+      [.054,.045,.043,.05],{radial:10}),{color:'#978578',shade:'#64595a',surface:'skin',bones:['wristL','handL']});
+    b.pair(ellipsoid([0.56, 2.14, 0.33], [0.061, 0.083, 0.038]), { color: '#ae9c89', surface: 'skin', bones: ['handL'] });
     // The taper of each phalanx carries through the knuckle as it curls round a cord.
     for(const [i,dx] of [-0.047,-0.016,0.016,0.045].entries()){
       const x=0.56+dx, length=[0.15,0.17,0.145,0.11][i];

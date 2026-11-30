@@ -164,6 +164,7 @@ export class Shot {
       a.figure.lift.position.y += a.hover;
     }
     this.afterPose?.();
+    this.afterPose=undefined;
     for (const t of this.trails) t.update(dt, this.camera.position);
   }
 
