@@ -452,6 +452,14 @@ export class AudioEngine {
     if (!this.ctx) return;
     if (kind === 'bell') { this.toll(); return; }
     if (kind === 'strain') { this.roar('king', 0, 1.2); return; }
+    if (kind === 'bone-creak') {
+      for (const when of [0,.19,.32]) this.noise({filter:'bandpass',freq:430,freqEnd:1400,q:3.8,attack:.035,decay:.13,when,gain:.065,pan:-.1});
+      return;
+    }
+    if (kind === 'wingbeat') {
+      this.noise({filter:'bandpass',freq:530,freqEnd:880,q:1.8,attack:.09,decay:.41,gain:.075,tremolo:{rate:25,depth:.9},reverb:.3});
+      return;
+    }
     if (kind === 'laughter') {
       [410, 365, 438, 299].forEach((pitch, i) => {
         this.tone({ type: 'triangle', freq: pitch, freqEnd: pitch * 0.64, when: i * 0.164, attack: 0.022, decay: 0.135, gain: 0.055, pan: -0.6 + i * 0.32, vibrato: { rate: 7, depth: 18 }, reverb: 0.7 });

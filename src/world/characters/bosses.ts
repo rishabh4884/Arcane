@@ -578,18 +578,38 @@ export const MOTH_MATRON: Design = {
     }
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
+      const rib = 'cageRib' + i;
+      b.bone(rib, 'cage', [0,2.19,.72], [.34*Math.cos(a),2.55,.72+.34*Math.sin(a)]);
       const pts: V3[] = [];
       for (let k = 0; k <= 8; k++) { const t = (k / 8) * Math.PI; pts.push([Math.cos(a) * Math.sin(t) * 0.34, 2.55 + Math.cos(t) * 0.36, 0.72 + Math.sin(a) * Math.sin(t) * 0.34]); }
-      b.part(tube(pts, [0.018], { radial: 5, segments: 24 }), { color: '#d0c6ad', shade: '#7d7058', surface: 'bone', bones: ['cage'] });
+      b.part(tube(pts, [0.018], { radial: 5, segments: 24 }), { color: '#d0c6ad', shade: '#7d7058', surface: 'bone', bones: [rib] });
     }
+    let lamp = 0;
     for (const [x, y, z, c] of [[0.08, 2.6, 0.75, '#ffd27a'], [-0.1, 2.48, 0.68, '#9fe8ff'], [0.0, 2.7, 0.62, '#ffb3e6'], [-0.05, 2.5, 0.85, '#d4ff9a'], [0.12, 2.42, 0.66, '#ffffff']] as const) {
-      b.part(ellipsoid([x, y, z], [0.055, 0.055, 0.055]), { color: c, surface: 'glow', glow: 0.95, bones: ['cage'] });
+      const bone = 'cageLight' + lamp++;
+      b.bone(bone, 'cage', [x,y,z]);
+      b.part(ellipsoid([x, y, z], [0.055, 0.055, 0.055]), { color: c, surface: 'glow', glow: 0.95, bones: [bone] });
     }
     // Vast wings with staring eyes.
     b.pair(mothWing([0.18, 3.55, -0.2], 3.3, 1.7, 0.1, true), { color: '#6f6555', shade: '#26221d', surface: 'wing', bones: ['wingL'] });
     b.pair(mothWing([0.16, 3.1, -0.22], 2.4, 1.4, 0.6, false), { color: '#5a5145', shade: '#201c18', surface: 'wing', bones: ['hwingL'] });
   },
+  fall({rig, progress}) {
+    const sink = smooth(0,.55,progress), fold = smooth(.16,.85,progress);
+    rig.pos('hips',.17*sink,-.96*sink,.13*sink).rot('hips',.20*sink,0,-.22*sink)
+      .rot('spine',.29*sink,.11*sink).rot('neck',.22*fold).rot('head',.18*fold,-.13*fold)
+      .rot('tail1',-.32*sink).rot('tail2',-.36*sink,.22*fold)
+      .rot('wingL',0,-.45*fold,-.74*fold).rot('wingR',0,.59*fold,.46*fold)
+      .rotPair('hwing',.24*fold,-.28*fold,-.52*fold)
+      .rotPair('shoulder2',-.36+.28*fold,0,.35*fold).rotPair('elbow2',-.63+.45*fold)
+      .rotPair('shoulder',-.20+.25*fold,0,.25-.28*fold).rotPair('elbow',-.4+.24*fold);
+    for (let i=0;i<8;i++) {
+      const angle = i*TAU/8, open = smooth(.34+.014*i,.77+.012*i,progress);
+      rig.rot('cageRib'+i,.93*Math.sin(angle)*open,0,-.93*Math.cos(angle)*open);
+    }
+  },
   animate(a: Anim) {
+    if (a.pose === 'dead') return;
     const r = a.rig;
     const p = a.progress, c = smooth(0, 0.7, p), hit = smooth(0, 0.3, p);
     const flaring = a.pose === 'windup' && (a.attack === 'brood' || a.attack === 'dust');

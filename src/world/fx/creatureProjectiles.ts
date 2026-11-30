@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mothWing } from '../characters/creatures.ts';
 import { tube, type V3 } from '../rig/Body.ts';
 import { drawn } from '../render/DrawnProp.ts';
 
@@ -42,17 +43,23 @@ export function createCreatureProjectile(style: ProjectileStyle, color: THREE.Co
     return drawn(group);
   }
   if (style === 'moth') {
-    const wing = new THREE.Shape();
-    wing.moveTo(0, 0.02); wing.bezierCurveTo(0.1, 0.23, 0.34, 0.28, 0.35, 0.16);
-    wing.bezierCurveTo(0.30, 0.1, 0.38, 0.01, 0.25, -0.02);
-    wing.bezierCurveTo(0.30, -0.15, 0.13, -0.21, 0.02, -0.06); wing.closePath();
-    for (const sign of [-1, 1]) {
-      const hinge = inked(wing, '#8d806b', sign > 0 ? 'wingL' : 'wingR');
-      hinge.scale.x = sign;
-      const eye = inked(path([[0.13,0.09],[0.21,0.14],[0.28,0.1],[0.20,0.05]]), '#d1bb87', 'wing marking');
-      eye.position.z = 0.012; hinge.add(eye); group.add(hinge);
+    const wingPaint = new THREE.MeshBasicMaterial({color:'#fff1da', vertexColors:true});
+    const forewing = mothWing([0,0,0], .34, .23, .012, true);
+    const hindwing = mothWing([0,0,0], .235, .22, .035, false, -.76);
+    for (const sign of [-1,1]) {
+      const side = sign > 0 ? 'L' : 'R';
+      const fore = new THREE.Group(), hind = new THREE.Group();
+      fore.name = 'wing' + side; hind.name = 'hind' + side;
+      fore.scale.x = hind.scale.x = sign;
+      fore.position.set(sign*.018,.018,.015); hind.position.set(sign*.021,-.015,-.047);
+      fore.add(new THREE.Mesh(forewing, wingPaint)); hind.add(new THREE.Mesh(hindwing, wingPaint));
+      group.add(fore, hind);
+      stroke(group, [[sign*.015,.05,.08],[sign*.04,.095,.12],[sign*.077,.112,.14]],
+        [.01,.009,.002], '#bbad93');
     }
-    group.add(inked(path([[-0.025,-0.15],[-0.04,0.07],[0,0.14],[0.04,0.07],[0.025,-0.15]]), '#3c352b', 'moth body'));
+    stroke(group, [[0,.048,.10],[0,.036,.045],[0,0,0],[0,-.048,-.082],[0,-.070,-.143]],
+      [.027,.047,.041,.032,.012], '#766456');
+    return drawn(group);
   } else if (style === 'lantern') {
     const body = new THREE.Shape();
     body.moveTo(0, 0.27); body.bezierCurveTo(0.26, 0.14, 0.24, -0.18, 0, -0.3);
@@ -154,6 +161,9 @@ export function animateCreatureProjectile(group: THREE.Object3D, style: Projecti
     const l = group.getObjectByName('wingL'), r = group.getObjectByName('wingR');
     if (l) l.rotation.y = beat;
     if (r) r.rotation.y = -Math.sin(frame * 33 - 0.2) * 0.9;
+    const hindL = group.getObjectByName('hindL'), hindR = group.getObjectByName('hindR');
+    if (hindL) hindL.rotation.y = .74 * Math.sin(frame * 33 - .6);
+    if (hindR) hindR.rotation.y = -.74 * Math.sin(frame * 33 - .8);
     group.rotateZ(Math.sin(frame * 6) * 0.18);
   } else if (style === 'lantern') {
     const cage = group.getObjectByName('swinging cage');

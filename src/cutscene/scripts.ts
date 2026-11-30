@@ -6,6 +6,7 @@ import { GNOME_DESIGNS } from '../world/GnomeSummons.ts';
 import type { Character } from '../world/rig/Character.ts';
 import { bump, smooth, TAU, type Anim } from '../world/rig/Rig.ts';
 import { terrainHeight } from '../world/spatial.ts';
+import { animateCreatureProjectile, createCreatureProjectile } from '../world/fx/creatureProjectiles.ts';
 import { glowSprite } from '../world/vfx.ts';
 import { bloomkin, BLOOMKIN_COATS, butterflies, flowerField, KINDLER_HANDS, lanternFlower, rootThrone, WARDEN } from './cast.ts';
 import type { CameraKey, Script, Shot, V3 } from './Cutscene.ts';
@@ -213,69 +214,112 @@ const MATRON: Script = {
   },
 };
 
+const matronFlight = new WeakMap<Shot, () => void>();
+
 const MATRON_FALL: Script = {
-  id: 'matron-fall', fallenAt:[0,-11], region: 'bower', duration: 21, mood: 'edge',
+  id: 'matron-fall', fallenAt:[0,-11], region:'bower', duration:21, mood:'edge',
   camera: [
-    { t: 0, p: G(0, 1.7, -3), l: G(0, 2.6, -11), fov: 48 },
-    { t: 6, p: G(0.5, 1.8, -4.5), l: G(0, 2.6, -11), fov: 42 },
-    { t: 12, p: G(-1, 1.6, 2), l: G(0, 5, -26), fov: 56 },
-    { t: 21, p: G(-0.5, 1.6, 4), l: G(-2.5, 1.0, 7.5), fov: 50 },
+    { t:0, p:G(.5,1.68,-3.4), l:G(0,2.62,-11), fov:54 },
+    { t:5.5, p:G(.2,1.58,-5.4), l:G(0,1.95,-10.8), fov:42 },
+    { t:10, p:G(-.1,1.8,-5.25), l:G(.25,2.87,-9.1), fov:49 },
+    { t:14.8, p:G(-.15,1.58,-5.05), l:G(-.84,1.77,-8.32), fov:46 },
+    { t:19.8, p:G(-.15,1.56,-5.05), l:G(-.69,1.63,-8.3), fov:49 },
   ],
   lines: [
-    { at: 2.5, until: 6.5, text: 'The cage of bone breaks open.', kind: 'caption' },
-    { at: 7, until: 11, text: 'For a moment the moths cling to the broken cage. One lifts off. The others follow.', kind: 'caption' },
-    { at: 13, until: 16.8, speaker: 'Tuck', text: 'See that one going back the way we came? Something down there’s been waiting up for it.' },
-    { at: 17, until: 20.8, speaker: 'Tuck', text: 'Hold still. That scrap of her veil’s landed on your finger. Let it settle. There you go.' },
+    { at:2.1, until:6.1, text:'The ribs of the cage ease apart. The smallest moth keeps both feet on the bone.', kind:'caption' },
+    { at:7.2, until:10.5, speaker:'Tuck', text:'She fed them all. Look how many there are.' },
+    { at:12.3, until:15.4, speaker:'Tuck', text:'There’s one coming back. It’s got a piece of her veil.' },
+    { at:16.9, until:20.6, speaker:'Tuck', text:'Give it a finger. Steady now. There.' },
   ],
+  sounds:[{at:4.3,kind:'bone-creak'},{at:6.95,kind:'wingbeat'},{at:9.1,kind:'wingbeat'},{at:17.45,kind:'wingbeat'}],
   build(s) {
-    s.actor('matron', MOTH_MATRON, 0, -11, 0, 0.6, 0.5);
-    hands(s);
-    s.actor('tuck', GNOME_DESIGNS.moss, -2.6, 7.8, 2.6, 0, 0.3).awaken(1.2);
-    const colors = ['#ffd27a', '#9fe8ff', '#ffb3e6', '#d4ff9a', '#ffffff'];
-    (s as Shot & { lights?: unknown }).lights = colors.map((c) => s.lumen(c, 0.45));
-    const cloth=new THREE.PlaneGeometry(.047,.032,10,6);
-    const points=cloth.attributes.position;
-    for(let i=0;i<points.count;i++){
-      const x=points.getX(i),y=points.getY(i);
+    const matron = s.actor('matron', MOTH_MATRON, 0, -11, 0, .42, .5);
+    const player = hands(s);
+    s.actor('tuck', GNOME_DESIGNS.moss, -1.35, -8.15, .35, 0, .3).awaken(1);
+    const firstMoth = createCreatureProjectile('moth', new THREE.Color('#d4c8a4'));
+    const brood = Array.from({length:5}, (_,i) => {
+      const moth = i === 0 ? firstMoth : firstMoth.clone();
+      s.add(moth);
+      const light = s.lumen(i === 0 ? '#f6deb4' : '#d3c9ba', .22);
+      return {moth,light};
+    });
+    const cloth = new THREE.PlaneGeometry(.067,.039,12,8);
+    const points = cloth.attributes.position;
+    for (let i=0; i<points.count; i++) {
+      const x=points.getX(i), y=points.getY(i);
       points.setXYZ(i,x,y*(.68+.28*Math.cos(x*110))+.004*Math.sin(x*161),.005*Math.sin(x*160+y*70));
     }
     cloth.computeVertexNormals();
-    const hem=new THREE.Mesh(cloth,new THREE.MeshBasicMaterial({color:'#e5ce9b',side:THREE.DoubleSide}));
-    hem.name='Matron veil hem';hem.visible=false;s.root.add(hem);
-  },
-  tick(s, t) {
-    s.act('matron', 'dead', smooth(1, 10, t));
-    const lights = (s as Shot & { lights: Array<ReturnType<Shot['lumen']>> }).lights;
-    s.act('hands', 'strike', smooth(15, 18.2, t));
-    s.afterPose=()=>{
-      const cage=s.get('matron').bones.cage.getWorldPosition(new THREE.Vector3());
-      lights.forEach((l, i) => {
-        if(i===0 && t>15) return;
-        const k = smooth(3.5 + i * 0.3, 12 + i * 0.4, t);
-        const swirl = new THREE.Vector3(Math.cos(t * 2 + i * 1.3) * 3 * bump(3, 9, t), Math.sin(t * 1.6 + i) * 1.5 * bump(3, 9, t) + k * 6, Math.sin(t * 2 + i * 1.3) * 2 * bump(3, 9, t));
-        const far = new THREE.Vector3((i - 2) * 6, 9 + i, -46);
-        l.place(cage.clone().lerp(far, smooth(8, 14 + i * 0.5, t)).add(swirl));
-        l.sprite.material.opacity = smooth(3.3, 4, t) * (1 - smooth(14, 16, t));
-        if (t > 3.5 && t < 4.6) s.stage.light(cage, new THREE.Color('#ffe2a8'), 8, 0.4, 14);
+    const hem = s.add(new THREE.Mesh(cloth,new THREE.MeshStandardMaterial({color:'#e3c29a',roughness:1,side:THREE.DoubleSide})));
+    hem.name = 'Matron veil hem';
+    const perch = new THREE.Vector3(), finger = new THREE.Vector3(), point = new THREE.Vector3();
+    const turn = s.at(.38,-8.8,2.85), approach = s.at(-.86,-8.05,1.72);
+    const departure = new THREE.Vector3(-.5,.7,-1.8);
+    matronFlight.set(s, () => {
+      const t = s.t;
+      matron.bones.cage.getWorldPosition(perch);
+      player.bones.i3R.localToWorld(finger.set(0,.011,-.006));
+      brood.forEach(({moth,light}, i) => {
+        const depart = 6.9 + i*.72;
+        const rise = smooth(depart,depart+2.6,t);
+        point.copy(perch);
+        point.x += Math.sin(2.36*i)*.24;
+        point.y += .11 + Math.cos(2.36*i)*.14;
+        point.z += .21;
+        const receive = smooth(15.1,18.75,t);
+        if (i === 0) {
+          point.lerp(turn, rise).lerp(approach,smooth(9.7,14.6,t)).lerp(finger,receive);
+          const drift = Math.sin(Math.PI*rise) + Math.sin(Math.PI*receive)*.4;
+          point.x += .33*Math.sin(t*2.5)*drift;
+          point.y += .23*Math.cos(t*3.2)*drift;
+        } else {
+          const clearing = smooth(depart+.35,depart+6.5,t);
+          point.x += Math.sin(i*2.1)*rise*1.8 + (i-2.5)*3.1*clearing;
+          point.y += (.9+i*.38)*rise + 1.8*clearing;
+          point.z += 1.45*rise - (7+i)*clearing;
+        }
+        moth.position.copy(point);
+        if (i === 0) {
+          const liftOff = smooth(19.1,20.8,t);
+          moth.position.addScaledVector(departure,liftOff);
+          hem.position.copy(point); hem.position.y -= .019*(1-receive);
+          hem.rotation.set(.46*Math.cos(t*7)*(1-receive),.5*Math.sin(t*8)*(1-receive),-.42);
+          hem.visible = t > 4.3;
+        }
+        moth.quaternion.copy(s.camera.quaternion);
+        moth.rotateZ(.27*Math.sin(t*2.6+i));
+        animateCreatureProjectile(moth,'moth', i + (t<depart ? .022*t : .022*depart+t-depart));
+        const size = i === 0 ? .50 - .40*receive : .46;
+        moth.scale.setScalar(size*smooth(3.7+i*.24,5+i*.24,t));
+        light.place(moth.position);
+        light.sprite.scale.setScalar(size*.46);
+        light.sprite.material.opacity = .64*smooth(4+i*.22,6+i*.22,t)*(1-smooth(16,18.5,t));
+        light.trail.opacity = .22 * bump(depart,depart+4.6,t);
       });
-      if (t > 15) {
-        const veil = lights[0];
-        const received = smooth(15, 19.6, t);
-        const arrival=s.get('hands').bones.i3R.localToWorld(new THREE.Vector3(0,0,-.012));
-        veil.sprite.scale.setScalar(.45*(1-received)+.025*received);
-        veil.place(new THREE.Vector3(-12,15,-46).lerp(arrival, received).add(new THREE.Vector3(-Math.sin(t * 2) * Math.sin(received * Math.PI), 0.55 * Math.sin(received * Math.PI), 0)));
-        veil.sprite.material.opacity = bump(15, 20.6, t);
-        const landing=smooth(18.1,19.6,t);
-        veil.trail.opacity=veil.sprite.material.opacity*(1-landing);
-        const hem=s.root.getObjectByName('Matron veil hem')!;
-        hem.position.copy(veil.sprite.position);hem.visible=landing>0;
-        hem.rotation.set(.36*Math.sin(t*9)*(1-landing),.43*Math.cos(t*7)*(1-landing),-.35);
-        hem.scale.setScalar(landing);
+    });
+  },
+  tick(s,t) {
+    s.hover('matron', .42*(1-smooth(0,2.8,t)));
+    s.get('matron').overrides.dissolve = smooth(12.9,15.7,t);
+    s.actors.get('matron')!.input.extra = ({rig}) => {
+      for (let i=0; i<5; i++) {
+        const depart = 6.9 + i*.72;
+        rig.scl('cageLight'+i, -.999*smooth(depart-.3,depart+.25,t));
       }
     };
-    s.act('tuck', t < 12 ? 'stagger' : 'idle', Math.min(1, (t - 11) / 1.2));
-    s.look('tuck', v(G(0, 6, -30)));
-    if (t > 16) { s.look('tuck', s.camera.position); const a = s.actors.get('tuck'); if (a) a.input.extra = (an) => an.rig.rot('shoulderR', -1.6 * bump(16, 20, t)).rot('elbowR', -0.2); }
+    s.act('matron','dead',.96*smooth(.4,8.4,t)+.04*smooth(14.5,15.8,t));
+    s.act('hands','strike',smooth(14.4,17.8,t));
+    const offer = smooth(14.6,18,t);
+    s.actors.get('hands')!.input.extra = ({rig}) => {
+      rig.rot('wristR',-.11*offer,0,-.18*offer).pos('elbowL',0,-.18*offer,0);
+      for (const joint of ['m','r','p']) rig.rot(joint+'1R',.55*offer).rot(joint+'2R',.65*offer);
+    };
+    s.act('tuck','idle',0);
+    s.look('tuck', t < 14.9 ? s.at(.38,-8.8,2.85) : s.camera.position);
+    const point = bump(11.8,16.5,t);
+    s.actors.get('tuck')!.input.extra = ({rig}) => rig.rot('head',-.18*point,-.25*point)
+      .rot('shoulderR',-1.21*point,0,-.18*point).rot('elbowR',-.47*point);
+    s.afterPose = matronFlight.get(s);
   },
 };
 
