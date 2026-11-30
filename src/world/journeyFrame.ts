@@ -53,12 +53,33 @@ export function trailTread() {
     fragmentShader:`${fractureMask}
     varying vec2 vUv;varying vec2 soil;
     #include <fog_pars_fragment>
+    float seed(vec2 cell){return fract(sin(dot(cell,vec2(47.51,89.17)))*9467.35);}
+    float wash(vec2 p){
+      vec2 c=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+      return mix(mix(seed(c),seed(c+vec2(1,0)),f.x),mix(seed(c+vec2(0,1)),seed(c+1.),f.x),f.y);
+    }
     void main(){
       if(insideFracture(soil)) discard;
-      float grain=.5+.5*sin(soil.x*1.8+sin(soil.y*2.1))*cos(soil.y*1.6);
-      float shoulder=abs(vUv.x*2.-1.);
-      float alpha=1.-smoothstep(.28,1.,shoulder+.12*sin(soil.y*3.+soil.x));
-      gl_FragColor=vec4(mix(vec3(.063,.052,.039),vec3(.12,.096,.062),grain),alpha*.65);
+      float earth=wash(soil*.9), damp=wash(soil*.26+3.7);
+      float fen=smoothstep(.18,.26,vUv.y)*(1.-smoothstep(.42,.52,vUv.y));
+      float ash=smoothstep(.7,.86,vUv.y);
+      vec3 humus=mix(vec3(.074,.052,.034),vec3(.052,.060,.046),fen);
+      humus=mix(humus,vec3(.091,.078,.066),ash);
+      vec3 color=humus*mix(.72,1.52,earth)*(1.-.25*damp);
+      // A few pressed willow leaves or chips of shale. Each has a crease,
+      // a lit lip and a tapered point. Their marks stay pinned to the soil.
+      vec2 chips=soil*3.3,cell=floor(chips);
+      float choice=seed(cell+4.), turn=seed(cell+8.)*6.28;
+      vec2 q=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*(fract(chips)-.5);
+      float shape=abs(q.x)+abs(q.y)*mix(1.7,3.,choice);
+      float aa=max(.012,fwidth(shape));
+      float leaf=(1.-smoothstep(.29-aa,.29+aa,shape))*smoothstep(.53,.78,choice+damp*.12)
+        *(1.-smoothstep(.12,.40,length(fwidth(chips))));
+      vec3 chip=mix(vec3(.12,.080,.044),vec3(.14,.13,.107),ash+.14*fen);
+      color=mix(color,chip*mix(.68,1.12,smoothstep(-aa,aa,q.y)),leaf);
+      float shoulder=abs(vUv.x*2.-1.)+(earth-.5)*.39+(wash(soil*3.)-.5)*.17;
+      float alpha=(1.-smoothstep(.56,1.,shoulder))*(.61+.18*earth);
+      gl_FragColor=vec4(color,alpha);
       #include <fog_fragment>
       #include <colorspace_fragment>
     }`
