@@ -30,6 +30,28 @@ const groups = [
   { label: 'Legendary spells', spells: SPELLS.filter((s) => s.tier === 'legend') },
 ];
 
+// The contents follow two winding stems. Each fork ends at its spell's button.
+const stemOffsets = [26, 18, 15, 21, 34, 43, 45, 39, 27, 17, 13];
+function indexStem(length: number): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.classList.add('index-stem');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', `0 0 84 ${length * 40}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const path = document.createElementNS(ns, 'path');
+  let d = `M ${stemOffsets[0]} 0`;
+  for (let i = 0; i < length; i++) {
+    const y = i * 40, x = stemOffsets[i % stemOffsets.length];
+    const next = stemOffsets[(i + 1) % stemOffsets.length];
+    d += ` Q ${x} ${y + 17} ${x} ${y + 20} Q ${x + 9} ${y + 20} ${x + 17} ${y + 10}`;
+    d += ` M ${x} ${y + 20} Q ${x} ${y + 30} ${next} ${y + 40}`;
+  }
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
+
 type Point = { x: number; y: number; t: number };
 /** What the practice canvas shows, in tracking space: a centre and the height it spans (4:3). */
 type View = { x: number; y: number; span: number };
@@ -286,7 +308,7 @@ export class GrimoireScreen {
     this.entries.clear();
     this.index.replaceChildren(...groups.map(({ label, spells }) => el('section', { class: 'index-group' },
       el('h3', {}, label),
-      el('ul', {}, ...spells.map((spell) => {
+      el('div', { class: 'index-bough' }, indexStem(spells.length), el('ul', {}, ...spells.map((spell, i) => {
         const known = this.book.isKnown(spell.id), current = spell === this.selected;
         const b = el('button', {
           class: `index-entry${known ? '' : ' is-sealed'}`, type: 'button', tabindex: current ? 0 : -1, 'aria-label': known ? spell.name : `${spell.name}, sealed`,
@@ -297,9 +319,10 @@ export class GrimoireScreen {
         el('span', { class: 'index-name' }, spell.name),
         known ? '' : el('span', { class: 'index-mark', 'aria-hidden': 'true' }, 'Sealed'));
         b.style.setProperty('--spell', spell.color);
+        b.style.setProperty('--fork', `${stemOffsets[i % stemOffsets.length] + 17}px`);
         this.entries.set(spell.id, b);
         return el('li', {}, b);
-      })))));
+      }))))));
     if (focused) this.entries.get(this.selected.id)?.focus({ preventScroll: true });
   }
 
@@ -327,21 +350,19 @@ export class GrimoireScreen {
     this.meter.style.setProperty('--p', '0');
 
     this.page.replaceChildren(
-      head,
-      el('section', { class: 'page-section', 'aria-labelledby': 'page-does-title' },
-        el('h4', { id: 'page-does-title' }, 'Effect'),
+      el('div', { class: 'spell-reading' }, head,
         el('p', { class: 'page-effect' }, spell.effectText),
         el('ul', { class: 'page-facts' },
           el('li', {}, `Returns in ${spell.cooldown}s`),
-          el('li', {}, isDualGesture(g) ? 'Both hands' : 'One hand'))),
-      el('section', { class: 'page-section', 'aria-labelledby': 'page-move-title' },
-        el('h4', { id: 'page-move-title' }, 'The movement'),
-        el('p', { class: 'page-gesture' }, g.name, el('span', {}, GESTURE_GROUPS[g.group])),
-        el('p', { class: 'page-hint' }, g.hint),
-        el('div', { class: 'page-stage' },
-          el('figure', { class: 'page-diagram' }, el('figcaption', {}, 'Gesture guide'), createGestureDiagram(g)),
-          el('figure', { class: 'page-you' }, el('figcaption', {}, 'Your hands'), this.frame),
-          el('div', { class: 'page-practice' }, el('p', { class: 'page-practice-title' }, 'Practise'), this.status, this.tally))),
+          el('li', {}, isDualGesture(g) ? 'Both hands' : 'One hand')),
+        el('section', { class: 'page-movement', 'aria-labelledby': 'page-move-title' },
+          el('h4', { id: 'page-move-title' }, g.name),
+          el('p', { class: 'movement-kind' }, GESTURE_GROUPS[g.group]),
+          el('p', { class: 'page-hint' }, g.hint))),
+      el('section', { class: 'casting-mirror', 'aria-label': 'Gesture practice' },
+        el('figure', { class: 'page-diagram' }, createGestureDiagram(g), el('figcaption', {}, 'Gesture guide')),
+        el('figure', { class: 'page-you' }, this.frame, el('figcaption', {}, 'Your hands')),
+        el('div', { class: 'page-practice' }, this.status, this.tally)),
     );
   }
 

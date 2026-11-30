@@ -1,219 +1,140 @@
-/* Moss cloth around a bound leaf. Each spell lends its ink to the woven bookmark. */
+/* The index and the casting mirror share the player's view of the wood. */
 .g-screen.g-screen--grimoire {
-  --book-ink: #f0e4cb;
-  --cloth: #1e3028;
-  --book-muted: #c4b89e;
-  --book-rule: #bda47b3d;
-  color: var(--book-ink);
+  --ink: #f3ead5;
+  --quiet: #c0c7b6;
+  --hairline: #c7c8a249;
   overflow: hidden;
-  background: radial-gradient(ellipse at 58% 18%, #15211cf2, #090e0cf5 74%);
   backdrop-filter: none;
+  color: var(--ink);
+  background: linear-gradient(90deg, #091310ed, #0a1512c7 35%, #0a1412bb 65%, #08100ebf);
 }
-
+.grimoire-header, .grimoire-book { width: min(85rem, 94%); margin-inline: auto; }
 .grimoire-header {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
   gap: 1rem;
-  width: min(74rem, 100%);
-  margin-inline: auto;
-  padding: clamp(.6rem, 2.8vh, 1.7rem) clamp(1rem, 4vw, 2rem);
+  padding: clamp(.55rem, 2.6vh, 1.7rem) 0;
+  border-bottom: 1px solid var(--hairline);
 }
-.grimoire-header .g-button { justify-self: start; padding-inline: .6rem; color: var(--book-muted); }
-.grimoire-header h2 {
-  margin: 0;
-  font: italic 600 clamp(1.65rem, 4vw, 2.75rem)/1.06 var(--serif);
-  letter-spacing: -.025em;
-  text-align: center;
-}
-.grimoire-count { justify-self: end; margin: 0; color: var(--book-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
-
+.grimoire-header h2 { order: -1; margin: 0; font: italic 500 clamp(1.6rem, 3vw, 2.7rem)/1 var(--serif); }
+.grimoire-header .g-button { order: 1; color: var(--ink); }
+.grimoire-count { margin: 0 auto 0 0; color: var(--quiet); font: .8rem var(--sans); }
 .grimoire-book {
-  flex: 1;
   display: grid;
-  grid-template-columns: clamp(13rem, 22vw, 17rem) minmax(0, 1fr);
-  width: min(70rem, calc(100% - 2rem));
+  grid-template-columns: clamp(13rem, 22vw, 19rem) minmax(0, 1fr);
+  flex: 1;
   min-height: 0;
-  margin: 0 auto clamp(1rem, 4vh, 2.75rem);
-  background: #191b16;
-  box-shadow: 0 1.25rem 4rem #030705ab;
-  border: 3px solid #324337;
-  border-bottom-width: 5px;
-  border-radius: 3px 8px 6px 3px;
-  overflow: hidden;
+  gap: clamp(1rem, 3.5vw, 4rem);
 }
+.grimoire-picker { display: none; }
 .grimoire-index, .grimoire-page {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #75644e #181b16;
+  scrollbar-color: #7f897253 transparent;
 }
-.grimoire-picker { display: none; }
-.grimoire-index {
-  padding: 1.2rem .8rem;
-  border-right: 1px solid #070d0a;
-  background: linear-gradient(95deg, #263a2e, var(--cloth) 78%, #17251d 94%, #101b15);
-}
-.index-group + .index-group { margin-top: 1.1rem; }
-.index-group h3, .page-section h4 {
-  margin: 0 0 .45rem;
-  color: #dfc398;
-  font: 600 .75rem/1.25 var(--sans);
-  letter-spacing: .09em;
-  text-transform: uppercase;
-}
-.index-group h3 { padding-inline: .6rem; }
-.index-group ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.grimoire-index { padding: 1.15rem 0 1.5rem; }
+.index-group + .index-group { margin-top: 1.25rem; }
+.index-group h3 { margin: 0 0 .5rem 9px; color: #cfc4a7; font: italic 500 1.12rem var(--serif); }
+.index-bough { position: relative; }
+.index-stem { position: absolute; inset: 0 auto 0 0; width: 84px; height: 100%; pointer-events: none; }
+.index-stem path { stroke: #a9b99c7a; stroke-width: 1; fill: none; }
+.index-group ul { position: relative; list-style: none; padding: 0; margin: 0; }
 .index-entry {
-  display: grid;
-  grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
   gap: .55rem;
   width: 100%;
-  min-height: 2.25rem;
-  padding: .3rem .55rem;
+  height: 40px;
+  padding: 0 .25rem 0 var(--fork);
   border: 0;
-  border-radius: .2rem;
-  background: transparent;
-  color: var(--book-ink);
+  background: none;
+  color: var(--quiet);
   text-align: left;
   cursor: pointer;
 }
-.index-entry:hover { background: #e5cc9e12; }
-.index-entry[aria-current] {
-  background: linear-gradient(90deg, #d2ad6c2e, #c4a27414);
-  box-shadow: inset 2px 0 #dfbd84;
-}
-.grimoire-header button:focus-visible, .index-entry:focus-visible {
-  outline: 2px solid #f2cc8f;
-  outline-offset: -2px;
-}
-.index-icon { display: grid; place-items: center; color: var(--spell); }
+.index-icon { display: grid; place-items: center; flex: none; width: 1.4rem; color: var(--spell); }
 .index-icon svg { display: block; width: 1.25rem; height: 1.25rem; }
-.index-name { font: 500 1rem/1.23 var(--serif); }
-.index-entry.is-sealed { color: var(--book-muted); }
-.index-entry.is-sealed .index-icon { color: #a8aa95; }
-.index-mark { color: var(--book-muted); font: .69rem/1.25 var(--sans); }
+.index-name { font: 500 .99rem/1.1 var(--serif); }
+.index-entry:hover, .index-entry[aria-current] { color: var(--ink); }
+.index-entry[aria-current] .index-name { text-decoration: underline; text-decoration-color: var(--spell); text-underline-offset: .35em; }
+.index-entry[aria-current] .index-icon { filter: drop-shadow(0 0 5px var(--spell)); }
+.index-entry.is-sealed .index-icon { color: #929f92; }
+.index-mark { margin-left: auto; color: #a8b1a2; font: italic .75rem var(--serif); }
+.grimoire-index button:focus-visible, .grimoire-header button:focus-visible, .grimoire-picker select:focus-visible { outline: 1px solid #ecd6a0; outline-offset: -1px; }
 
-/* The text sits directly on the leaf. A physical fold runs beside the index. */
 .grimoire-page {
-  container-type: inline-size;
-  --book-ink: #28291e;
-  --book-muted: #50513c;
-  --book-rule: #7a745b78;
-  --rubric: color-mix(in srgb, var(--spell) 20%, #412e20);
-  --page-gutter: clamp(1.1rem, 4vw, 3.2rem);
-  color: var(--book-ink);
-  padding: 0 var(--page-gutter) clamp(1.3rem, 3vw, 2.3rem);
-  scrollbar-color: #81795e #c8bd9d;
-  background:
-    linear-gradient(90deg, #453e2e57, transparent 1.5rem, transparent calc(100% - 5px), #554c3830),
-    linear-gradient(123deg, #ded3b5 5%, #d1c6a7 66%, #c4ba9d);
-}
-.page-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(2.75rem, 5vw, 4.2rem);
-  align-items: start;
-  column-gap: 1rem;
-  padding: 0 0 clamp(1.1rem, 3vh, 1.85rem);
-  border-bottom: 3px double var(--book-rule);
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, .87fr);
+  gap: clamp(1.1rem, 3.3vw, 3.7rem);
+  align-content: safe center;
+  align-items: center;
+  padding: clamp(1.25rem, 5vh, 3rem) .65rem clamp(1.5rem, 6vh, 4rem) .12rem;
+  --accent: color-mix(in srgb, var(--spell) 62%, #f5eac8);
 }
-.page-head > div:first-child { padding-top: clamp(1.65rem, 5vh, 3.2rem); }
+.page-head { display: flex; flex-direction: column; gap: 1.5rem; }
 .page-head h3 {
-  color: var(--rubric);
   margin: 0;
-  font: 500 clamp(2.45rem, 5.3vw, 4.6rem)/.99 var(--serif);
+  font: italic 500 clamp(2.6rem, 6vw, 6rem)/.96 var(--serif);
   letter-spacing: -.035em;
   text-wrap: balance;
 }
-.page-lore { max-width: 43ch; margin: .75rem 0 0; color: #49432e; font: italic clamp(1.05rem, 1.9vw, 1.35rem)/1.35 var(--serif); }
-.page-icon {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: clamp(5rem, 10vw, 7.75rem);
-  padding: .6rem .45rem 1.6rem;
-  background: color-mix(in srgb, var(--spell) 23%, #18251e);
-  color: color-mix(in srgb, var(--spell) 65%, #fff0ce);
-  border-inline: 3px double #c7b58a88;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 51% 85%, 0 100%);
-}
-.page-icon svg { width: 80%; height: auto; }
-.is-sealed .page-icon { background: #505345; color: #e3d9bb; }
-.page-seal {
-  max-width: 34ch;
-  margin: clamp(2rem, 7vh, 5rem) auto;
-  color: var(--book-muted);
-  text-align: center;
-  font: italic 1.3rem/1.45 var(--serif);
-}
-.page-section {
-  display: grid;
-  grid-template-columns: 6.75rem minmax(0, 1fr);
-  column-gap: 1.25rem;
-  margin-top: clamp(1.1rem, 3vh, 1.7rem);
-}
-.page-section > * { grid-column: 2; }
-.page-section h4 {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: baseline;
-  margin: 0;
-  color: var(--rubric);
-  font: italic 600 1.05rem/1.3 var(--serif);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.page-section + .page-section { border-top: 1px solid var(--book-rule); padding-top: 1.15rem; }
-.page-effect, .page-hint { max-width: 65ch; margin: 0; color: var(--book-ink); font-size: .95rem; line-height: 1.5; }
-.page-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .25rem 1.3rem;
-  margin: .45rem 0 0;
-  padding: 0;
-  color: var(--book-muted);
-  font-size: .83rem;
-  list-style: none;
-}
-.page-gesture { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; margin: 0 0 .35rem; font: 600 1.15rem/1.3 var(--sans); }
-.page-gesture span { color: var(--book-muted); font-size: .82rem; font-weight: 400; }
+.page-lore { margin: .95rem 0 0; color: var(--accent); font: italic clamp(1.15rem, 2.1vw, 1.55rem)/1.35 var(--serif); max-width: 32ch; }
+.page-icon { order: -1; display: flex; align-items: center; gap: .8rem; color: var(--accent); }
+.page-icon svg { width: 1.85rem; height: 1.85rem; }
+.page-icon::after { content: ''; width: 4.5rem; height: 1px; background: linear-gradient(90deg, var(--accent), transparent); }
+.page-effect, .page-hint { max-width: 48ch; font-size: .95rem; line-height: 1.55; }
+.page-effect { margin: 1.25rem 0 .65rem; }
+.page-facts { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: 0; padding: 0; list-style: none; color: var(--quiet); font-size: .79rem; }
+.page-facts li + li::before { content: '·'; margin-right: 1rem; }
+.page-movement { margin-top: clamp(1.4rem, 5vh, 3rem); border-top: 1px solid var(--hairline); padding-top: 1rem; }
+.page-movement h4 { margin: 0; font: 500 1.7rem/1.13 var(--serif); }
+.movement-kind { margin: .3rem 0 0; color: var(--quiet); font-size: .8rem; }
+.page-hint { margin: .65rem 0 0; }
+.grimoire-page.is-sealed { display: flex; flex-direction: column; justify-content: safe center; align-items: start; gap: 1.5rem; }
+.is-sealed .page-icon { color: #b6bca7; }
+.page-seal { margin: 0; color: var(--quiet); font: 1.15rem/1.45 var(--serif); }
 
-/* Matched guide and camera frames make a pose easy to compare at a glance. */
-.page-section .page-stage { grid-column: 1 / -1; }
-.page-stage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin-top: 1rem; }
-.page-stage figure { display: grid; align-content: start; gap: .4rem; margin: 0; }
-.page-stage figcaption, .page-practice-title { margin: 0; color: var(--book-muted); font: 600 .76rem/1.3 var(--sans); }
-.page-diagram svg, .practice-frame {
-  display: block;
+/* An upright mirror, with the remembered gesture above its waterline and the player's hands below. */
+.casting-mirror {
+  position: relative;
+  isolation: isolate;
+  align-self: center;
   width: 100%;
-  aspect-ratio: 4 / 3;
-  border: 1px solid var(--book-rule);
-  border-radius: 2px;
-  background: #131a15;
+  max-width: 22rem;
+  justify-self: center;
+  padding: 2.4rem clamp(.9rem, 1.9vw, 1.8rem) 1.5rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
+  border-radius: 50% 50% 41% 41% / 25% 25% 15% 15%;
+  background: radial-gradient(ellipse at 55% 20%, color-mix(in srgb, var(--spell) 10%, #11201c), #0a1613ed 70%);
 }
-.practice-frame { position: relative; overflow: hidden; }
-.practice-frame.is-cast { animation: practice-cast .9s ease-out; }
-@keyframes practice-cast { from { border-color: var(--spell); box-shadow: inset 0 0 2rem color-mix(in srgb, var(--spell) 35%, transparent); } }
+.casting-mirror::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: .33rem;
+  border: 1px solid var(--hairline);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.casting-mirror figure { margin: 0; display: grid; justify-items: center; }
+.casting-mirror figcaption { color: var(--quiet); font: italic .96rem/1.3 var(--serif); }
+.page-diagram svg, .practice-frame { width: 90%; max-width: 14.5rem; aspect-ratio: 4 / 3; display: block; }
+.page-diagram { padding-bottom: .75rem; border-bottom: 1px solid var(--hairline); }
+.page-you { padding-top: .65rem; }
+.practice-frame { position: relative; }
 .practice-hands { display: block; width: 100%; height: 100%; }
-.practice-meter { position: absolute; right: .65rem; bottom: .5rem; left: .65rem; height: 3px; background: #e2cea02e; overflow: hidden; }
+.practice-meter { position: absolute; inset: auto 15% 0; height: 2px; background: #b3c2aa35; overflow: hidden; }
 .practice-meter span { display: block; height: 100%; background: var(--spell); transform: scaleX(var(--p, 0)); transform-origin: left; }
-.page-practice { grid-column: 1 / -1; display: grid; align-content: start; gap: .45rem; }
-.practice-status { margin: 0; color: var(--book-ink); font-size: .9rem; line-height: 1.4; }
-.practice-tally { display: flex; align-items: center; gap: .55rem; margin: 0; color: var(--book-muted); font-size: .8rem; }
-.tally-marks { display: inline-flex; gap: .26rem; }
-.tally-marks i { width: .45rem; height: .45rem; border: 1px solid var(--rubric); border-radius: 50%; }
-.tally-marks i.is-done { background: var(--rubric); }
-@container (min-width: 37rem) {
-  .page-stage { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(9.5rem, .8fr); }
-  .page-practice { grid-column: auto; padding-inline-start: .35rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .g-screen.g-screen--grimoire, .practice-frame.is-cast { animation: none; }
-  .practice-frame.is-cast { border-color: var(--spell); }
-  .grimoire-header .g-button { transition: none; transform: none; }
-}
+.page-practice { display: grid; gap: .5rem; justify-items: center; text-align: center; margin: .8rem auto 0; width: 85%; }
+.practice-status { margin: 0; color: var(--ink); font: .82rem/1.4 var(--sans); }
+.practice-tally { display: flex; gap: .5rem; align-items: center; margin: 0; color: var(--quiet); font-size: .76rem; }
+.tally-marks { display: inline-flex; gap: .23rem; }
+.tally-marks i { width: .4rem; height: .4rem; border: 1px solid var(--accent); transform: rotate(45deg); }
+.tally-marks i.is-done { background: var(--accent); }
+.practice-frame.is-cast { animation: mirror-cast .75s ease-out; }
+@keyframes mirror-cast { from { filter: drop-shadow(0 0 .7rem var(--spell)); } }
 
 /* ── gesture diagrams: an outlined hand, ink inside, in the spell's colour ── */
 .gesture-diagram { color: var(--spell); }
@@ -226,39 +147,37 @@
 .gd-ring { fill: none; stroke: currentColor; }
 .gd-bolt { fill: none; stroke: var(--vellum); stroke-width: 3; stroke-linecap: round; }
 
-/* In a narrow spread the contents collapse to one native, named control. */
-@container (max-width: 33rem) {
-  .page-section { display: block; }
-  .page-section h4 { margin-bottom: .4rem; }
+@media (min-width: 701px) and (max-width: 1080px) {
+  .grimoire-book { grid-template-columns: 13rem minmax(0, 1fr); gap: 1rem; }
+  .grimoire-page { grid-template-columns: minmax(0, 1fr) minmax(0, .82fr); gap: 1rem; }
+  .page-head h3 { font-size: clamp(2.2rem, 4.6vw, 3.8rem); }
+  .index-mark { display: none; }
 }
 @media (max-width: 700px) {
-  .g-screen.g-screen--grimoire { overflow: auto; }
-  .grimoire-header { gap: .45rem; padding: .45rem .7rem; }
-  .grimoire-header .g-button { font-size: .85rem; padding-inline: .35rem; }
-  .grimoire-count { max-width: 9ch; text-align: right; }
-  .grimoire-book { display: block; flex: none; width: calc(100% - 1rem); }
+  .g-screen.g-screen--grimoire { overflow: auto; background-color: #0a151255; }
+  .grimoire-header, .grimoire-book { width: min(92%, 34rem); }
+  .grimoire-header { padding: .45rem 0; gap: .65rem; }
+  .grimoire-book { display: block; flex: none; }
   .grimoire-index { display: none; }
-  .grimoire-picker {
-    display: flex;
-    align-items: center;
-    gap: .75rem;
-    padding: .3rem .85rem;
-    background: var(--cloth);
-    font: italic 1rem var(--serif);
+  .grimoire-picker { display: flex; align-items: center; gap: 1rem; border-bottom: 1px solid var(--hairline); color: var(--quiet); font: italic 1rem var(--serif); }
+  .grimoire-picker select { flex: 1; min-width: 0; min-height: 2.85rem; border: 0; padding-inline: .5rem; background: #12201c; color: var(--ink); font: .9rem var(--sans); color-scheme: dark; }
+  .grimoire-page { display: block; overflow: visible; padding: 1.5rem 0 2rem; }
+  .page-head { gap: .7rem; }
+  .page-head h3 { font-size: clamp(2.7rem, 10vw, 4rem); }
+  .page-movement { margin-top: 1.25rem; }
+  .casting-mirror {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: none;
+    margin-top: 1.5rem;
+    border-radius: 48% 48% 15% 15% / 17% 17% 13% 13%;
+    padding: 1.65rem .8rem 1.1rem;
   }
-  .grimoire-picker select {
-    flex: 1;
-    min-width: 0;
-    min-height: 2.75rem;
-    padding: 0 .45rem;
-    border: 0;
-    background: var(--cloth);
-    color: var(--book-ink);
-    color-scheme: dark;
-    font: 600 .95rem var(--sans);
-  }
-  .grimoire-picker select:focus-visible { outline: 2px solid #f2cc8f; outline-offset: -2px; }
-  .grimoire-page { overflow: visible; }
-  .page-head { column-gap: .6rem; }
-  .page-head h3 { font-size: clamp(2.15rem, 9vw, 3.2rem); }
+  .page-diagram { border: 0; border-right: 1px solid var(--hairline); padding: 0; }
+  .page-you { padding: 0; }
+  .page-practice { grid-column: 1 / -1; }
+  .grimoire-page.is-sealed { display: grid; grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .g-screen.g-screen--grimoire, .practice-frame.is-cast { animation: none; }
 }
