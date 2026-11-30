@@ -1,21 +1,20 @@
 import * as THREE from 'three';
 import { terrainHeight, intersectTerrain, intersectObstacle, type Obstacle } from '../world/spatial.ts';
 import type { CameraKey } from './Cutscene.ts';
+import { sceneryDistance, type SolidInstance } from './scenerySightline.ts';
 import type { Stage } from '../world/World.ts';
 
 // Extract only the opaque scenery in reach of the camera move. Instanced tree
 // roots and leaning boughs can fill a shot well outside the movement collider.
 function nearbyScenery(groups: readonly THREE.Object3D[], centre: THREE.Vector3, reach: number) {
-  const solids: THREE.Mesh[] = [];
+  const solids: SolidInstance[] = [];
   const area = new THREE.Sphere(centre, reach);
   const matrix = new THREE.Matrix4(), bounds = new THREE.Box3();
   const add = (source: THREE.Mesh, placement: THREE.Matrix4) => {
     if (!source.geometry.boundingBox) source.geometry.computeBoundingBox();
     bounds.copy(source.geometry.boundingBox!).applyMatrix4(placement);
     if (!bounds.intersectsSphere(area)) return;
-    const proxy = new THREE.Mesh(source.geometry, source.material);
-    proxy.matrixWorld.copy(placement);
-    solids.push(proxy);
+    solids.push({geometry:source.geometry, bounds:bounds.clone(), inverse:placement.clone().invert()});
   };
   for (const group of groups) {
     group.updateWorldMatrix(true, true);
@@ -58,7 +57,7 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
       look: new THREE.Vector3(...key.l).lerp(new THREE.Vector3(...next.l), j/segments)
     });
   });
-  const ray = new THREE.Raycaster(), hits: THREE.Intersection[] = [];
+  const ray = new THREE.Ray();
   const up = new THREE.Vector3(0,1,0), direction = new THREE.Vector3(), side = new THREE.Vector3();
   const anchor = new THREE.Vector3(focus[0],focusY,focus[1]), destination = new THREE.Vector3(fallen.x,ground,fallen.z);
   let yaw = facing, best = Infinity;
@@ -79,13 +78,11 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
         direction.copy(aim).addScaledVector(side,margin).sub(lens);
         direction.y += rise;
         const range = rise ? direction.length()*.72 : Math.max(0,direction.length()-.2);
-        ray.set(lens,direction.normalize()); ray.far = range;
-        hits.length = 0;
-        let nearest = intersectTerrain(ray.ray,range) ?? Infinity;
-        for (const o of localObstacles) nearest = Math.min(nearest,intersectObstacle(ray.ray,o,range) ?? Infinity);
-        ray.intersectObjects(solids,false,hits);
-        nearest = Math.min(nearest,hits[0]?.distance ?? Infinity);
-        if (nearest <= range) loss += (margin === 0 ? 2 : 1) * (1 + (range-nearest)/Math.max(1,range));
+        ray.set(lens,direction.normalize());
+        let nearest = intersectTerrain(ray,range) ?? Infinity;
+        for (const o of localObstacles) nearest = Math.min(nearest,intersectObstacle(ray,o,range) ?? Infinity);
+        nearest = sceneryDistance(ray,solids,Math.min(range,nearest));
+        if (nearest < range) loss += (margin === 0 ? 2 : 1) * (1 + (range-nearest)/Math.max(1,range));
       }
       if (loss >= best) break;
     }
