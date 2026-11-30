@@ -173,6 +173,16 @@ export class AudioEngine {
       case 'enemy-strike': this.strike(event.kind, event.attack, event.pan, event.attackId); break;
       case 'enemy-hit': this.enemyHit(event.pan); break;
       case 'enemy-death': this.death(event.pan); break;
+      case 'projectile-contact':
+        if (event.style === 'venom') {
+          this.tone({type:'triangle',freq:550,freqEnd:175,decay:.085,gain:.038,pan:event.pan});
+        } else if (event.style === 'bile') {
+          this.noise({filter:'lowpass',freq:1500,freqEnd:190,decay:.19,gain:.12,pan:event.pan});
+        } else {
+          this.noise({filter:'highpass',freq:1800,freqEnd:4300,decay:.16,gain:.075,pan:event.pan});
+          this.tone({freq:1260,freqEnd:990,decay:.19,gain:.028,pan:event.pan,reverb:.4});
+        }
+        break;
       case 'projectile': this.projectileVoice(event.style, event.pan); break;
       case 'encounter': this.sting(event.mode); break;
       case 'forest-voice':
@@ -637,6 +647,14 @@ export class AudioEngine {
       case 'boulder':
         this.noise({ filter: 'lowpass', freq: 420, freqEnd: 120, brown: true, decay: 0.48, gain: 0.23, pan });
         this.tone({ freq: 83, freqEnd: 49, decay: 0.3, gain: 0.09, pan });
+        break;
+      case 'ember':
+        this.noise({filter:'bandpass',freq:670,freqEnd:3100,q:1.9,attack:.04,decay:.19,gain:.11,pan});
+        this.tone({type:'triangle',freq:814,freqEnd:702,decay:.32,gain:.045,when:.06,pan,reverb:.5});
+        break;
+      case 'venom':
+        this.tone({type:'triangle',freq:1090,freqEnd:330,decay:.13,gain:.045,pan});
+        this.noise({filter:'highpass',freq:2500,decay:.045,gain:.065,when:.04,pan});
         break;
       case 'bile':
         [180, 263, 146].forEach((freq, i) => this.tone({ type: 'triangle', freq, freqEnd: freq * 0.48, decay: 0.15, gain: 0.055, when: i * 0.065, pan, filter: { type: 'lowpass', freq: 600 } }));

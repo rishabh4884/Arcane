@@ -15,6 +15,7 @@ export type GameEvent =
   | { type: 'snare-release'; pan: number }
   | { type: 'snare-cinch'; pan: number; large: boolean }
   | { type: 'ice-contact'; beat: 'bind' | 'shatter'; arrested: boolean; position: THREE.Vector3; pan: number }
+  | { type: 'projectile-contact'; style: 'ember' | 'bile' | 'venom'; position: THREE.Vector3; pan: number }
   | { type: 'projectile-return'; position: THREE.Vector3; pan: number }
   | { type: 'player-hurt'; amount: number; source?: string }
   | { type: 'player-blocked' }

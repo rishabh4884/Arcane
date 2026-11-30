@@ -9,7 +9,7 @@ import { GnomeSummons } from './GnomeSummons.ts';
 import type { ParticleSystem } from './particles.ts';
 import { Character, type CharacterInput } from './rig/Character.ts';
 import { aimAssistRadius, EYE_HEIGHT, moveOnGround, SPAWN, SPELL_RANGE, terrainHeight, type Obstacle } from './spatial.ts';
-import { Trail } from './vfx.ts';
+import { disposeGroup, Trail } from './vfx.ts';
 import type { EmberContact } from './rig/emberBrand.ts';
 import { BOSS_SNARE_SECONDS, SNARE_RADIUS, SNARE_SECONDS, snareCinch, snareWrapTime, type SnareCatch } from '../spells/snare.ts';
 import { EnemyIndicators } from '../ui/EnemyIndicators.ts';
@@ -72,6 +72,7 @@ interface Projectile {
   color: THREE.Color;
   trail: Trail | null;
   source: Actor | null;
+  fang?: 'fangL' | 'fangR';
   reflected: boolean;
   target?: THREE.Vector3;
 }
@@ -116,7 +117,7 @@ const PLAYER_GROUND = new THREE.Vector3();
 const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
 const COLORS: Record<ProjectileStyle, string> = {
-  ember: '#ffb066', bile: '#a8e05a', boulder: '#7c766a', lantern: '#ffc36a', moth: '#c9a8ff', pale: '#cfe6ff', cold: '#8fdcff', star: '#b59cff', wisp: '#9ff0d4',
+  ember: '#ffb066', bile: '#91b9a4', venom: '#c097aa', boulder: '#7c766a', lantern: '#ffc36a', moth: '#c9a8ff', pale: '#cfe6ff', cold: '#8fdcff', star: '#b59cff', wisp: '#9ff0d4',
 };
 const BOSS_COLOR: Partial<Record<CreatureKind, string>> = {
   gorrik: '#ffb066', fenwyrm: '#a8e05a', stag: '#8fdcff', herald: '#cfe6ff', matron: '#c9a8ff', grael: '#ffd27a', widow: '#d8434f', king: '#9a7cff',
@@ -154,6 +155,7 @@ export class Encounter {
   private readonly viewForward = new THREE.Vector3();
   private readonly spikeGeometry = new THREE.ConeGeometry(0.28, 1.7, 6, 1);
   private readonly ringGeometry = new THREE.RingGeometry(0.86, 1, 72);
+  private readonly projectileModels = new Map<string, THREE.Group>();
   private readonly shared: THREE.Material[] = [];
   private level: LevelDef | null = null;
   private mode: EncounterMode = 'idle';
@@ -1243,7 +1245,7 @@ export class Encounter {
       }
       case 'bolt': this.fire(a, 'ember', from, damage, 'straight', 3.6); break;
       case 'volley': {
-        const style: ProjectileStyle = a.kind === 'widow' ? 'bile' : a.kind === 'herald' ? 'pale' : 'bile';
+        const style: ProjectileStyle = a.kind === 'widow' ? 'venom' : a.kind === 'herald' ? 'pale' : 'bile';
         const n = attack.count ?? 3;
         for (let i = 0; i < n; i++) this.fire(a, style, from, damage, 'straight', 5 + i * 0.3, (i - (n - 1) / 2) * 0.16, i * 0.12);
         break;
@@ -1376,7 +1378,13 @@ export class Encounter {
   private material(m: THREE.Material): THREE.Material { this.shared.push(m); return m; }
 
   private projectileMesh(style: ProjectileStyle, color: THREE.Color): THREE.Object3D {
-    return createCreatureProjectile(style, color);
+    const key = style + color.getHexString();
+    let model = this.projectileModels.get(key);
+    if (!model) {
+      model = createCreatureProjectile(style, color);
+      this.projectileModels.set(key, model);
+    }
+    return model.clone();
   }
 
   private fire(a: Actor | null, style: ProjectileStyle, from: THREE.Vector3, damage: number, mode: Projectile['mode'], speed: number, spread = 0, delay = 0): void {
@@ -1385,20 +1393,28 @@ export class Encounter {
     group.position.copy(from);
     group.visible = delay <= 0;
     this.group.add(group);
-    const target = this.camera.position.clone().add(new THREE.Vector3(spread * 2.2, -0.25, 0));
+    const side = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0).normalize();
+    const target = this.camera.position.clone().addScaledVector(side, spread * 2.2);
+    target.y -= 0.25;
+    const fang = style === 'venom' ? (Math.round(delay / 0.12) % 2 ? 'fangR' : 'fangL') : undefined;
+    if (a && fang) a.figure.bones[fang].localToWorld(group.position.set(0, -.14, .13));
     const velocity = new THREE.Vector3();
     if (mode === 'arc') {
       const time = speed;
       velocity.copy(target).sub(from).multiplyScalar(1 / time);
       velocity.y += 0.5 * 9.8 * time;
     } else {
-      velocity.copy(target).sub(from).normalize().multiplyScalar(speed);
-      if (mode === 'seek') velocity.add(new THREE.Vector3(spread * 4, 2 + Math.random() * 2, 0));
+      velocity.copy(target).sub(group.position).normalize().multiplyScalar(speed);
+      if (mode === 'seek') { velocity.addScaledVector(side, spread * 4); velocity.y += 2 + Math.random() * 2; }
     }
-    const trail = style === 'boulder' ? null : new Trail(color, style === 'star' ? 0.3 : 0.14, style === 'star' ? 0.8 : 0.45, 30, 0.8);
+    // Water pulls into a short wake, silk pays out a fine thread and the hot wick sheds cinders.
+    let trail: Trail | null = null;
+    if (style === 'venom') trail = new Trail('#d6c8ce', 0.027, 0.42, 20, 0.12);
+    else if (style === 'bile') trail = new Trail(color, 0.09, 0.16, 14, 0.18);
+    else if (style !== 'boulder' && style !== 'ember') trail = new Trail(color, 0.14, 0.45, 30, 0.8);
     if (trail) this.group.add(trail.mesh);
-    this.projectiles.push({ group, velocity, mode, speed, damage, age: 0, delay, ttl: mode === 'arc' ? speed + 2 : 9, style, color, trail, source: a, reflected: false, target });
-    if (delay <= 0) this.fx.events?.emit({ type: 'projectile', position: from.clone(), pan: this.pan(from), style });
+    this.projectiles.push({ group, velocity, mode, speed, damage, age: 0, delay, ttl: mode === 'arc' ? speed + 2 : 9, style, color, trail, source: a, fang, reflected: false, target });
+    if (delay <= 0) this.fx.events?.emit({ type: 'projectile', position: group.position.clone(), pan: this.pan(group.position), style });
   }
 
   private fallingStar(a: Actor, to: THREE.Vector3, damage: number, delay: number, color: THREE.Color): void {
@@ -1423,8 +1439,13 @@ export class Encounter {
       if (!pr) continue;
       if (pr.delay > 0) {
         pr.delay -= dt;
-        if (pr.delay <= 0) { pr.group.visible = true; this.fx.events?.emit({ type: 'projectile', position: pr.group.position.clone(), pan: this.pan(pr.group.position), style: pr.style }); }
-        else continue;
+        if (pr.delay > 0) continue;
+        if (pr.source && pr.fang && pr.target) {
+          pr.source.figure.bones[pr.fang].localToWorld(pr.group.position.set(0, -.14, .13));
+          pr.velocity.copy(pr.target).sub(pr.group.position).normalize().multiplyScalar(pr.speed);
+        }
+        pr.group.visible = true;
+        this.fx.events?.emit({ type: 'projectile', position: pr.group.position.clone(), pan: this.pan(pr.group.position), style: pr.style });
       }
       pr.age += dt;
       const p = pr.group.position;
@@ -1439,7 +1460,13 @@ export class Encounter {
       pr.group.lookAt(this.scratch.copy(p).add(pr.velocity));
       animateCreatureProjectile(pr.group, pr.style, pr.age);
       if (pr.trail) { pr.trail.push(p); pr.trail.update(dt, eye); }
-      if (Math.random() < dt * 30 && pr.style !== 'boulder') this.fx.particles?.emit({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - 0.5) * 0.4, vy: 0.3, vz: (Math.random() - 0.5) * 0.4, color: pr.color, size: 0.07, sizeEnd: 0.01, ttl: 0.5, drag: 1, gravity: pr.style === 'bile' ? 3 : -0.4, style: 'glow' });
+      if (pr.style === 'ember') {
+        if (Math.random() < dt * 19) this.fx.particles?.burst(p, 2, {speed:0.65, size:0.052, sizeEnd:0.008, color:COAL, gravity:2, ttl:0.36, style:'spark'});
+      } else if (pr.style === 'bile') {
+        if (Math.random() < dt * 14) this.fx.particles?.emit({x:p.x,y:p.y,z:p.z,vx:0,vy:.12,vz:0,color:pr.color,size:.085,sizeEnd:.03,alpha:.65,ttl:.32,gravity:5,style:'mist'});
+      } else if (pr.style !== 'venom' && pr.style !== 'boulder' && Math.random() < dt * 30) {
+        this.fx.particles?.emit({x:p.x,y:p.y,z:p.z,vx:(Math.random()-.5)*.4,vy:.3,vz:(Math.random()-.5)*.4,color:pr.color,size:.07,sizeEnd:.01,ttl:.5,drag:1,gravity:-.4,style:'glow'});
+      }
       // Moonveil turns projectiles back on their makers.
       const near = p.distanceTo(eye);
       if (!pr.reflected && this.player.veil > 0 && near < 3.2 && pr.mode !== 'fall') {
@@ -1458,15 +1485,16 @@ export class Encounter {
           const absorbed = this.player.absorb(pr.damage);
           pr.damage -= absorbed;
           this.wardImpact(this.ward, contact, absorbed);
-          if (pr.damage <= 0) { this.removeProjectile(i); continue; }
+          if (pr.damage <= 0) { this.projectileContact(pr, contact); this.removeProjectile(i); continue; }
         }
       }
       if (pr.reflected && pr.source && pr.source.state.alive && p.distanceTo(this.centre(pr.source, this.scratch)) < pr.source.spec.radius + 0.8) {
+        this.projectileContact(pr, p);
         this.hitFoe(pr.source, 'blade', p.clone(), 25);
         done = true;
       }
       // A bolt that missed the disc (or punched through it) has a clear path to the caster.
-      if (!pr.reflected && pr.mode !== 'fall' && near < (pr.style === 'boulder' ? 1.3 : 0.8)) { this.damage(pr.damage, 'projectile', from, false); done = true; }
+      if (!pr.reflected && pr.mode !== 'fall' && near < (pr.style === 'boulder' ? 1.3 : 0.8)) { this.projectileContact(pr, p); this.damage(pr.damage, 'projectile', from, false); done = true; }
       if (pr.mode === 'fall' && pr.target && p.y <= pr.target.y + 0.2) {
         this.groundBurst(pr.target.clone(), pr.color, 0.9);
         if (pr.damage > 0 && pr.target.distanceTo(PLAYER_GROUND) < 2.2) this.damage(pr.damage, 'star', p);
@@ -1476,7 +1504,8 @@ export class Encounter {
         this.ray.set(from, this.scratch.copy(p).sub(from).normalize());
         const block = this.intersectEnvironment(this.ray, from.distanceTo(p));
         if (block !== null || p.y < terrainHeight(p.x, p.z) - 0.1) {
-          this.fx.particles?.burst(p.clone(), 16, { speed: 2.2, color: pr.color, size: 0.07, ttl: 0.5, gravity: 4, drag: 1.2, style: 'spark' });
+          if (block !== null) this.ray.at(block, p);
+          this.projectileContact(pr, p);
           done = true;
         }
       }
@@ -1484,19 +1513,23 @@ export class Encounter {
     }
   }
 
+  private projectileContact(pr: Projectile, point: THREE.Vector3): void {
+    if (pr.style === 'bile') {
+      this.fx.mist?.burst(point, 8, {speed:1.8, size:.19, sizeEnd:.12, alpha:.55, ttl:.35, gravity:6, color:pr.color, style:'mist'});
+    } else if (pr.style === 'venom') {
+      this.fx.mist?.burst(point, 5, {speed:1, size:.14, sizeEnd:.05, alpha:.65, ttl:.23, gravity:4, color:pr.color, style:'mist'});
+    } else {
+      this.fx.particles?.burst(point, 12, {speed:2.2, color:pr.color, size:.07, ttl:.45, gravity:4, drag:1.2, style:'spark'});
+    }
+    if (pr.style === 'bile' || pr.style === 'venom' || pr.style === 'ember') {
+      this.fx.events?.emit({type:'projectile-contact', style:pr.style, position:point.clone(), pan:this.pan(point)});
+    }
+  }
+
   private removeProjectile(i: number): void {
     const pr = this.projectiles[i];
     if (!pr) return;
     pr.group.removeFromParent();
-    const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
-    pr.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) geometries.add(o.geometry);
-      if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) materials.add(m);
-      }
-    });
-    for (const g of geometries) g.dispose();
-    for (const m of materials) m.dispose();
     pr.trail?.dispose();
     this.projectiles.splice(i, 1);
   }
@@ -1665,6 +1698,8 @@ export class Encounter {
     this.disposed = true;
     this.summons.dispose();
     this.indicators.dispose();
+    for (const model of this.projectileModels.values()) disposeGroup(model);
+    this.projectileModels.clear();
     this.spikeGeometry.dispose();
     this.ringGeometry.dispose();
     for (const m of this.shared) m.dispose();

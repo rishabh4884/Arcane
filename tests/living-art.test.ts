@@ -72,7 +72,7 @@ describe('sculpted living props', () => {
 });
 
 describe('creature attack drawings', () => {
-  const styles: ProjectileStyle[] = ['ember','bile','boulder','lantern','moth','pale','cold','star','wisp'];
+  const styles: ProjectileStyle[] = ['ember','bile','venom','boulder','lantern','moth','pale','cold','star','wisp'];
   it.each(styles)('%s owns finite geometry and survives its complete flight animation', (style) => {
     const group = createCreatureProjectile(style, new THREE.Color('#9fb4c8'));
     const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();

@@ -310,6 +310,8 @@ export class World {
         this.hitStop = Math.max(this.hitStop, 0.035 + 0.035 * force);
         this.shake(0.10 + 0.17 * force);
         this.flashLight(event.position, new THREE.Color('#e8c789'), 6, 0.2, 6);
+      } else if ((event.type === 'projectile' || event.type === 'projectile-contact') && event.style === 'ember') {
+        this.flashLight(event.position, new THREE.Color('#ffab59'), event.type === 'projectile' ? 4 : 6, 0.3, 4.5);
       } else if (event.type === 'ice-contact') {
         const heavy = event.beat === 'shatter' || event.arrested;
         this.hitStop = Math.max(this.hitStop, heavy ? 0.085 : 0.04);
