@@ -84,3 +84,9 @@ The victory clock and the film currently own two different bodies. Keep the mort
 At the toll, the original hood encloses both eye slits. The oblique view shows a blank cone above a bright, straight sleeve. The scene computes an early glance toward the cord, but never applies it to a joint. At the final pull one cylinder reaches the knot while most of the fingers disappear inside the cuff. The staff's bell also inherits the entire tilt of the shaft on its walk.
 
 The Herald stays faceless, including when he looks up at the stars and makes his final reach. Keep the tall eight-bell cap and a deeply shadowed, pointed chin. The angle of his cap, the bracing arm and the timing of his fingers carry his attention and effort. Check beneath the brim from the low camera and in profile, and keep the single bell note aligned to the physical pull.
+
+## First passage into each chapter
+
+A 712-frame round trip through all 48 checkpoints at 800 × 450 exposed three long frames on the chapter boundaries. The throne built 66 ms of birches and standing stones before discarding them. The first approach to the coils took 42 ms to construct their mesh. After the geometry work moved behind loading, a 67 ms stall still recurred on entry to each new chapter. The renderer was uploading a 3072 × 1536 painting even though the travelling ground was shading entirely from its own surface colours.
+
+The trail now reuses its prepared landmarks and chapter dressing. A region painting is requested when a projected cutscene needs it. The matching round trip had a 16.8 ms 99th-percentile frame interval, down from 33.3 ms in the original capture. Landmark visibility matched on both legs. These timings describe local headless Chrome on the Mac.

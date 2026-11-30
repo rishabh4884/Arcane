@@ -322,12 +322,17 @@ export class PaintedSet {
     if (this.loadingShots) return this.loadingShots;
     const generation = this.shotGeneration;
     const wanted = this.manifest.filter((m) => m.script === script && !this.shots.has(m.name));
-    const pending = Promise.all(wanted.map((m) => loadPainting(`${BASE}${this.name}/shots/${m.name}`, m.name).catch(() => null))).then((loaded) => {
+    const views = Promise.all(wanted.map((m) => loadPainting(`${BASE}${this.name}/shots/${m.name}`, m.name).catch(() => null))).then((loaded) => {
       for (const p of loaded) if (p) {
         if (this.disposed || generation !== this.shotGeneration) { p.paint.dispose(); p.depth.dispose(); }
         else this.shots.set(p.name, p);
       }
     });
+    // The director selects this shot's region immediately after requesting its
+    // cameras. Share its texture request and wait for the matching base painting.
+    const region = Promise.resolve().then(() => generation === this.shotGeneration && wanted.length && this.region
+      ? this.loadRegionPaint(this.region) : undefined);
+    const pending = Promise.all([views, region]).then(() => undefined);
     this.loadingShots = pending;
     try { await pending; }
     finally { if (this.loadingShots === pending) this.loadingShots = null; }
@@ -345,10 +350,16 @@ export class PaintedSet {
 
   setTint(color: THREE.Color): void { this.tint.value.copy(color); }
 
-  /** Paint the gameplay view in a region's own light; a region not yet painted keeps the set's own. */
+  /** The travelling ground uses its own surface paint. Only a projected shot
+   * needs the 3072px region image as a companion to its camera paintings. */
   async useRegion(key: string): Promise<void> {
-    if (this.disposed || key === this.region) return;
+    if (this.disposed) return;
     this.region = key;
+    if (this.shotScript && this.manifest.some(view => view.script === this.shotScript))
+      await this.loadRegionPaint(key);
+  }
+
+  private async loadRegionPaint(key:string):Promise<void> {
     if (!this.regionPaints.has(this.name)) this.regionPaints.set(this.name, this.gameplay.paint);
     let paint = this.regionPaints.get(key);
     if (!paint) {
@@ -368,7 +379,7 @@ export class PaintedSet {
       if (!loaded || this.disposed) return;
       paint = loaded;
     }
-    if (this.region !== key) return;          // a later region was asked for meanwhile
+    if (this.region !== key || !this.shotScript) return;
     this.gameplay.paint = paint;
     if (this.slotA === this.gameplay) this.slots.tPaintA.value = paint;
     if (this.slotB === this.gameplay) this.slots.tPaintB.value = paint;

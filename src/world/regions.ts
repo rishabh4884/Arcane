@@ -153,6 +153,7 @@ export class Regions {
   private readonly routeObstacles: Obstacle[] = [];
   readonly group = new THREE.Group();
   private current = '';
+  private borrowed?: Regions;
   private animated: Array<(t: number, dt: number) => void> = [];
   private time = 0;
   private nurserySilk?: { lattice:THREE.LineBasicMaterial; leads:THREE.LineBasicMaterial; remnants:THREE.LineBasicMaterial };
@@ -171,9 +172,9 @@ export class Regions {
 
   get key(): string { return this.current; }
 
-  apply(spec: RegionSpec): void {
+  apply(spec: RegionSpec, prepared?: Regions): void {
     const id = `${spec.key}:${spec.set ?? ''}:${spec.seed}:${spec.route ?? ''}`;
-    if (id === this.current) return;
+    if (id === this.current && prepared === this.borrowed) return;
     this.clear();
     this.current = id;
     const look = LOOKS[spec.key];
@@ -183,21 +184,35 @@ export class Regions {
     for (const [k, c] of Object.entries(look.light)) (FIGURE_LIGHT as Record<string, { value: THREE.Color }>)[k].value.set(c);
     // In the painted Edge, figures sink into the painting's own air.
     if (PAINTED_WORLD && spec.key === 'edge') FIGURE_LIGHT.uAir.value.set('#3e5a56');
-    const rng = mulberry(spec.seed);
-    const build = { edge: this.edge, fen: this.fen, deeps: this.deeps, throne: this.throne, dawn: this.dawn }[spec.key];
-    build.call(this, rng, spec.depth);
-    if (PAINTED_WORLD) {
-      // Each region is painted, its dressing in the painting: the built props step aside, the living
-      // things (glowworms, butterflies, the emitters) stay.
-      this.dropProps();
-      this.env.paintRegion(spec.key, darken);
-    }
+    if (PAINTED_WORLD) this.env.paintRegion(spec.key, darken);
     // The mist takes the region's air: near-black teal in the Deeps, warm and pale at dawn.
     MIST_TINT.value.set(MIST_TINTS[spec.key]);
     // Figures and props are drawn in the region's light.
     const ink = INK_LIGHT[spec.key];
     INK.uLitColor.value.set(ink[0]); INK.uMidColor.value.set(ink[1]); INK.uShadeColor.value.set(ink[2]); INK.uRimColor.value.set(ink[3]);
     INK.uDaylight.value = spec.key === 'dawn' ? 1 : 0;
+    if (prepared) {
+      this.borrowed = prepared;
+      this.group.add(prepared.group);
+    } else {
+      this.buildDressing(spec);
+    }
+  }
+
+  /** Build the fixed chapter scenery while the loading image is up. Lighting
+   * belongs to the currently visible region and is only applied on entry. */
+  buildDressing(spec: RegionSpec): void {
+    const rng = mulberry(spec.seed);
+    // Pure painted backdrops have their water, reeds and birches in the painting.
+    // Named sets and cut-out mode still run the original seeded layout in full.
+    const backdrop = PAINTED_WORLD && !spec.set && !spec.route;
+    if (backdrop && spec.key === 'throne') this.ashFall();
+    else if (backdrop && spec.key === 'fen') this.fenLights();
+    else {
+      const build = { edge: this.edge, fen: this.fen, deeps: this.deeps, throne: this.throne, dawn: this.dawn }[spec.key];
+      build.call(this, rng, spec.depth);
+      if (PAINTED_WORLD) this.dropProps();
+    }
     if (spec.set) this.set(spec.set, rng);
     if (spec.route) this.trail(spec, spec.route, rng);
     if (DRAWN_LOOK) drawn(this.group);
@@ -214,11 +229,15 @@ export class Regions {
   }
 
   update(dt: number): void {
+    this.borrowed?.update(dt);
     this.time += dt;
     for (const fn of this.animated) fn(this.time, dt);
   }
 
   clear(): void {
+    // Prepared chapters belong to the trail for the life of the world.
+    this.borrowed?.group.removeFromParent();
+    this.borrowed = undefined;
     for (const obstacle of this.routeObstacles) {
       const index = this.env.obstacles.indexOf(obstacle);
       if (index >= 0) this.env.obstacles.splice(index, 1);
@@ -451,6 +470,10 @@ export class Regions {
     }
     this.merged(trunks, std('#8a917f'));
     this.boulders(rng, 8, '#4c5048', '#3f5a30');
+    this.fenLights();
+  }
+
+  private fenLights(): void {
     // Fen-lights: cold green motes that wander over the water.
     this.emitter(5, (r) => {
       const q = ringPoint(r, 4, 28, false);
@@ -542,6 +565,10 @@ export class Regions {
       stones.push(g);
     }
     this.merged(stones, std('#7d7b77', { flat: true }));
+    this.ashFall();
+  }
+
+  private ashFall(): void {
     // Ash falls without end.
     this.emitter(40, (r) => {
       if (r() < INK.uDaylight.value) return;

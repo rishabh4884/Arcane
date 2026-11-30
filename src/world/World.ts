@@ -375,6 +375,8 @@ export class World {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
     this.secrets.forEach(s => s.dispose());
+    this.regions.clear();
+    for(const chapter of this.chapterScenery.values()) chapter.clear();
     for(const landmark of this.landmarks.values()) landmark.clear();
     disposeGroup(this.understory);
     this.tread.geometry.dispose(); this.tread.material.dispose();
@@ -493,7 +495,21 @@ export class World {
     this.renderer.compile(this.scene, this.camera);
     this.pinPrograms();
     for (const c of figures) c.dispose();
-    await this.rehearseSpells((f) => step(0.7 + f * 0.06, 'Rehearsing the old spells…'), frame);
+    await this.rehearseSpells((f) => step(0.7 + f * 0.045, 'Rehearsing the old spells…'), frame);
+    // Yield between landmarks so the loading illustration can keep drawing.
+    for(const stop of LEVELS) {
+      if(this.disposed) return;
+      if(!this.chapterScenery.has(stop.chapter)) {
+        this.prepareChapter(stop);
+        await frame();
+      }
+    }
+    for(const [i,site] of this.landmarkSites.entries()){
+      if(this.disposed) return;
+      step(.745+.015*(i+1)/this.landmarkSites.length,'Painting the trail…');
+      this.placeTrailLandmark(site);
+      await frame();
+    }
   }
 
   /**
@@ -695,11 +711,26 @@ export class World {
   }
 
   private stageRoad(level:LevelDef,progress:number):void {
-    const region=regionFor(level);
-    this.regions.apply({key:region.key,depth:0.45,seed:level.chapter*7919});
+    this.regions.apply(this.chapterSpec(level),this.prepareChapter(level));
     if(this.roadLevel?.chapter!==level.chapter) this.setMood(chapterOf(level).mood,1.6);
     this.roadLevel=level; this.tread.visible=this.understory.visible=true;
     this.refreshLandmarks(progress,true);
+  }
+
+  private chapterScenery=new Map<number,Regions>();
+
+  private chapterSpec(level:LevelDef){
+    return {key:regionFor(level).key,depth:.45,seed:level.chapter*7919};
+  }
+
+  private prepareChapter(level:LevelDef):Regions {
+    let scenery=this.chapterScenery.get(level.chapter);
+    if(!scenery){
+      scenery=new Regions(this.environment,this.particles,this.mist);
+      scenery.buildDressing(this.chapterSpec(level));
+      this.chapterScenery.set(level.chapter,scenery);
+    }
+    return scenery;
   }
 
   private readonly landmarkSites=LEVELS.flatMap(stop=>{
@@ -719,6 +750,17 @@ export class World {
     const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
     return [{stop,key,matrix,centre}];
   });
+  private placeTrailLandmark(site:(typeof this.landmarkSites)[number]):Regions {
+    let landmark=this.landmarks.get(site.stop.id);
+    if(!landmark){
+      landmark=new Regions(this.environment,this.particles,this.mist);
+      landmark.placeLandmark(site.key,site.stop.id*7919,site.matrix);
+      landmark.group.visible=false;
+      this.landmarks.set(site.stop.id,landmark);
+    }
+    return landmark;
+  }
+
   private landmarkProgress=-1;
 
   private refreshLandmarks(progress:number,force=false):void {
@@ -726,21 +768,19 @@ export class World {
     this.landmarkProgress=progress;
     const camera=trailFrame(progress), checkpoint=1+progress*(LEVELS.length-1);
     if(this.remains)this.remains.group.visible=Math.abs(checkpoint-this.remains.id)<2.2;
-    for(const {stop,key,matrix,centre} of this.landmarkSites){
+    for(const site of this.landmarkSites){
+      const {stop,key,centre}=site;
       const along=Math.abs(checkpoint-stop.id);
       const localSilk=key==='loom';
       // These story locations share a hillside with later turns of the route.
       // Distance across the valley is not distance walked to the nursery or bone beds.
       const alongLimit=localSilk?1.5:['orchard','coils','antlerhall','bower','bellfields'].includes(key)?2.65:3.8;
       const near=along<alongLimit && Math.hypot(centre.x-camera.x,centre.z-camera.z)<(localSilk?46:30);
-      let landmark=this.landmarks.get(stop.id);
-      if(near && !landmark){
-        landmark=new Regions(this.environment,this.particles,this.mist);
-        landmark.placeLandmark(key,stop.id*7919,matrix);
-        this.landmarks.set(stop.id,landmark); this.scene.add(landmark.group);
-      }
+      const landmark=near?this.placeTrailLandmark(site):this.landmarks.get(stop.id);
       if(landmark){
         landmark.group.visible=near;
+        if(near && !landmark.group.parent)this.scene.add(landmark.group);
+        else if(!near)landmark.group.removeFromParent();
         if(localSilk && near)landmark.setNurserySilk(checkpoint-stop.id);
       }
     }
