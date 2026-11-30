@@ -10,6 +10,8 @@ import { frostbind } from './fx/frostbind.ts';
 import { WARD_RADIUS, type Ward } from './ward.ts';
 import { drawPower } from '../spells/draw.ts';
 import type { SnareCatch } from '../spells/snare.ts';
+import type { WispHunt } from '../spells/wispHunt.ts';
+import type { WakeDriver } from '../spells/blackthorn.ts';
 import { terrainHeight } from './spatial.ts';
 
 export interface SpellAnimation {
@@ -31,6 +33,8 @@ export interface SpellContext extends FxContext {
   lightningStart?: THREE.Vector3;
   stormContact?: (out: THREE.Vector3) => void;
   snares?: SnareCatch[];
+  wispHunt?: Pick<WispHunt, 'seek' | 'touch'>;
+  wake?: WakeDriver;
   /** Camera-space depth of the target: bolt widths scale with it to keep a constant on-screen thickness. */
   depth?: number;
   hand?: 'left' | 'right' | 'both';

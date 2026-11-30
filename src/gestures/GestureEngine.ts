@@ -117,6 +117,14 @@ const CUSP = (40 * Math.PI) / 180;
 const HOLD_COMMIT_MS = 300;
 /** After a motion casts, a hold of the same shape cannot start for this long (or until the shape changes). */
 const MOTION_LATCH_MS = 900;
+/**
+ * A shape that cast a sign stays spent until the hand holds a different shape still for this long.
+ * Relaxing out of a sign (V folding to a point as the arm drops) is never steady, so it casts nothing.
+ */
+const SPENT_RELEASE_MS = 150;
+/** After a sweep or strike, the same hand shape moving back the opposite way is the return, not a cast. */
+const RETURN_GUARD_MS = 1500;
+const OPPOSITE: Record<string, string> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 /** Crisp poses charge faster and borderline poses slower, bounded to keep holds predictable. */
 const CHARGE_RATE_MIN = 0.85;
 const CHARGE_RATE_MAX = 1.2;
@@ -150,6 +158,8 @@ export class GestureEngine {
   private tuning: Tuning;
   private gestures: readonly GestureDef[];
   private readonly smoother: LandmarkSmoother;
+  /** Finger angles read from the model's metric 3D when the tracker sends it (see HandFrame.world). */
+  private readonly worldSmoother: LandmarkSmoother;
   private readonly fingers: FingerStateTracker;
   private readonly motionFingers: FingerStateTracker;
 
@@ -164,8 +174,13 @@ export class GestureEngine {
   private uprightSince = 0;
   private thumbSince: number | null = null;
   private thumbLatched = false;
-  /** Pose that already cast and has not been left yet (prevents machine-gun repeats). */
-  private latched: PoseName | null = null;
+  private thumbReleaseSince: number | null = null;
+  /**
+   * Shape that cast a sign and has not settled into another yet: its holds and every strike or sweep
+   * stay quiet. `thumb` also spends the finger-gun (a bow's aim); otherwise dropping the thumb re-arms it.
+   */
+  private latched: { pose: PoseName; thumb: boolean } | null = null;
+  private returnGuard: { pose: PoseName; direction: string; until: number } | null = null;
   private lastFireAt = -Infinity;
   private lastSeenAt = -Infinity;
   private last: EngineOutput = IDLE;
@@ -186,6 +201,7 @@ export class GestureEngine {
     this.gestures = gestures;
     this.tuning = tuning;
     this.smoother = new LandmarkSmoother(tuning.smoothing);
+    this.worldSmoother = new LandmarkSmoother(tuning.smoothing);
     this.fingers = new FingerStateTracker(tuning.fingers.on, tuning.fingers.off);
     this.motionFingers = new FingerStateTracker(tuning.fingers.on, tuning.fingers.off);
   }
@@ -202,6 +218,7 @@ export class GestureEngine {
   setTuning(tuning: Tuning): void {
     this.tuning = tuning;
     this.smoother.setParams(tuning.smoothing);
+    this.worldSmoother.setParams(tuning.smoothing);
     this.fingers.setThresholds(tuning.fingers.on, tuning.fingers.off);
     this.motionFingers.setThresholds(tuning.fingers.on, tuning.fingers.off);
   }
@@ -212,6 +229,7 @@ export class GestureEngine {
     // A cursor jump waits for the next result to confirm it: that result must be allowed to come.
     this.candidateAgeMs = Math.max(CURSOR_CANDIDATE_MAX_AGE_MS, (ctx?.frameMs ?? 0) * 1.6);
     if (!frame) {
+      this.thumbReleaseSince = null;
       if (now - this.lastSeenAt > grace) {
         this.reset();
         this.last = IDLE;
@@ -229,21 +247,20 @@ export class GestureEngine {
     const scale = handScale(lm);
     this.scale = this.scale === 0 ? scale : this.scale + (scale - this.scale) * 0.08;
 
-    const ext = fingerExtensions(lm);
+    const ext = readFingers(lm, frame.world && this.worldSmoother.smooth(frame.world, now));
     const fingerStates = this.fingers.update(ext);
     const pose = classifyPose(fingerStates, ext);
     const gun = pose === 'point' && !ctx?.suppressPointing && !ctx?.suppressHolds && raisedThumb(lm, scale)
       && this.gestures.some(g => g.kind === 'pose' && g.thumbUp);
-    if (gun) this.thumbSince ??= now;
-    else { this.thumbSince = null; this.thumbLatched = false; }
+    this.thumbSince = gun ? (this.thumbSince ?? now) : null;
     if (pose !== this.pose) {
       this.pose = pose;
       this.poseSince = now;
       this.poseConfidence = 0.5;
     }
     this.poseConfidence += (shapeConfidence(ext, fingerStates, this.tuning.fingers) - this.poseConfidence) * 0.25;
-    if (pose !== 'unknown' && pose !== this.latched) this.latched = null;
     if (this.motionLatch && ((pose !== 'unknown' && pose !== this.motionLatch.pose) || now >= this.motionLatch.until)) this.motionLatch = null;
+    if (this.returnGuard && now >= this.returnGuard.until) this.returnGuard = null;
     if (this.holdFloor && pose !== 'unknown' && pose !== this.holdFloor.pose) this.holdFloor = null;
 
     const palm = palmCenter(lm);
@@ -255,8 +272,16 @@ export class GestureEngine {
     const motionPalm = palmCenter(frame.landmarks);
     // Don't label current motion with a delayed pose from smoothed coordinates. Hysteresis
     // and the detector's multi-sample shape checks still reject transient misclassifications.
-    const motionExtensions = fingerExtensions(frame.landmarks);
+    const motionExtensions = readFingers(frame.landmarks, frame.world);
     const motionPose = classifyPose(this.motionFingers.update(motionExtensions), motionExtensions);
+    // Confirm release on observed landmarks: smoothing can stretch one bad thumb reading over several frames.
+    if (this.thumbLatched && motionPose !== 'unknown' &&
+        (motionPose !== 'point' || !raisedThumb(frame.landmarks, handScale(frame.landmarks)))) {
+      this.thumbReleaseSince ??= now;
+      if (!gun && now - this.thumbReleaseSince >= SPENT_RELEASE_MS) this.thumbLatched = false;
+    } else {
+      this.thumbReleaseSince = null;
+    }
     this.push(this.palm, { t: now, x: motionPalm.x, y: motionPalm.y, scale: this.scale, pose: motionPose }, now);
     const motionTip = frame.landmarks[LM.INDEX_TIP];
     this.push(this.strikeTip, { t: now, x: motionTip.x, y: motionTip.y, scale: this.scale, pose: motionPose }, now);
@@ -271,6 +296,9 @@ export class GestureEngine {
       this.trailMoved(this.palm, now, sharedOpen ? STILL_TRAVEL_SHARED_OPEN : STILL_TRAVEL) ||
       (hasMatchingMotion && this.trailMoved(pose === 'point' ? this.strikeTip : this.palm, now, 0.12))
     ) this.stillSince = now;
+    if (this.latched && pose !== 'unknown' && pose !== this.latched.pose && now - Math.max(this.poseSince, this.stillSince) >= SPENT_RELEASE_MS) {
+      this.latched = null;
+    }
     const circleLive = this.gestures.some((g) => g.kind === 'circle');
     // Never rush a hold whose shape also starts a live motion: that is how holds steal strikes.
     const chargeRate = CHARGE_RATE_MIN + ((hasMatchingMotion ? 1 : CHARGE_RATE_MAX) - CHARGE_RATE_MIN) * this.poseConfidence;
@@ -296,12 +324,14 @@ export class GestureEngine {
     for (const [index, g] of this.gestures.entries()) {
       if (fired.length) break;
       if (g.kind === 'pose') {
-        if (g.pose !== pose || (g.thumbUp ? this.thumbLatched : this.latched === pose)) continue;
+        if (g.pose !== pose || (g.thumbUp && this.thumbLatched)) continue;
+        if (this.latched?.pose === pose && (!g.thumbUp || this.latched.thumb)) continue;
         if (pose === 'point' && !!g.thumbUp !== gun) continue;
         if (ctx?.suppressPoses?.has(pose) || ctx?.suppressHolds || (ctx?.suppressPointing && pose === 'point')) continue;
         if (this.motionLatch?.pose === pose) continue;
         if (pose === 'open' && !upright) continue;
-        let since = pose === 'open' || hasMatchingMotion ? Math.max(this.poseSince, this.stillSince) : this.poseSince;
+        // A fist closing as the hand drops away is a relaxed hand, not Blackthorn Wake: it charges only held still.
+        let since = pose === 'open' || pose === 'fist' || hasMatchingMotion ? Math.max(this.poseSince, this.stillSince) : this.poseSince;
         if (pose === 'open') since = Math.max(since, this.uprightSince);
         if (this.holdFloor?.pose === pose) since = Math.max(since, this.holdFloor.at);
         if (hasMatchingMotion) {
@@ -314,11 +344,11 @@ export class GestureEngine {
         hold = { gestureId: g.id, progress };
         if (progress >= 1 && ready) {
           fired.push({ gestureId: g.id });
-          this.latched = pose;
+          this.latched = { pose, thumb: !g.thumbUp };
           if (g.thumbUp) this.thumbLatched = true;
         }
       } else if (ready && g.kind === 'swipe') {
-        if (g.hand === 'point' && ctx?.suppressPointing) continue;
+        if ((g.hand === 'point' && ctx?.suppressPointing) || this.latched) continue;
         const trail = g.hand === 'point' ? this.strikeTip : this.palm;
         const hit = detectSwipe(trail, {
           ...SWIPE_DEFAULTS,
@@ -328,6 +358,8 @@ export class GestureEngine {
           hand: g.hand ?? SWIPE_DEFAULTS.hand,
           straightness: g.straightness,
         });
+        const guard = this.returnGuard;
+        if (hit && guard?.pose === (g.hand ?? SWIPE_DEFAULTS.hand) && OPPOSITE[guard.direction] === hit.direction) continue;
         const pending = this.pendingSwipe?.gestureId === g.id ? this.pendingSwipe : null;
         // A sigil's descending (or rising) arc is not a straight strike. Confirm the stroke over a
         // short window instead of casting on the first qualifying frame.
@@ -361,7 +393,7 @@ export class GestureEngine {
           fired.push({ gestureId: g.id, detail });
         }
       } else if (ready && g.kind === 'circle') {
-        if (ctx?.suppressPointing) continue;
+        if (ctx?.suppressPointing || this.latched?.pose === 'point') continue;
         const hit = detectCircle(this.tip, {
           ...CIRCLE_DEFAULTS,
           direction: g.direction,
@@ -378,6 +410,7 @@ export class GestureEngine {
         const shape = firedMotion.kind === 'swipe' ? firedMotion.hand ?? SWIPE_DEFAULTS.hand : 'point';
         this.motionLatch = { pose: shape, until: now + MOTION_LATCH_MS };
         this.holdFloor = { pose: shape, at: now + MOTION_LATCH_MS };
+        if (firedMotion.kind === 'swipe' && fired[0].detail) this.returnGuard = { pose: shape, direction: fired[0].detail, until: now + RETURN_GUARD_MS };
       }
       this.pendingSwipe = null;
       this.pendingStrike = null;
@@ -443,7 +476,10 @@ export class GestureEngine {
     return now - this.lastFireAt >= this.tuning.cooldownMs;
   }
 
-  /** Clear motion buffers after a two-hand cast so leftover strokes cannot fire. */
+  /**
+   * Clear motion buffers after a two-hand cast so leftover strokes cannot fire. With `latch`, the
+   * hand's shape is spent too (finger-gun included) until it settles into another.
+   */
   absorbCast(now: number, latch?: PoseName): void {
     this.pendingSwipe = null;
     this.pendingStrike = null;
@@ -451,7 +487,7 @@ export class GestureEngine {
     this.palm = [];
     this.strikeTip = [];
     this.tip = [];
-    if (latch) this.latched = latch;
+    if (latch) this.latched = { pose: latch, thumb: true };
   }
 
   /**
@@ -471,12 +507,15 @@ export class GestureEngine {
   reset(): void {
     this.thumbSince = null;
     this.thumbLatched = false;
+    this.thumbReleaseSince = null;
     this.pendingSwipe = null;
     this.pendingStrike = null;
     this.strikeVetoUntil = -Infinity;
     this.motionLatch = null;
     this.holdFloor = null;
+    this.returnGuard = null;
     this.smoother.reset();
+    this.worldSmoother.reset();
     this.fingers.reset();
     this.motionFingers.reset();
     this.palm = [];
@@ -545,18 +584,12 @@ export class GestureEngine {
       }
     }
 
-    const anchorConfirmStep = CURSOR_CONFIRM_BASE + Math.min(elapsed, this.candidateAgeMs) * CURSOR_CONFIRM_PER_MS;
     const rawStep = distance2d(rawPosition, anchor);
     const filteredStep = distance2d(position, anchor);
     if (rawStep <= maxStep && filteredStep <= maxStep) {
       this.cursorCandidate = null;
       this.cursorAnchor = { ...position, t: now };
       return position;
-    }
-
-    if (rawStep <= anchorConfirmStep) {
-      this.cursorCandidate = null;
-      return { x: anchor.x, y: anchor.y };
     }
 
     // Confirm discontinuities with raw samples; the landmark smoother can carry a one-frame
@@ -579,6 +612,16 @@ export class GestureEngine {
     buf.push(s);
     while (buf.length && now - buf[0].t > WINDOW_MS) buf.shift();
   }
+}
+
+/**
+ * Fingers as the image shows them. The model's 3D hand may only rescue an index the image
+ * foreshortens (pointing at the camera); it can read a whole open hand as curled, so it never folds one.
+ */
+function readFingers(image: readonly Vec3[], world?: readonly Vec3[]): Record<FingerName, number> {
+  const ext = fingerExtensions(image);
+  if (world) ext.index = Math.max(ext.index, fingerExtensions(world).index);
+  return ext;
 }
 
 /** 0 when any finger sits at its hysteresis edge, 1 when every finger is decisively up or down. */

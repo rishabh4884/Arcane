@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
 import { trailFrame } from './journeyFrame.ts';
 import { seededRandom, terrainHeight } from './spatial.ts';
+import { wakeWind, wakeWindGLSL } from './fx/wakeWind.ts';
 
 type Point = readonly [number,number,number];
 
@@ -9,6 +10,11 @@ type Point = readonly [number,number,number];
 export function trailPlants() {
   const group=new THREE.Group();
   const material=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uWakeWind = wakeWind;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute float shootHeight;\n${wakeWindGLSL}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvec2 shove=rootShock(position.xz); transformed.xz+=shove*shootHeight*0.84; transformed.y-=min(1.0,length(shove))*shootHeight*0.44;`);
+  };
   const patches=new Map<string,{vertices:number[],colors:number[]}>();
   let vertices:number[]=[],colors:number[]=[];
   const paint=new THREE.Color(), rng=seededRandom(834629);
@@ -80,6 +86,9 @@ export function trailPlants() {
   for(const patch of patches.values()){
     const geom=new THREE.BufferGeometry();
     geom.setAttribute('position',new THREE.Float32BufferAttribute(patch.vertices,3));
+    const heights = new Float32Array(patch.vertices.length / 3);
+    for (let i=0;i<heights.length;i++) heights[i]=Math.max(0,patch.vertices[i*3+1]-terrainHeight(patch.vertices[i*3],patch.vertices[i*3+2])-.024);
+    geom.setAttribute('shootHeight',new THREE.BufferAttribute(heights,1));
     geom.setAttribute('color',new THREE.Float32BufferAttribute(patch.colors,3));
     group.add(new THREE.Mesh(geom,material));
   }

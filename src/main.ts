@@ -53,7 +53,7 @@ const debug = new DebugOverlay(hudRoot);
 debug.renderInfo = () => {
   const q = world.quality();
   const gpu = q.gpuMs !== null ? ` · gpu ${q.gpuMs.toFixed(1)}ms` : '';
-  return `${q.fps.toFixed(0)} fps · ${q.mode} ${q.rung + 1}/${q.rungs} · ${q.ratio}x${gpu}`;
+  return `${q.fps.toFixed(0)} fps · ${q.mode} ${q.rung + 1}/${q.rungs} · ${+q.ratio.toFixed(2)}x${gpu}`;
 };
 window.addEventListener('keydown', (event) => {
   if ((event.key === 'm' || event.key === 'M') && !event.metaKey && !event.ctrlKey && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) {

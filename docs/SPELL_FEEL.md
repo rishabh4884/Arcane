@@ -29,6 +29,12 @@ An isolated 640×360 Chromium/WebGL render before and after the change recorded 
 
 ## Deferred validation
 
+**Blackthorn Wake:** Hold a closed fist to send the ridge down a lane. A thump underfoot and a brief upward camera jolt mark the first split; woody creaks travel with the ridge and fade into the distance. The hooks check bodies as they pass. A crossing spirit can dodge or step into them; a catch lifts it and makes a dry, spatial crack. One nearby catch can give a smaller follow-up jolt. Reduced Motion keeps the audio and suppresses the camera kick.
+
+**Forest memory:** The initial split layers a resonant timber break over the ground impact, briefly ducking the forest bed. As the ridge passes, trail plants fold away, loose soil and stones hop, and nearby trees shed leaves. Cast Ember Lash on exposed roots to send fire along connected cuts. Frostbind cools a small section for five seconds, extinguishes it, and can keep the fire from reaching dry ground beyond. Torn soil, stubs, and charcoal are stored in world coordinates in the local campaign; ice, fire, smoke, and leaves are temporary. Trials are separate, and resetting the journey clears its scars.
+
+**Wisp Swarm:** The horns sign calls four lights from the crowns. Their staggered dives track living creatures independently of the casting hand; each contact has its own spatial chime. If a quarry dies, its wisp can turn toward an unclaimed spirit within twelve metres of its last sighting. Without a quarry it returns to the canopy. Each spirit can be struck once per cast.
+
 **Ember Lash:** Either hand can cast with a raised thumb and extended index; curl the other three fingers. Aim with the fingertip, hold briefly, then lower the thumb to rearm. A flame loop runs down the lash and snaps at the selected point. The ribbon recoils as a short flame and smoke rise from the contact. The scorch follows the moving skin and glows on real burn ticks; up to three cooled marks remain. Only a ground impact leaves a scorch on the ground.
 
 **Stormstrike and Thornsnare:** Stormstrike keeps the downward flick. Near hits shake the view and combat HUD. The HUD trails along its movement, then snaps back into focus. Far hits leave a faint glint, and Reduced Motion disables the screen shock. Thornsnare keeps the downward palm press. Raised dirt and narrow fissures mark where the thorny branches emerge. They cross in front of and behind each creature, climb at a rate based on its size, then visibly squeeze it before releasing on its actual hold timer.

@@ -2,6 +2,7 @@ import type { SpellEffect } from '../config/spells.ts';
 import type { GameEvent } from '../world/events.ts';
 import type { HandSide } from '../tracking/types.ts';
 import { loadJSON, saveJSON } from '../storage.ts';
+import { timberBreak } from './timber.ts';
 
 const STORAGE_KEY = 'arcane.audio.v1';
 
@@ -45,6 +46,8 @@ export class AudioEngine {
   private master!: GainNode;
   private sfx!: GainNode;
   private ambience!: GainNode;
+  private groundDuck!: GainNode;
+  private timber!: AudioBuffer;
   private hushedUntil = 0;
   private reverbSend!: GainNode;
   private white!: AudioBuffer;
@@ -121,7 +124,8 @@ export class AudioEngine {
     this.sfx.connect(this.master);
     this.ambience = ctx.createGain();
     this.ambience.gain.value = 0;
-    this.ambience.connect(this.master);
+    this.groundDuck = ctx.createGain();
+    this.ambience.connect(this.groundDuck).connect(this.master);
     const reverb = ctx.createConvolver();
     reverb.buffer = this.impulse(2.8);
     this.reverbSend = ctx.createGain();
@@ -129,6 +133,7 @@ export class AudioEngine {
     this.reverbSend.connect(reverb).connect(this.master);
     this.white = this.noiseBuffer(false);
     this.brown = this.noiseBuffer(true);
+    this.timber = timberBreak(ctx);
     this.applyLevel();
     this.startAmbience();
     void ctx.resume();
@@ -145,6 +150,39 @@ export class AudioEngine {
         break;
       case 'snare-release':
         this.noise({ filter: 'bandpass', freq: 860, freqEnd: 320, q: 2.2, decay: 0.095, gain: 0.17, pan: event.pan });
+        break;
+      case 'wisp-touch': {
+        const note = [659.25, 783.99, 987.77, 1174.66][event.voice] ?? 783.99;
+        this.tone({ type: 'triangle', freq: note * 1.09, freqEnd: note, decay: 0.16, gain: 0.12, pan: event.pan, reverb: 0.38 });
+        this.noise({ filter: 'bandpass', freq: 2400, freqEnd: 950, q: 1.8, decay: 0.048, gain: 0.10, pan: event.pan });
+        break;
+      }
+      case 'blackthorn': {
+        const { beat, pan, distance } = event;
+        const gain = 1 / (1 + distance * 0.065);
+        if (beat === 'heave') {
+          const now = this.ctx.currentTime, bed = this.groundDuck.gain;
+          bed.cancelScheduledValues(now); bed.setTargetAtTime(0.33, now, 0.009); bed.setTargetAtTime(1, now + 0.14, 0.13);
+          this.wood(0.92, 0.86, pan, 0.16);
+          this.tone({ type: 'triangle', freq: 158, freqEnd: 47, attack: 0.003, decay: 0.38, gain: 0.56, pan });
+          this.noise({ filter: 'lowpass', freq: 1480, freqEnd: 220, brown: true, attack: 0.016, decay: 0.34, gain: 0.46, pan });
+        } else if (beat === 'travel') {
+          const pitch = 740 * (0.6 + 0.4 * gain);
+          this.wood(0.48 * gain, 0.66 + gain * 0.25, pan, 0.29);
+          this.noise({ filter: 'bandpass', freq: pitch, freqEnd: pitch * 0.42, q: 2.4, attack: 0.024, decay: 0.36, gain: 0.39 * gain, tremolo: { rate: 25, depth: 0.48 }, pan, reverb: 0.26 });
+          this.tone({ type: 'triangle', freq: 92, freqEnd: 51, attack: 0.03, decay: 0.24, gain: 0.18 * gain, pan });
+        } else {
+          this.wood(0.74 * gain, 1.72, pan, 0.12);
+          this.noise({ filter: 'bandpass', freq: 2380, freqEnd: 690, q: 1.25, attack: 0.001, decay: 0.068, gain: 0.44 * gain, pan });
+          this.tone({ type: 'triangle', freq: 260, freqEnd: 115, decay: 0.105, gain: 0.21 * gain, pan });
+          this.noise({ filter: 'highpass', freq: 1440, decay: 0.045, when: 0.023, gain: 0.16 * gain, pan });
+        }
+        break;
+      }
+      case 'furrow':
+        this.noise(event.beat === 'ignite'
+          ? { filter: 'bandpass', freq: 780, freqEnd: 2900, q: 1.1, attack: 0.03, decay: 0.46, gain: 0.33, tremolo: { rate: 23, depth: 0.68 }, pan: event.pan }
+          : { filter: 'highpass', freq: 3600, freqEnd: 1100, attack: 0.018, decay: 0.38, gain: 0.18, pan: event.pan });
         break;
       case 'snare-cinch':
         this.noise({ filter: 'bandpass', freq: event.large ? 390 : 690, freqEnd: 170, q: 3.1, attack: 0.035, decay: 0.20, gain: 0.19, pan: event.pan });
@@ -171,7 +209,7 @@ export class AudioEngine {
       case 'player-blocked': this.blocked(); break;
       case 'enemy-windup': this.windup(event.kind, event.pan); break;
       case 'enemy-strike': this.strike(event.kind, event.attack, event.pan, event.attackId); break;
-      case 'enemy-hit': this.enemyHit(event.pan); break;
+      case 'enemy-hit': if (event.effect !== 'wisps' && event.effect !== 'blade') this.enemyHit(event.pan); break;
       case 'enemy-death': this.death(event.pan); break;
       case 'projectile': this.projectileVoice(event.style, event.pan); break;
       case 'encounter': this.sting(event.mode); break;
@@ -347,11 +385,11 @@ export class AudioEngine {
         this.noise({ filter: 'lowpass', freq: 180, freqEnd: 390, brown: true, attack: 0.19, decay: 0.22, gain: 0.26, pan });
         break;
       case 'blade':
-        this.noise({ filter: 'bandpass', freq: 2200, freqEnd: 600, q: 2, attack: 0.01, decay: 0.5, gain: 0.25, pan });
-        this.tone({ type: 'sine', freq: 1760, freqEnd: 880, decay: 0.6, gain: 0.06, pan, reverb: 0.8 });
+        this.noise({ filter: 'lowpass', freq: 130, freqEnd: 520, brown: true, attack: 0.08, decay: 0.08, gain: 0.20, pan });
         break;
       case 'wisps':
-        for (let i = 0; i < 4; i++) this.tone({ type: 'sine', freq: 880 + i * 220, freqEnd: 1760 + i * 330, decay: 0.7, gain: 0.05, when: i * 0.08, pan: (i - 1.5) * 0.3, reverb: 0.9, vibrato: { rate: 9, depth: 20 } });
+        this.noise({ filter: 'bandpass', freq: 920, freqEnd: 1850, q: 1.2, attack: 0.09, decay: 0.28, gain: 0.10, pan, reverb: 0.35 });
+        this.tone({ type: 'sine', freq: 392, freqEnd: 585, attack: 0.08, decay: 0.35, gain: 0.07, pan, vibrato: { rate: 7, depth: 9 } });
         break;
       case 'flare':
         this.tone({ type: 'sine', freq: 220, freqEnd: 880, attack: 0.2, decay: 0.15, gain: 0.12, pan });
@@ -792,6 +830,13 @@ export class AudioEngine {
   }
 
   /* ─────────────────────────────── synthesis ─────────────────────────────── */
+
+  private wood(level: number, rate: number, pan: number, reverb: number): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource(), volume = ctx.createGain();
+    src.buffer = this.timber; src.playbackRate.value = rate; volume.gain.value = level;
+    src.connect(volume).connect(this.output(pan, reverb)); src.start();
+  }
 
   private output(pan: number, reverb: number, ambient = false): AudioNode {
     const ctx = this.ctx!;

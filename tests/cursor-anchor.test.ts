@@ -54,6 +54,33 @@ describe('aim cursor anchor', () => {
     expect(confirmed.cursor!.x).toBeCloseTo(cursorFromLandmarks(confirmed.landmarks!).x);
   });
 
+  it.each([
+    [13, 0.6], [13, 1.2], [24, 0.6], [24, 1.2], [30, 0.6], [30, 1.2],
+  ])('does not freeze the cursor during a steady sweep at %i FPS (%f screens/s)', (fps, speed) => {
+    const engine = new GestureEngine([], DEFAULT_TUNING);
+    const dt = 1000 / fps;
+    const frames = Math.floor((0.7 / speed) * fps);
+    let previous = -1;
+    let frozen = 0;
+    let longestFrozen = 0;
+    let first = 0;
+    let last = 0;
+    for (let frame = 0; frame <= frames; frame += 1) {
+      const x = 0.15 + (frame * speed) / fps;
+      const out = engine.process(
+        { time: 1000 + frame * dt, landmarks: makeHand(x, 0.5, POSES.open), aspect: ASPECT, confidence: 1 },
+        1000 + frame * dt,
+      );
+      last = out.cursor!.x;
+      if (frame === 0) first = last;
+      frozen = last === previous && last > 0 && last < 1 ? frozen + 1 : 0;
+      longestFrozen = Math.max(longestFrozen, frozen);
+      previous = last;
+    }
+    expect(longestFrozen).toBeLessThanOrEqual(1);
+    expect(last - first).toBeGreaterThan(0.4);
+  });
+
   it('keeps ordinary fast cursor movement immediate', () => {
     const engine = new GestureEngine([], DEFAULT_TUNING);
     const start = engine.process(

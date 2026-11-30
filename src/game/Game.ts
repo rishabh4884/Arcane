@@ -63,7 +63,7 @@ export class Game {
       onJourney: () => this.openJourney(),
       onGrimoire: () => this.openGrimoire('menu'),
       onSettings: () => deps.settings.toggle(true),
-      onReset: () => { this.progress.reset(); deps.book.setLearned([]); this.toMenu(); },
+      onReset: () => { this.progress.reset(); deps.world.resetGroundMemory(); deps.book.setLearned([]); this.toMenu(); },
     }, ui);
     this.journey = new JourneyScreen((level) => { this.journey.hide(); this.playLevel(level); }, () => { ui('back'); this.toMenu(); }, ui);
     this.grimoire = new GrimoireScreen(deps.book, () => { ui('back'); this.closeGrimoire(); }, ui);

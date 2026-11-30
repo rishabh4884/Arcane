@@ -164,6 +164,56 @@ describe('camera inference recovery', () => {
     tracker.stop();
   });
 
+  it('tries the GPU once when the CPU worker is slow, and goes back if the GPU is no faster', async () => {
+    type FakeWorker = { onmessage: ((event: { data: unknown }) => void) | null; terminate: ReturnType<typeof vi.fn>; init?: { delegates: string[] } };
+    const workers: FakeWorker[] = [];
+    workerConstructor = vi.fn(function (this: FakeWorker & Record<string, unknown>) {
+      this.postMessage = (message: { type: string; delegates?: string[] }) => { if (message.type === 'init') this.init = { delegates: message.delegates! }; };
+      this.terminate = vi.fn();
+      this.onmessage = null;
+      this.onerror = null;
+      workers.push(this);
+    });
+    vi.stubGlobal('Worker', workerConstructor);
+    vi.stubGlobal('window', { location: { search: '?tracking=worker' } });
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ close: vi.fn() }));
+    const { HandTracker } = await import('../src/tracking/HandTracker.ts');
+    const tracker = new HandTracker(30);
+    const moved = vi.fn();
+    tracker.onInferenceMoved = moved;
+    const answer = (worker: FakeWorker, ms: number, count: number) => {
+      for (let i = 0; i < count; i++) {
+        worker.onmessage!({ data: { type: 'result', timestamp: 1000 + i, aspect: 4 / 3, inferenceMs: ms, landmarks: [], handedness: [] } });
+      }
+    };
+    const ready = async (index: number, delegate: 'CPU' | 'GPU') => {
+      await vi.waitFor(() => expect(workers).toHaveLength(index + 1));
+      workers[index].onmessage!({ data: { type: 'ready', delegate, wasmRoot: '' } });
+    };
+
+    const started = tracker.start();
+    await ready(0, 'CPU');
+    await started;
+    expect(workers[0].init!.delegates).toEqual(['CPU', 'GPU']);
+
+    // 80 ms a frame on the CPU: the GPU gets its trial, and the CPU worker stops first.
+    answer(workers[0], 80, 30);
+    expect(workers[0].terminate).toHaveBeenCalled();
+    await ready(1, 'GPU');
+    await vi.waitFor(() => expect(moved).toHaveBeenCalledWith(true));
+    expect(workers[1].init!.delegates).toEqual(['GPU', 'CPU']);
+
+    // No faster on the GPU: back to the CPU, and no third trial.
+    answer(workers[1], 75, 30);
+    expect(workers[1].terminate).toHaveBeenCalled();
+    await ready(2, 'CPU');
+    await vi.waitFor(() => expect(moved).toHaveBeenLastCalledWith(false));
+    expect(workers[2].init!.delegates).toEqual(['CPU', 'GPU']);
+    answer(workers[2], 80, 30);
+    expect(workers).toHaveLength(3);
+    tracker.stop();
+  });
+
   it('preserves the requested 30/60 FPS controls on the direct path', async () => {
     const { HandTracker } = await import('../src/tracking/HandTracker.ts');
     const tracker = new HandTracker(60);

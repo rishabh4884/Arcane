@@ -83,6 +83,7 @@ function infer(data: FrameMessage): void {
       aspect: data.aspect,
       inferenceMs: performance.now() - started,
       landmarks: result.landmarks.map((hand) => hand.map(({ x, y, z }) => ({ x, y, z }))),
+      worldLandmarks: result.worldLandmarks?.map((hand) => hand.map(({ x, y, z }) => ({ x, y, z }))),
       handedness: result.handedness.map((categories) => categories[0]
         ? { categoryName: categories[0].categoryName, score: categories[0].score }
         : null),

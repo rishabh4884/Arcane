@@ -5,24 +5,27 @@ import { fingerExtensions } from '../src/gestures/features.ts';
 import { GestureEngine } from '../src/gestures/GestureEngine.ts';
 import { classifyPose, FingerStateTracker } from '../src/gestures/poses.ts';
 import type { Vec3 } from '../src/tracking/types.ts';
-import { ASPECT, makeHand, makeRng, POSES } from './helpers/synth.ts';
+import { ASPECT, makeHand, makeRng, POSES, rotateHand } from './helpers/synth.ts';
+
+/** Redraws one finger's three bones at the given cumulative angles from "up", folding toward the camera. */
+function bend(points: Vec3[], base: number, directions: number[]): Vec3[] {
+  const lengths = [0.4, 0.22, 0.18];
+  for (let j = 0; j < 3; j++) {
+    const angle = directions[j] * Math.PI / 180;
+    const previous = points[base + j];
+    points[base + j + 1] = {
+      x: previous.x,
+      y: previous.y - Math.cos(angle) * lengths[j] * 0.15,
+      z: previous.z + Math.sin(angle) * lengths[j] * 0.15,
+    };
+  }
+  return points;
+}
 
 /** Same bones, but flexed at the finger joints instead of perfectly tucked into a fist. */
 function relaxedPoint(): Vec3[] {
   const points = makeHand(0.7, 0.7, POSES.point);
-  for (const base of [9, 13, 17]) {
-    const directions = [0, 65, 100];
-    const lengths = [0.4, 0.22, 0.18];
-    for (let j = 0; j < 3; j++) {
-      const angle = directions[j] * Math.PI / 180;
-      const previous = points[base + j];
-      points[base + j + 1] = {
-        x: previous.x,
-        y: previous.y - Math.cos(angle) * lengths[j] * 0.15,
-        z: previous.z + Math.sin(angle) * lengths[j] * 0.15,
-      };
-    }
-  }
+  for (const base of [9, 13, 17]) bend(points, base, [0, 65, 100]);
   return points;
 }
 
@@ -30,6 +33,40 @@ describe('pointing-strike accuracy', () => {
   it('recognises pointing with flexed, not perfectly clenched, other fingers', () => {
     const states = new FingerStateTracker(DEFAULT_TUNING.fingers.on, DEFAULT_TUNING.fingers.off);
     expect(classifyPose(states.update(fingerExtensions(relaxedPoint())))).toBe('point');
+  });
+
+  it('reads a middle finger half-curled at both joints as down, not as a V', () => {
+    const read = (directions: number[]) => {
+      const states = new FingerStateTracker(DEFAULT_TUNING.fingers.on, DEFAULT_TUNING.fingers.off);
+      return classifyPose(states.update(fingerExtensions(bend(makeHand(0.7, 0.7, POSES.point), 9, directions))));
+    };
+    expect(read([0, 45, 90])).toBe('point');
+    expect(read([0, 15, 30])).toBe('victory');
+  });
+
+  it('keeps a point aimed at the camera when only the model’s 3D hand shows the index straight', () => {
+    // On the image the foreshortened index looks bent at both joints; the metric hand does not.
+    const run = (world?: Vec3[]) => {
+      const engine = new GestureEngine(GESTURES, DEFAULT_TUNING);
+      let now = 1000, pose = '';
+      for (let i = 0; i < 20; i++) {
+        now += 1000 / 30;
+        pose = engine.process({ time: now, landmarks: bend(makeHand(0.7, 0.7, POSES.point), 5, [0, 70, 120]), world, aspect: ASPECT, confidence: 1 }, now).pose;
+      }
+      return pose;
+    };
+    expect(run()).not.toBe('point');
+    expect(run(makeHand(0, 0, POSES.point))).toBe('point');
+  });
+
+  it('never folds fingers the image shows open because the model’s 3D hand reads them curled', () => {
+    const engine = new GestureEngine(GESTURES, DEFAULT_TUNING);
+    let now = 1000, pose = '';
+    for (let i = 0; i < 20; i++) {
+      now += 1000 / 30;
+      pose = engine.process({ time: now, landmarks: rotateHand(makeHand(0.7, 0.6, POSES.open), -90), world: makeHand(0, 0, POSES.fist), aspect: ASPECT, confidence: 1 }, now).pose;
+    }
+    expect(pose).toBe('open');
   });
 
   it('does not call a shorter, straight little finger curled', () => {

@@ -38,6 +38,9 @@ import { Character } from './rig/Character.ts';
 import { emberContact } from './rig/emberBrand.ts';
 import type { SnareCatch } from '../spells/snare.ts';
 import { stormFeedback } from '../spells/stormFeedback.ts';
+import { Furrows, FURROW_KEY } from './furrows.ts';
+import { FurrowView } from './fx/furrowView.ts';
+import { wakeWind } from './fx/wakeWind.ts';
 import { CursorGlide } from './cursorGlide.ts';
 import { SPELLS } from '../config/spells.ts';
 
@@ -155,6 +158,18 @@ export class World {
   private readonly postAllowed = new URLSearchParams(window.location.search).get('post') !== '0';
   private readonly particles: ParticleSystem;
   private readonly mist: ParticleSystem;
+  private campaignSoil = new Furrows(loadJSON(FURROW_KEY));
+  private soil = this.campaignSoil;
+  private readonly scarView: FurrowView;
+  private soilEpoch = 0;
+  private savedSoilRevision = 0;
+  private saveSoilAfter = 0;
+  private readonly flushSoil = () => {
+    if (this.campaignSoil.revision === this.savedSoilRevision) return;
+    saveJSON(FURROW_KEY, this.campaignSoil.snapshot());
+    this.savedSoilRevision = this.campaignSoil.revision;
+  };
+  private readonly hiddenSoil = () => { if (document.hidden) this.flushSoil(); };
   private readonly post: PostFX;
   private readonly screenFx: ScreenFX;
   private readonly feedback: ScreenFeedback;
@@ -177,6 +192,8 @@ export class World {
 
   private idleTime = 0;
   private trauma = 0;
+  private groundKickAge = 1;
+  private groundKick = 0;
   private raf = 0;
   private running = false;
   private disposed = false;
@@ -262,6 +279,11 @@ export class World {
 
     this.particles = new ParticleSystem(5000, pixelRatio);
     this.mist = new ParticleSystem(1500, pixelRatio, THREE.NormalBlending);
+    this.scarView = new FurrowView(this.particles, this.mist);
+    this.scarView.group.visible = false;
+    this.scene.add(this.scarView.group);
+    window.addEventListener('pagehide', this.flushSoil);
+    document.addEventListener('visibilitychange', this.hiddenSoil);
     this.scene.add(this.particles.points, this.mist.points);
     const moon = createMoonShadows();
     this.moonCatcher = moon.find((o) => o.name === 'Moon shadow catcher') ?? null;
@@ -301,6 +323,10 @@ export class World {
       } else if (event.type === 'player-blocked') {
         this.screenFx.edge('#c6d9ff', 0.35);
         this.shake(0.18);
+      } else if (event.type === 'blackthorn' && event.kick > 0 && !this.reducedMotion.matches) {
+        this.groundKickAge = 0;
+        this.groundKick = event.kick;
+        this.shake(0.34 * event.kick);
       } else if (event.type === 'ward-impact') {
         const force = Math.min(1, event.absorbed / 25);
         this.hitStop = Math.max(this.hitStop, 0.035 + 0.035 * force);
@@ -365,6 +391,10 @@ export class World {
     this.running = false;
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
+    window.removeEventListener('pagehide', this.flushSoil);
+    document.removeEventListener('visibilitychange', this.hiddenSoil);
+    this.flushSoil(); this.scarView.dispose(); this.soilEpoch++;
+    wakeWind.value.set(0,0,0,0);
     this.secrets.forEach(s => s.dispose());
     for(const landmark of this.landmarks.values()) landmark.clear();
     disposeGroup(this.understory);
@@ -590,7 +620,9 @@ export class World {
   }
 
   startLevel(level: LevelDef, mood: Mood): void {
+    this.finishSoilSession();
     this.endCinematic();
+    this.selectSoil(level.trial ? new Furrows() : this.campaignSoil);
     this.ambient = false;
     this.controls.reset();
     this.clearStuckArrows();
@@ -609,7 +641,45 @@ export class World {
     this.encounter.startLevel(level,encounterMatrix(progress),frame.heading);
   }
 
-  stopLevel(): void { this.encounter.stop(); this.clearStuckArrows(); }
+  stopLevel(): void { this.finishSoilSession(); this.encounter.stop(); this.clearStuckArrows(); }
+
+  private finishSoilSession(): void {
+    this.flushSoil(); this.soil.cool(); this.soilEpoch++;
+    wakeWind.value.set(0,0,0,0);
+  }
+
+  private selectSoil(next: Furrows): void {
+    if (this.soil === next) return;
+    this.scarView.clear(); this.soil = next;
+    for (const id of next.patches.keys()) next.changed.add(id);
+  }
+
+  resetGroundMemory(): void {
+    this.soilEpoch++;
+    this.campaignSoil = new Furrows(); this.selectSoil(this.campaignSoil);
+    this.savedSoilRevision = -1; this.flushSoil();
+  }
+
+  private wakeGround(lane: { from: THREE.Vector3; to: THREE.Vector3 }) {
+    const epoch = this.soilEpoch, soil = this.soil;
+    const dir = lane.to.clone().sub(lane.from).setY(0).normalize();
+    const carve = soil.stroke(lane.from.x, lane.from.z, dir.x, dir.z);
+    const trunks = this.environment.obstacles.flatMap(tree => {
+      if (tree.height < 7 || tree.radius > 3.5) return [];
+      const x = tree.x-lane.from.x, z = tree.z-lane.from.z;
+      const along = x*dir.x + z*dir.z;
+      return along>=0 && along<=50 && Math.abs(x*dir.z-z*dir.x)<tree.radius+3 ? [{tree,along}] : [];
+    }).sort((a,b)=>a.along-b.along);
+    let nextTree=0;
+    return (front: number) => {
+      if (this.soilEpoch !== epoch || this.cinematic || !this.encounter.currentLevel) return;
+      carve(front);
+      if (!this.reducedMotion.matches) {
+        wakeWind.value.set(lane.from.x+dir.x*front,lane.from.z+dir.z*front,dir.x,dir.z);
+        while (nextTree<trunks.length && trunks[nextTree].along<=front) this.scarView.shed(trunks[nextTree++].tree);
+      }
+    };
+  }
 
   private readonly secrets = new Map<'rishabh'|'darshil', ForestSecret>();
   private immunity = 0;
@@ -659,6 +729,7 @@ export class World {
   }
 
   private stageRoad(level:LevelDef,progress:number):void {
+    this.selectSoil(this.campaignSoil);
     const region=regionFor(level);
     this.regions.apply({key:region.key,depth:0.45,seed:level.chapter*7919});
     if(this.roadLevel?.chapter!==level.chapter) this.setMood(chapterOf(level).mood,1.6);
@@ -838,6 +909,8 @@ export class World {
     const plan = this.encounter.resolve(spell.effect, aim, foe, target);
     const effectTarget = spell.effect === 'summon' ? origin : spell.effect === 'roots' ? (plan.points[0] ?? target) : target;
     const groundY = terrainHeight(effectTarget.x, effectTarget.z);
+    const terrainImpact = !foe && blocker !== null && Math.abs(effectTarget.y - groundY) < 0.15;
+    const epoch = this.soilEpoch;
     const targetNdc = effectTarget.clone().project(this.camera);
     const cameraTarget = effectTarget.clone().applyMatrix4(this.camera.matrixWorldInverse);
     const lightningStart = new THREE.Vector3();
@@ -859,6 +932,8 @@ export class World {
       hand: from,
       fov: this.camera.fov,
       targets: plan.points,
+      wispHunt: spell.effect === 'wisps' ? this.encounter.wispHunt(target) : undefined,
+      wake: spell.effect === 'blade' && plan.lane ? { ...this.encounter.blackthorn(plan.lane), ground: this.wakeGround(plan.lane) } : undefined,
       delays: plan.delays,
       lane: plan.lane,
       ward,
@@ -884,7 +959,13 @@ export class World {
     if (spell.effect === 'summon') this.encounter.summon(origin, target, foe);
     const impactPan = THREE.MathUtils.clamp(targetNdc.x, -1, 1);
     const power = drawPower(detail);
-    const announceImpact = () => this.events.emit({ type: 'spell-impact', effect: spell.effect, position: effectTarget.clone(), pan: impactPan, power });
+    const announceImpact = () => {
+      if (epoch === this.soilEpoch && terrainImpact && !this.cinematic) {
+        if (spell.effect === 'fire' && this.soil.ignite(effectTarget.x, effectTarget.z)) this.events.emit({ type: 'furrow', beat: 'ignite', pan: impactPan });
+        if (spell.effect === 'frost' && this.soil.freeze(effectTarget.x, effectTarget.z)) this.events.emit({ type: 'furrow', beat: 'freeze', pan: impactPan });
+      }
+      this.events.emit({ type: 'spell-impact', effect: spell.effect, position: effectTarget.clone(), pan: impactPan, power });
+    };
     const single = spell.effect === 'arrow' || spell.effect === 'lightning' || spell.effect === 'frost' || spell.effect === 'fire';
     if (snareHit) {
       animation.setImpactCallback(() => { snareHit(); announceImpact(); });
@@ -896,7 +977,7 @@ export class World {
     } else if (foe && single) {
       const hit = this.encounter.impact(foe, spell.effect, stormFoe ? target : target.clone(), power, contact ?? undefined);
       animation.setImpactCallback(() => { announceImpact(); hit(); });
-    } else {
+    } else if (spell.effect !== 'wisps' && spell.effect !== 'blade') {
       animation.setImpactCallback(announceImpact);
     }
     this.scene.add(animation.group);
@@ -1213,6 +1294,7 @@ export class World {
     }
     this.encounter.update(dt, paused || !!this.cinematic, this.reducedMotion.matches);
     const simulationDt = paused ? 0 : dt;
+    wakeWind.value.set(0,0,0,0);
     // Impact slow-motion belongs to combat. Hand feedback follows the camera clock,
     // once per displayed frame even if the simulation needed several substeps.
     if (render) for (const side of SIDES) { if (this.cinematic || this.ambient) this.wisps[side].cursor = null; this.updateWisp(this.wisps[side], renderDt); }
@@ -1223,6 +1305,20 @@ export class World {
       this.scene.remove(animation.group);
       animation.dispose();
       this.spellAnimations.splice(i, 1);
+    }
+
+    this.scarView.group.visible = !this.cinematic && !this.ambient && (!!this.roadLevel || field);
+    if (this.scarView.group.visible) {
+      this.soil.update(simulationDt);
+      const glow = this.scarView.update(this.soil, simulationDt, this.reducedMotion.matches, this.camera.position);
+      const lamp = this.worldLights[2];
+      if (lamp && glow > lamp.level) {
+        lamp.position.copy(this.scarView.firelight); lamp.color.set('#ff962d'); lamp.level = glow; lamp.radius = 6;
+      }
+      this.saveSoilAfter -= simulationDt;
+      if (this.soil === this.campaignSoil && this.soil.revision !== this.savedSoilRevision && this.saveSoilAfter <= 0) {
+        this.flushSoil(); this.saveSoilAfter = 1.8;
+      }
     }
 
     for (const pooled of this.lights) {
@@ -1293,13 +1389,16 @@ export class World {
     const inhale = Math.sin(this.breath * 0.42) * calm;
     this.basePosition.copy(this.camera.position);
     this.baseQuaternion.copy(this.camera.quaternion);
+    this.groundKickAge = Math.min(1, this.groundKickAge + dt);
+    const kt = this.groundKickAge / 0.24;
+    const jolt = kt < 1 && calm ? this.groundKick * Math.sin(Math.PI * 1.55 * kt) * (1 - kt) ** 2 : 0;
     this.shakeEuler.set(
-      Math.sin(time * 1.1) * 0.016 * k + inhale * 0.0035 + Math.sin(this.breath * 0.17) * 0.002 * calm,
+      Math.sin(time * 1.1) * 0.016 * k + jolt * 0.023 + inhale * 0.0035 + Math.sin(this.breath * 0.17) * 0.002 * calm,
       Math.sin(time * 0.9 + 1.7) * 0.02 * k + Math.sin(this.breath * 0.13 + 1.1) * 0.003 * calm,
       Math.sin(time * 1.3 + 3.1) * 0.012 * k + Math.sin(this.breath * 0.21 + 2.3) * 0.0015 * calm,
     );
     this.camera.quaternion.multiply(this.shakeQuaternion.setFromEuler(this.shakeEuler));
-    this.camera.position.y += Math.sin(time * 1.7 + 0.4) * 0.03 * k + inhale * 0.012;
+    this.camera.position.y += jolt * 0.135 + Math.sin(time * 1.7 + 0.4) * 0.03 * k + inhale * 0.012;
     this.camera.updateMatrixWorld(true);
     // Spells' additive light is drawn as cel light (see render/CelLightPass.ts).
     let spellLight = 0;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { INK, INK_NOISE } from './InkPaint.ts';
 import { FIGURE_LIGHT } from '../rig/figureMaterial.ts';
 import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
+import { wakeWind, wakeWindGLSL } from '../fx/wakeWind.ts';
 
 /** Paint belongs to the wood, not to a camera. Broad cool shadows, warm lit planes and restrained
  * leaf marks share the cast's light while keeping the background's softer edge hierarchy. */
@@ -9,8 +10,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, tre
   return new THREE.ShaderMaterial({
     name: 'Surface-painted forest', vertexColors: true,
     defines: { TREE: tree ? 1 : 0, LUMINOUS: luminous ? 1 : 0 },
-    uniforms: {...INK, ...SPELL_LIGHTS, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
+    uniforms: {...INK, ...SPELL_LIGHTS, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
     vertexShader: /* glsl */`
+      ${wakeWindGLSL}
       varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW;
       varying float vLeaf;
       uniform float uTime;
@@ -32,6 +34,14 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, tre
         #endif
         vec4 world = modelMatrix * local;
         vRest = world.xyz;
+        #ifdef USE_INSTANCING
+          vec2 shove = rootShock((modelMatrix * instanceMatrix[3]).xz);
+          #if TREE
+            world.xz += shove * clamp(position.y * 0.047, 0.0, 0.56);
+          #else
+            world.y += length(shove) * 0.18 / max(1.0, length(instanceMatrix[0].xyz));
+          #endif
+        #endif
         #if TREE
           float h = max(position.y - 3.0, 0.0);
           float phase = world.x * 0.09 + world.z * 0.07;

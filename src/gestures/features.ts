@@ -19,29 +19,37 @@ export function fingerExtensions(p: readonly Vec3[]): Record<FingerName, number>
   const bases: Record<FingerName, number> = { index: 5, middle: 9, ring: 13, pinky: 17 };
   const bent = Math.cos(80 * Math.PI / 180);
   const straight = Math.cos(25 * Math.PI / 180);
+  const curlBent = Math.cos(110 * Math.PI / 180);
+  const curlStraight = Math.cos(40 * Math.PI / 180);
   return Object.fromEntries(FINGERS.map((finger) => {
     const base = bases[finger];
     const bend = Math.min(
-      jointAlignment(p[base], p[base + 1], p[base + 2]),
-      jointAlignment(p[base + 1], p[base + 2], p[base + 3]),
+      jointAlignment(p[base], p[base + 1], p[base + 1], p[base + 2]),
+      jointAlignment(p[base + 1], p[base + 2], p[base + 2], p[base + 3]),
     );
     // A flat hand can bend ~90 degrees at the wrist/knuckles while pressing down. Only
     // penalize fingers pointing back into the palm, not straight fingers held horizontally.
-    const knuckle = jointAlignment(p[LM.WRIST], p[base], p[base + 1]);
+    const knuckle = jointAlignment(p[LM.WRIST], p[base], p[base], p[base + 1]);
     const knuckleBent = Math.cos(140 * Math.PI / 180);
     const knuckleStraight = Math.cos(95 * Math.PI / 180);
+    // Two moderate bends add up: a finger folded halfway at both joints is curled, not raised
+    // (a loose middle finger must not turn a point into V). The index is spared: aimed at the
+    // screen it foreshortens, and its joints read more bent than they are.
+    const curl = finger === 'index' ? 1 : jointAlignment(p[base], p[base + 1], p[base + 2], p[base + 3]);
     return [finger, Math.min(
       clamp01((bend - bent) / (straight - bent)),
       clamp01((knuckle - knuckleBent) / (knuckleStraight - knuckleBent)),
+      clamp01((curl - curlBent) / (curlStraight - curlBent)),
     )];
   })) as Record<FingerName, number>;
 }
 
-function jointAlignment(a: Vec3, b: Vec3, c: Vec3): number {
-  const length = distance(a, b) * distance(b, c);
+/** Cosine between bones a→b and c→d; NaN when either has collapsed. */
+function jointAlignment(a: Vec3, b: Vec3, c: Vec3, d: Vec3): number {
+  const length = distance(a, b) * distance(c, d);
   // Missing/collapsed joints are uncertain, not evidence that a finger is curled.
   if (!Number.isFinite(length) || length < 1e-10) return Number.NaN;
-  return ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) + (b.z - a.z) * (c.z - b.z)) / length;
+  return ((b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y) + (b.z - a.z) * (d.z - c.z)) / length;
 }
 /** Which way the hand points on screen (wrist → middle knuckle) as a unit 2D vector; +y is down. */
 export const handDirection = (p: readonly Vec3[]) => { const x = p[LM.MIDDLE_MCP].x - p[LM.WRIST].x, y = p[LM.MIDDLE_MCP].y - p[LM.WRIST].y, n = Math.hypot(x, y) || 1; return { x: x / n, y: y / n }; };

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { SpellEffect } from '../config/spells.ts';
+import { WispHunt } from '../spells/wispHunt.ts';
+import { WAKE_REACH, WAKE_LOFT, WakeStrip, wakeLift, type WakeDriver } from '../spells/blackthorn.ts';
 import type { LevelDef, WaveGroup } from '../game/campaign.ts';
 import { actBossDialogue, BOSS_DIALOGUE } from '../game/bossDialogue.ts';
 import { DESIGNS } from './characters/index.ts';
@@ -54,6 +56,8 @@ interface Actor extends Foe {
   /** Thrown back by a scream: slides away from the caster, slowing. */
   knock: { dir: THREE.Vector3; speed: number } | null;
   stormDrop: number;
+  wakeTime: number;
+  wakeHeight: number;
   dazzled: number;
   /** 0..1 lasting rage (the Widow, for every egg of hers broken). */
   anger: number;
@@ -493,7 +497,7 @@ export class Encounter {
       id: this.nextId++, kind, spec, figure, state: new CreatureState(kind, scaling, this.nextId * 7919 + this.generation), boss: spec.rank !== 'normal',
       velocity: new THREE.Vector3(), phase: Math.random() * 10, strafe: Math.random() < 0.5 ? -1 : 1, strafeTimer: 1 + Math.random() * 2,
       lastPose: 'idle', warning, rush: null, altitude: spec.hover ?? 0, bossPhase: 0, haste: 1, blink: null, removeAt: -1,
-      elder, knock: null, anger: 0, stormDrop: 0, dazzled: 0,
+      elder, knock: null, anger: 0, stormDrop: 0, wakeTime: 0, wakeHeight: 0, dazzled: 0,
     };
     if ((boss && level?.trial) || kind === 'egg') actor.state.passive = true;
     this.actors.push(actor);
@@ -617,7 +621,7 @@ export class Encounter {
     if (!a.state.alive) return null;
     const p = a.figure.group.position;
     const padding = aimAssistRadius(p.distanceTo(ray.origin));
-    const base = p.y + (a.spec.hover ? a.altitude - 0.2 : 0.1);
+    const base = p.y + a.wakeHeight + (a.spec.hover ? a.altitude - 0.2 : 0.1);
     const h = a.spec.hover ? a.spec.height + 0.4 : a.spec.height;
     this.hitBox.min.set(p.x - a.spec.radius - padding, base - padding, p.z - a.spec.radius - padding);
     this.hitBox.max.set(p.x + a.spec.radius + padding, base + h + padding, p.z + a.spec.radius + padding);
@@ -637,7 +641,7 @@ export class Encounter {
     if (!ray.intersectPlane(plane, out)) out.copy(centre);
     const side = new THREE.Vector3(normal.z, 0, -normal.x);
     const lateral = THREE.MathUtils.clamp(out.clone().sub(p).dot(side), -a.spec.radius * 0.7, a.spec.radius * 0.7);
-    const base = p.y + (a.spec.hover ? a.altitude : 0);
+    const base = p.y + a.wakeHeight + (a.spec.hover ? a.altitude : 0);
     const y = THREE.MathUtils.clamp(out.y, base + a.spec.height * 0.3, base + a.spec.height * 0.8);
     return out.copy(p).addScaledVector(side, lateral).setY(y).addScaledVector(normal, a.spec.radius * 0.4);
   }
@@ -646,7 +650,7 @@ export class Encounter {
   centre(foe: Foe, out: THREE.Vector3): THREE.Vector3 {
     const a = foe as Actor;
     const p = a.figure.group.position;
-    return out.set(p.x, p.y + (a.spec.hover ? a.altitude : 0) + a.spec.height * 0.55, p.z);
+    return out.set(p.x, p.y + a.wakeHeight + (a.spec.hover ? a.altitude : 0) + a.spec.height * 0.55, p.z);
   }
 
   /** Skyfall's column: the nearest living creature beneath (or at) the aim point on screen. */
@@ -729,18 +733,18 @@ export class Encounter {
         points.push(at);
         return { points, delays };
       }
-      case 'blade': case 'quake': case 'stag': {
-        const width = effect === 'blade' ? 1.4 : effect === 'quake' ? 2.0 : 2.4;
-        const speed = effect === 'blade' ? 34 : effect === 'quake' ? 22 : 18;
+      case 'blade': {
+        dir.y = 0;
+        if (dir.lengthSq() < 0.0001) this.camera.getWorldDirection(dir).setY(0);
+        if (dir.lengthSq() < 0.0001) dir.set(0, 0, -1);
+        return { points, delays, lane: { from: ground, to: ground.clone().addScaledVector(dir.normalize(), WAKE_REACH) } };
+      }
+      case 'quake': case 'stag': {
+        const width = effect === 'quake' ? 2.0 : 2.4;
+        const speed = effect === 'quake' ? 22 : 18;
         for (const { foe, along } of this.lane(ground, dir, width)) queue(foe, 0.18 + along / speed);
         const to = ground.clone().addScaledVector(dir.clone().setY(0).normalize(), 50);
         return { points, delays, lane: { from: ground, to } };
-      }
-      case 'wisps': {
-        const from = aimPoint;
-        const near = this.visible().sort((a, b) => a.figure.group.position.distanceTo(from) - b.figure.group.position.distanceTo(from)).slice(0, 4);
-        near.forEach((a, i) => queue(a, 1.35 + i * 0.14 + a.figure.group.position.distanceTo(this.camera.position) * 0.012));
-        return { points, delays };
       }
       case 'flare': for (const a of this.visible()) if (this.inView(a) && this.lineOfSight(a)) queue(a, 0.25); return { points, delays };
       case 'tide': {
@@ -766,6 +770,54 @@ export class Encounter {
       case 'stillness': for (const a of this.actors) if (a.state.alive) { a.state.stunFor(6); a.figure.still(a.boss ? 3 : 6); } return { points, delays };
       default: return { points, delays };
     }
+  }
+
+  blackthorn(lane: { from: THREE.Vector3; to: THREE.Vector3 }): WakeDriver {
+    const generation = this.generation, wave = this.waveIndex;
+    const live = () => !this.disposed && this.active && this.player.alive && generation === this.generation && wave === this.waveIndex
+      && (this.mode !== 'boss-intro' || !!this.level?.trial);
+    const strip = new WakeStrip(lane.from, lane.to);
+    let lastCrack = -Infinity, kickedOnHit = false;
+    return {
+      sweep: (near, far, contact) => {
+        if (!live()) return;
+        for (const a of this.actors) {
+          if (!a.state.alive || a.figure.fade >= 0.6) continue;
+          const p = a.figure.group.position;
+          if (!strip.catches(a.id, p, a.spec.radius * a.figure.group.scale.x, near, far)) continue;
+          this.hitFoe(a, 'blade', this.centre(a, new THREE.Vector3()));
+          contact(p);
+        }
+      },
+      sound: (beat, p) => {
+        if (!live()) return;
+        const distance = p.distanceTo(this.camera.position);
+        // A pack on one ridge makes one heavier-sounding contact, not several stacked transients.
+        if (beat === 'hit' && this.time - lastCrack < 0.045) return;
+        if (beat === 'hit') lastCrack = this.time;
+        const kick = beat === 'heave' ? 1 : beat === 'hit' && !kickedOnHit ? 0.52 * Math.max(0, 1 - distance / 17) : 0;
+        if (beat === 'hit' && kick > 0) kickedOnHit = true;
+        const pan = beat === 'heave' ? 0 : this.pan(p);
+        this.fx.events?.emit({ type: 'blackthorn', beat, pan, distance, kick });
+      },
+    };
+  }
+
+  wispHunt(aim: THREE.Vector3): WispHunt {
+    const generation = this.generation, wave = this.waveIndex;
+    return new WispHunt(this.visible().map(a => ({
+      id: a.id,
+      position: (out: THREE.Vector3) => {
+        if (!a.state.alive || a.figure.fade >= 0.6) return false;
+        this.centre(a, out);
+        return true;
+      },
+      hit: (point: THREE.Vector3, voice: number) => {
+        const pan = this.pan(point);
+        this.hitFoe(a, 'wisps', point);
+        this.fx.events?.emit({ type: 'wisp-touch', position: point.clone(), pan, voice });
+      },
+    })), aim, () => !this.disposed && this.active && this.generation === generation && this.waveIndex === wave && (this.mode !== 'boss-intro' || !!this.level?.trial));
   }
 
   /** The disturbed soil is a tell, not a lock-on. Check who is still inside when it snaps. */
@@ -799,7 +851,7 @@ export class Encounter {
     if (a.kind === 'egg') { if (amount !== undefined || !base) return; base = 1; }
     // A precise shot to the head or upper body strikes deeper.
     const aimed = effect === 'arrow' || effect === 'lightning' || effect === 'fire' || effect === 'frost';
-    const bodyBase = a.figure.group.position.y + (a.spec.hover ? a.altitude : 0);
+    const bodyBase = a.figure.group.position.y + a.wakeHeight + (a.spec.hover ? a.altitude : 0);
     const critical = aimed && a.kind !== 'egg' && amount === undefined && (point.y - bodyBase) / (a.spec.height * a.figure.group.scale.y) > 0.74;
     if (critical) base = Math.round(base * 1.6);
     const shatter = a.kind !== 'egg' && effect === 'arrow' && power >= 0.8 && a.state.freeze > 0;
@@ -825,6 +877,10 @@ export class Encounter {
     if (effect === 'flare' || effect === 'quake') a.state.stunFor(effect === 'flare' ? 1.8 : 1);
     if (a.state.alive && a.kind !== 'egg') {
       if (effect === 'arrow' && power >= 0.85 && !a.boss && !shatter) this.recoil(a, 5.5 * power);
+      if (effect === 'blade' && !a.state.freeze && !a.state.snare) {
+        a.wakeTime = WAKE_LOFT;
+        if (!a.boss) { a.rush = null; a.blink = null; a.knock = null; }
+      }
       if (effect === 'frost' && a.state.freeze > 0) {
         a.rush = null;
         a.blink = null;
@@ -977,6 +1033,8 @@ export class Encounter {
     dx /= distance; dz /= distance;
     const emerging = a.figure.fade > 0.25 && a.state.alive;
     a.stormDrop = Math.max(0, a.stormDrop - dt);
+    a.wakeTime = Math.max(0, a.wakeTime - dt);
+    a.wakeHeight = a.wakeTime ? wakeLift(a.wakeTime, spec.height, a.boss) : 0;
     a.dazzled = Math.max(0, a.dazzled - dt);
     const los = this.lineOfSight(a);
     const inView = this.inView(a);
@@ -1101,6 +1159,7 @@ export class Encounter {
     // Bosses keep their moving rig; the existing crystalline body shader marks the slow instead.
     if (a.state.alive && a.state.slow > 0) a.figure.u.uFrost.value = Math.max(a.figure.u.uFrost.value, 0.65);
     a.figure.lift.rotation.x = spec.hover ? (pin * 0.20 + buckle * 0.15) : 0;
+    if (a.wakeHeight) { a.figure.lift.position.y += a.wakeHeight; a.figure.lift.rotation.x -= 0.24 * a.wakeHeight; }
     if (a.state.alive && !spec.hover) a.figure.lift.position.y -= buckle * Math.min(0.18, spec.height * 0.05);
     if (spec.hover) a.figure.lift.position.y += a.altitude;
     if (a.blink) a.figure.u.uDissolve.value = a.blink.age < 0.45 ? a.blink.age / 0.45 : Math.max(0, 1 - (a.blink.age - 0.45) / 0.45);

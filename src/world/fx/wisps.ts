@@ -1,131 +1,142 @@
 import * as THREE from 'three';
+import { WISP_COUNT, WispHunt } from '../../spells/wispHunt.ts';
 import { animate, type SpellAnimation, type SpellContext } from '../effects.ts';
 import { forestLayout, terrainHeight, type TreeSite } from '../spatial.ts';
-import { Trail, WHITE, clamp01, easeInOut, glowSprite, rng } from '../vfx.ts';
+import { Trail, WHITE, clamp01, glowTexture, rng } from '../vfx.ts';
 
-/**
- * Wisp Swarm: the wood answers. Fireflies wake in the crowns of the nearest trees, blink and drift
- * as a loose cloud, then fall on the hunted one by one, each landing on the beat of its hit.
- */
+let trees: TreeSite[] | undefined;
+let lantern: THREE.Texture | undefined;
 
-let trees: TreeSite[] | null = null;
+/** A pair of pale, veined leaf wings wrapped around a seed of captive light. One shared drawing. */
+function wispTexture(): THREE.Texture {
+  if (lantern) return lantern;
+  if (typeof document === 'undefined') return glowTexture();
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 96;
+  const g = canvas.getContext('2d');
+  if (!g) return glowTexture();
+  g.translate(48, 48);
+  const haze = g.createRadialGradient(0, 1, 3, 0, 1, 40);
+  haze.addColorStop(0, '#ddffb0'); haze.addColorStop(0.28, '#cdfcaa99'); haze.addColorStop(1, '#caff9700');
+  g.fillStyle = haze; g.fillRect(-48, -48, 96, 96);
+  for (const mirror of [-1, 1]) {
+    g.save(); g.scale(mirror, 1); g.beginPath(); g.moveTo(2, 0);
+    g.bezierCurveTo(6, -18, 21, -24, 36, -27); g.bezierCurveTo(29, -10, 20, -2, 2, 0);
+    g.fillStyle = '#c9f6d4'; g.fill(); g.lineWidth = 1.8; g.strokeStyle = '#456257'; g.stroke();
+    g.beginPath(); g.moveTo(3, -1); g.quadraticCurveTo(17, -9, 33, -24); g.stroke(); g.restore();
+  }
+  g.beginPath(); g.ellipse(0, 2, 6.6, 11, 0, 0, Math.PI * 2); g.fillStyle = '#fff7bd'; g.fill();
+  g.beginPath(); g.ellipse(-1, 1, 3.3, 7, 0, 0, Math.PI * 2); g.fillStyle = '#fffef2'; g.fill();
+  lantern = new THREE.CanvasTexture(canvas); lantern.colorSpace = THREE.SRGBColorSpace;
+  lantern.userData.shared = true;
+  return lantern;
+}
 
-/** The crowns closest to the caster, favouring the ones in view. */
-function nearestCrowns(cam: THREE.Vector3, forward: THREE.Vector3, count: number): THREE.Vector3[] {
+function crowns(cam: THREE.Vector3, forward: THREE.Vector3, right: THREE.Vector3): THREE.Vector3[] {
   trees ??= forestLayout();
-  const scored = trees.map((t) => {
-    const dx = t.x - cam.x, dz = t.z - cam.z, d = Math.hypot(dx, dz);
-    const facing = (dx * forward.x + dz * forward.z) / (d || 1);
-    return { t, score: d * (facing > -0.2 ? 1 : 2.5), d };
-  }).filter((s) => s.d > 3 && s.d < 45).sort((a, b) => a.score - b.score).slice(0, count);
-  if (!scored.length) return [cam.clone().addScaledVector(forward, 8).setY(cam.y + 3)];
-  return scored.map(({ t }) => new THREE.Vector3(t.x, terrainHeight(t.x, t.z) + Math.min(t.height * 0.5, 9), t.z));
+  const candidates = trees.map(t => {
+    const dx = t.x - cam.x, dz = t.z - cam.z, depth = dx * forward.x + dz * forward.z;
+    return { t, depth, across: dx * right.x + dz * right.z };
+  }).filter(c => c.depth > 6 && c.depth < 34 && Math.abs(c.across) < c.depth * 1.06);
+  return [-0.48, 0.62, -0.27, 0.33].map((lane, i) => {
+    const depth = 12 + i * 1.5;
+    candidates.sort((a, b) => score(a) - score(b));
+    function score(c: typeof candidates[number]) { return Math.abs(c.across - lane * c.depth) + 0.55 * Math.abs(c.depth - depth); }
+    const tree = candidates.shift()?.t;
+    if (tree) return new THREE.Vector3(tree.x, terrainHeight(tree.x, tree.z) + Math.min(tree.height * 0.41, 7), tree.z);
+    return cam.clone().addScaledVector(forward, depth).addScaledVector(right, lane * depth).setY(cam.y + 3.4 + i * 0.35);
+  });
 }
 
-interface Fly {
-  head: THREE.Sprite;
-  trail: Trail | null;
-  start: THREE.Vector3;
-  drift: THREE.Vector3;
-  to: THREE.Vector3 | null;
-  delay: number;
-  wake: number;
-  seed: number;
-  done: boolean;
-}
+// Distinct silhouettes in flight: a diving hook, a long right flank, a low left skim, then a late corkscrew.
+const RELEASE = [0.38, 0.61, 0.82, 1.07];
+const UP = new THREE.Vector3(0, 1, 0);
+const LIFE = 4.3;
 
 export function wispSwarm(_origin: THREE.Vector3, target: THREE.Vector3, color: THREE.Color, ctx: SpellContext): SpellAnimation {
-  const group = new THREE.Group();
-  group.name = 'Wisp Swarm';
+  const group = new THREE.Group(); group.name = 'Wisp Swarm';
   const cam = (ctx.cameraPosition ?? new THREE.Vector3(0, 1.8, 10)).clone();
   const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(ctx.cameraQuaternion).setY(0).normalize();
-  const random = rng(Math.floor(Math.abs(cam.x * 31 + cam.z * 17)) + 3);
-  // With nothing to hunt, the swarm still falls on the aimed ground.
-  const targets = ctx.targets?.length ? ctx.targets : [0, 1, 2, 3].map((i) => target.clone().add(new THREE.Vector3((i - 1.5) * 1.2, (i % 2) * 0.6, 0)));
-  const delays = ctx.targets?.length ? ctx.delays ?? [] : [1.4, 1.55, 1.7, 1.85];
-  const crowns = nearestCrowns(cam, forward, 4);
-
-  const body = color.clone().lerp(new THREE.Color('#e9ff9a'), 0.35);
-  const flies: Fly[] = [];
-  const spawn = (to: THREE.Vector3 | null, delay: number, lead: boolean) => {
-    const crown = crowns[Math.floor(random() * crowns.length)];
-    const start = crown.clone().add(new THREE.Vector3((random() - 0.5) * 5, (random() - 0.5) * 3, (random() - 0.5) * 5));
-    // The cloud drifts a little toward the hunt and down out of the leaves before it falls.
-    const toward = (to ?? target).clone().sub(start).setY(0).normalize();
-    const drift = toward.multiplyScalar(2 + random() * 2).add(new THREE.Vector3((random() - 0.5) * 2, -1 - random() * 1.5, (random() - 0.5) * 2));
-    const head = glowSprite(lead ? body.clone().lerp(WHITE, 0.52) : body, lead ? 0.55 : 0.24 + random() * 0.14, undefined, 0);
-    group.add(head);
-    let trail: Trail | null = null;
-    if (lead) { trail = new Trail(color, 0.07, 0.45, 32, 1); group.add(trail.mesh); }
-    flies.push({ head, trail, start, drift, to, delay, wake: random() * 0.5, seed: random() * 6.28, done: false });
-  };
-  targets.forEach((to, i) => {
-    const delay = delays[i] ?? 1.4;
-    spawn(to, delay, true);
-    spawn(to, delay + 0.06, false);
-    spawn(to, delay + 0.12, false);
-    spawn(to, delay + 0.17, false);
-    spawn(to, delay + 0.22, false);
-    spawn(to, delay + 0.28, false);
+  const right = forward.clone().cross(UP).normalize();
+  const homes = crowns(cam, forward, right);
+  const body = color.clone().lerp(new THREE.Color('#ecffae'), 0.50);
+  const hot = body.clone().lerp(WHITE, 0.48);
+  const random = rng(317 + Math.floor(cam.x * 37 - cam.z * 59));
+  // Rehearsal and lookdev can show the complete flight without spawning combat actors.
+  const hunt = ctx.wispHunt ?? new WispHunt(Array.from({ length: WISP_COUNT }, (_, i) => {
+    const mark = target.clone().addScaledVector(right, (i - 1.5) * 1.05);
+    return { id: i, position(out: THREE.Vector3) { out.copy(mark); return true; }, hit() {} };
+  }), target, () => true);
+  const flies = homes.map((home, i) => {
+    const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture(), color: body, depthWrite: false, transparent: true, opacity: 0, toneMapped: false }));
+    head.name = `Hunting wisp ${i + 1}`; head.position.copy(home); head.renderOrder = 7;
+    const width = THREE.MathUtils.clamp(cam.distanceTo(home) * 0.012, 0.14, 0.28);
+    const trail = new Trail(color.clone().lerp(body, i / 4), width, 0.37, 24, 1.25);
+    trail.mesh.material.forceSinglePass = true;
+    group.add(head, trail.mesh);
+    return { head, trail, home, start: home.clone(), goal: target.clone(), phase: random() * Math.PI * 2,
+      id: null as number | null, began: 0, flight: 0, retreat: -1, landed: -1, lastTrail: -1 };
   });
-  // A few that never hunt: they wake, blink, and settle back into the dark.
-  for (let i = 0; i < 32; i++) spawn(null, 0, false);
 
-  const p = new THREE.Vector3(), from = new THREE.Vector3(), c1 = new THREE.Vector3(), c2 = new THREE.Vector3();
-  const curve = new THREE.CubicBezierCurve3(from, c1, c2, new THREE.Vector3());
-  const life = Math.max(2.4, ...flies.map((f) => f.delay)) + 0.7;
-  const wander = (f: Fly, age: number, out: THREE.Vector3) => {
-    const s = clamp01((age - f.wake) / 1.6);
-    out.copy(f.start).addScaledVector(f.drift, easeInOut(s));
-    out.x += Math.sin(age * 1.9 + f.seed) * 0.6;
-    out.y += Math.sin(age * 2.7 + f.seed * 2) * 0.35;
-    out.z += Math.cos(age * 1.6 + f.seed) * 0.6;
-    return out;
-  };
-  return animate(group, life, (_t, age, dt) => {
-    for (const f of flies) {
-      const blink = 0.55 + 0.45 * Math.sin(age * (7 + f.seed) + f.seed * 3) ** 2;
-      const woke = clamp01((age - f.wake) / 0.35);
-      if (!f.to) {
-        wander(f, age, p);
-        f.head.position.copy(p);
-        f.head.material.opacity = woke * blink * clamp01((life - 0.6 - age) / 0.8);
+  const desired = new THREE.Vector3(), delta = new THREE.Vector3();
+  let landedCallback: (() => void) | undefined;
+  const animation = animate(group, LIFE, (_t, age, dt) => {
+    if (dt <= 0) return;
+    for (let i = 0; i < WISP_COUNT; i++) {
+      const f = flies[i], pos = f.head.position;
+      const elapsed = age - RELEASE[i];
+      let brightness = 1, wing = 1;
+      if (f.landed >= 0) {
+        f.trail.update(dt, ctx.cameraPosition ?? cam);
         continue;
       }
-      const dive = f.delay - 0.55;
-      if (age < dive) wander(f, age, p);
-      else {
-        // The fall: from where the wander left it, a curl above the quarry, then down onto it.
-        wander(f, dive, from);
-        c1.copy(from).add(new THREE.Vector3(0, 1.2, 0));
-        c2.copy(f.to).add(new THREE.Vector3(Math.sin(f.seed) * 1.2, 2.2, Math.cos(f.seed) * 1.2));
-        curve.v3.copy(f.to);
-        const u = clamp01((age - dive) / 0.55);
-        curve.getPoint(u * u, p);
-      }
-      f.head.position.copy(p);
-      f.head.visible = age < f.delay;
-      f.head.material.opacity = woke * (age < dive ? blink : 1);
-      if (f.trail) {
-        if (age < f.delay && age >= dive - 0.2) f.trail.push(p);
-        f.trail.update(dt, cam);
-        f.trail.opacity = clamp01(1 - Math.max(0, age - f.delay) / 0.4);
-      }
-      if (!f.done && age >= f.delay) {
-        f.done = true;
-        if (f.trail) {
-          ctx.particles?.burst(f.to, 14, { speed: 2.6, color: body.clone().lerp(WHITE, 0.4), size: 0.05, ttl: 0.6, gravity: 2, drag: 1.4, style: 'spark' });
-          ctx.particles?.burst(f.to, 8, { speed: 1.2, color, size: 0.22, sizeEnd: 0.02, ttl: 0.6, drag: 2.2, style: 'glow' });
-          ctx.light?.(f.to, color, 5, 0.35, 7);
+      if (elapsed < 0) {
+        const wake = clamp01(age / 0.22);
+        pos.copy(f.home).addScaledVector(forward, age * 0.75).addScaledVector(right, Math.sin(age * 3.6 + f.phase) * 0.38);
+        pos.y += Math.sin(age * 3.1 + f.phase) * 0.25 - age * 0.4;
+        brightness = wake * (0.64 + 0.36 * Math.cos(age * 8.0 + f.phase) ** 2);
+      } else if (f.retreat < 0) {
+        const id = age < LIFE - 1 ? hunt.seek(i, f.goal) : null;
+        if (id === null) {
+          f.start.copy(pos); f.retreat = age;
+        } else {
+          if (id !== f.id) {
+            f.start.copy(pos); f.began = age; f.id = id;
+            f.flight = THREE.MathUtils.clamp(pos.distanceTo(f.goal) / 26, 0.44, 1.25) + i * 0.045;
+          }
+          const u = clamp01((age - f.began) / f.flight), bend = Math.sin(Math.PI * u);
+          const along = i === 0 ? u * u : u * (0.54 + 0.46 * u);
+          desired.lerpVectors(f.start, f.goal, along);
+          const span = Math.min(4.3, 0.19 * f.start.distanceTo(f.goal));
+          const sweep = i === 0 ? -0.3 : i === 1 ? 1.05 : i === 2 ? -0.94 : 0.66 * Math.cos(u * 6.3);
+          desired.addScaledVector(right, span * bend * sweep);
+          desired.y += span * bend * (i === 0 ? 0.82 : i === 2 ? -0.43 : i === 3 ? Math.sin(u * 6.3) * 0.6 : 0.18);
+          desired.y = Math.max(terrainHeight(desired.x, desired.z) + 0.18, desired.y);
+          // A blink or sudden sidestep bends the remainder of the path; never teleport the glowing head.
+          delta.subVectors(desired, pos).clampLength(0, 54 * dt); pos.add(delta);
+          wing = 0.75 + 0.55 * u;
+          if (pos.distanceToSquared(f.goal) <= 0.18 ** 2 && hunt.touch(i, id, pos)) {
+            f.landed = age; f.trail.push(pos); f.head.visible = false;
+            ctx.particles?.burst(pos, 7, { speed: 1.9, direction: UP, spread: 0.8, color: hot, size: 0.07, ttl: 0.34, gravity: 3, style: 'spark' });
+            ctx.light?.(pos, body, 5, 0.21, 6);
+            const callback = landedCallback; landedCallback = undefined; callback?.();
+          }
         }
       }
+      if (f.retreat >= 0) {
+        const t = clamp01((age - f.retreat) / 0.84);
+        pos.lerpVectors(f.start, f.home, t * t * (3 - 2 * t));
+        pos.y += Math.sin(t * Math.PI) * 0.92;
+        brightness = 1 - t; f.head.visible = t < 1;
+      }
+      const size = THREE.MathUtils.clamp(cam.distanceTo(pos) * 0.057, 0.48, 1.65);
+      f.head.scale.set(size * wing, size * (0.82 + 0.14 * Math.cos(18 * age + f.phase)), 1);
+      f.head.material.rotation = 0.26 * Math.sin(6 * age + f.phase);
+      f.head.material.opacity = brightness;
+      if (elapsed >= 0 && f.head.visible && age - f.lastTrail >= 1 / 65) { f.trail.push(pos); f.lastTrail = age; }
+      f.trail.update(dt, ctx.cameraPosition ?? cam);
     }
-    // The crowns they leave glow faintly as the swarm wakes.
-    const wakeGlow = clamp01(age / 0.4) * clamp01((1.6 - age) / 0.8);
-    if (wakeGlow > 0) ctx.illuminate?.(1, crowns[0], body, 1.7 * wakeGlow, 13);
-    if (age < 1.2 && random() < 0.5) {
-      const crown = crowns[Math.floor(random() * crowns.length)];
-      ctx.particles?.emit({ x: crown.x + (random() - 0.5) * 4, y: crown.y + (random() - 0.5) * 2, z: crown.z + (random() - 0.5) * 4, vx: 0, vy: -0.4, vz: 0, color: body, size: 0.06, ttl: 1, drag: 0.5, style: 'glow' });
-    }
-  }, 0.2, undefined, () => { for (const f of flies) f.trail?.dispose(); });
+    if (age < 0.9) ctx.illuminate?.(1, homes[0], body, 0.85 * Math.sin(Math.PI * age / 0.9), 8);
+  }, LIFE, undefined, () => { for (const f of flies) f.trail.dispose(); });
+  animation.setImpactCallback = callback => { landedCallback = callback; };
+  return animation;
 }

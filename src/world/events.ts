@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { SpellEffect } from '../config/spells.ts';
+import type { WakeBeat } from '../spells/blackthorn.ts';
 import type { AttackType, CreatureKind } from './EncounterState.ts';
 
 /**
@@ -12,6 +13,9 @@ export type GameEvent =
   | { type: 'spell-impact'; effect: SpellEffect; position: THREE.Vector3; pan: number; power?: number }
   | { type: 'frost-thaw'; position: THREE.Vector3; pan: number }
   | { type: 'ember-pulse'; pan: number; last: boolean }
+  | { type: 'furrow'; beat: 'ignite' | 'freeze'; pan: number }
+  | { type: 'wisp-touch'; position: THREE.Vector3; pan: number; voice: number }
+  | { type: 'blackthorn'; beat: WakeBeat; pan: number; distance: number; kick: number }
   | { type: 'snare-release'; pan: number }
   | { type: 'snare-cinch'; pan: number; large: boolean }
   | { type: 'ice-contact'; beat: 'bind' | 'shatter'; arrested: boolean; position: THREE.Vector3; pan: number }

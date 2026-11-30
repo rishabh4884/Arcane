@@ -31,6 +31,11 @@ const SHAPE_GRACE_MS = 140;
  * sign half held), up to this.
  */
 const LOST_GRACE_MAX_MS = 450;
+/** A seen bow intent outlives a flickering pinch gap by this long while the aim keeps pointing. */
+const BOW_INTENT_HOLD_MS = 400;
+/** Palms this close (palm lengths) are setting up a shot: a looser thumb gap already counts as nocking. */
+const NOCK_REACH = 3;
+const NOCK_REACH_GAP = 1;
 
 const IDLE: EngineOutput = {
   present: false,
@@ -72,6 +77,7 @@ export class HandsEngine {
   private readonly gaps: number[] = [];
   private lastPoses: { left: PoseName; right: PoseName } = { left: 'unknown', right: 'unknown' };
   private bowWasEngaged = false;
+  private heldIntent: { aim: 'left-aims' | 'right-aims'; until: number } | null = null;
 
   constructor(gestures: readonly GestureDef[], tuning: Tuning) {
     this.gestures = gestures;
@@ -107,6 +113,7 @@ export class HandsEngine {
     this.clearShape();
     this.lastPoses = { left: 'unknown', right: 'unknown' };
     this.bowWasEngaged = false;
+    this.heldIntent = null;
   }
 
   /** The tracker's recent time between results (median of the last few), in ms. */
@@ -134,7 +141,7 @@ export class HandsEngine {
     const shaping = !!bound.left && !!bound.right && this.dualShape !== null;
     // Bow intent: one hand points while the other brings thumb to index. The aiming hand's strikes
     // and the nocking hand's holds stand down so setting up a shot cannot cast something else.
-    const intent = this.bowIntent(bound.left, bound.right);
+    const intent = this.bowIntent(bound.left, bound.right, now);
     const L = this.left.process(bound.left, now, {
       suppressPoses: suppress,
       suppressPointing: intent === 'left-aims',
@@ -159,9 +166,11 @@ export class HandsEngine {
     );
     const bowEngaged = bowResult.engaged;
     if (bowResult.fired) {
-      // A shot was cast: the normal cast pause applies to both hands.
-      this.left.absorbCast(now);
-      this.right.absorbCast(now);
+      // A shot was cast and both hands are spent: lowering the aim must not become Ember Lash or a
+      // strike, nor the opened pinch a sweep, until each hand settles into a new shape.
+      const aim = bowResult.fired.side;
+      this.left.absorbCast(now, aim === 'left' ? 'point' : L.pose);
+      this.right.absorbCast(now, aim === 'right' ? 'point' : R.pose);
     } else if (bowEngaged || this.bowWasEngaged) {
       // Bow intent owns both hands. Discard concurrent casts and clear motion trails so releasing
       // the pinch cannot also complete a swipe or sigil, but spend no cast pause: a cancelled draw
@@ -247,8 +256,8 @@ export class HandsEngine {
             this.dualShapeLatched = g.shape;
             // Releasing the shape must not fall straight into Aegis, Eclipse or the Maw.
             if (this.dualPose !== 'unknown') this.dualLatched = this.dualPose;
-            this.left.absorbCast(now, L.pose === 'unknown' ? undefined : L.pose);
-            this.right.absorbCast(now, R.pose === 'unknown' ? undefined : R.pose);
+            this.left.absorbCast(now, L.pose);
+            this.right.absorbCast(now, R.pose);
             this.dual = [];
           }
         } else if (g.kind === 'dual-pose') {
@@ -330,21 +339,40 @@ export class HandsEngine {
     };
   }
 
-  /** Which hand (if any) is aiming a bow that the other hand is about to nock. */
-  private bowIntent(left: HandFrame | null, right: HandFrame | null): 'left-aims' | 'right-aims' | null {
+  /**
+   * Which hand (if any) is aiming a bow that the other hand is about to nock. Once seen, the intent
+   * holds briefly while the aim keeps pointing, so a pinch gap that flickers open cannot let the
+   * aim's settling dip through as a strike.
+   */
+  private bowIntent(left: HandFrame | null, right: HandFrame | null, now: number): 'left-aims' | 'right-aims' | null {
+    const seen = this.nockIntent(left, right);
+    if (seen) this.heldIntent = { aim: seen, until: now + BOW_INTENT_HOLD_MS };
+    const held = this.heldIntent;
+    if (!held || now >= held.until || !left || !right || this.lastPoses[held.aim === 'left-aims' ? 'left' : 'right'] !== 'point') {
+      this.heldIntent = null;
+      return null;
+    }
+    return held.aim;
+  }
+
+  private nockIntent(left: HandFrame | null, right: HandFrame | null): 'left-aims' | 'right-aims' | null {
     if (!this.bow.isEnabled || !left || !right) return null;
     if (this.bow.active) return null;
+    // A drawing hand reaching in beside the aim is nocking before its thumb has closed.
+    const lp = palmCenter(left.landmarks), rp = palmCenter(right.landmarks);
+    const reach = Math.hypot(lp.x - rp.x, lp.y - rp.y) / Math.max((handScale(left.landmarks) + handScale(right.landmarks)) / 2, 1e-6);
+    const intentGap = reach < NOCK_REACH ? NOCK_REACH_GAP : PINCH_INTENT;
     const nocking = (frame: HandFrame) => {
       const gaps = pinchGaps(frame.landmarks);
-      return Number.isFinite(gaps.gap3) && Math.min(gaps.gap3, gaps.gap2 * 1.3) < PINCH_INTENT;
+      return Number.isFinite(gaps.gap3) && Math.min(gaps.gap3, gaps.gap2 * 1.3) < intentGap;
     };
     if (this.lastPoses.left === 'point' && this.lastPoses.right !== 'point' && nocking(right)) return 'left-aims';
     if (this.lastPoses.right === 'point' && this.lastPoses.left !== 'point' && nocking(left)) return 'right-aims';
     if (this.lastPoses.left === 'point' && this.lastPoses.right === 'point') {
       // Both read as pointing (a loose pinch often does): the hand whose thumb is closer nocks.
       const l = pinchGaps(left.landmarks).gap3, r = pinchGaps(right.landmarks).gap3;
-      if (r < PINCH_INTENT && r < l) return 'left-aims';
-      if (l < PINCH_INTENT && l < r) return 'right-aims';
+      if (r < intentGap && r < l) return 'left-aims';
+      if (l < intentGap && l < r) return 'right-aims';
     }
     return null;
   }

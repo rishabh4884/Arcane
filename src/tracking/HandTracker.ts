@@ -24,6 +24,12 @@ const TRACKING_KEY = 'arcane.tracking.v1';
  * misses the display's refresh.
  */
 const SLOW_MAIN_THREAD_MS = 10;
+/** Where this device's worker model ended up ('gpu' or 'cpu') once the other was tried. */
+const DELEGATE_KEY = 'arcane.delegate.v1';
+/** A worker on the CPU slower than this (median of recent frames) trades places with the GPU if that is faster. */
+const SLOW_CPU_WORKER_MS = 45;
+/** The GPU stays only when its median is under this share of the CPU's. */
+const GPU_FASTER_RATIO = 0.8;
 
 type Delegate = 'GPU' | 'CPU' | 'main-thread' | 'loading';
 interface WorkerReady { type: 'ready'; delegate: 'GPU' | 'CPU'; wasmRoot: string }
@@ -33,6 +39,7 @@ interface WorkerResult {
   aspect: number;
   inferenceMs: number;
   landmarks: Array<Array<{ x: number; y: number; z: number }>>;
+  worldLandmarks?: Array<Array<{ x: number; y: number; z: number }>>;
   handedness: Array<{ categoryName: string; score: number } | null>;
 }
 interface WorkerError { type: 'error'; message: string; fatal?: boolean }
@@ -120,6 +127,8 @@ export class HandTracker {
   private readonly capturedAt = new Map<number, number>();
   private switching = false;
   private readonly recent: number[] = [];
+  /** The one CPU/GPU comparison per session: not tried, GPU on trial against this CPU median, or settled. */
+  private delegateTrial: { cpuMs: number } | 'settled' | null = null;
   private modelBuffer: Uint8Array | null = null;
   private landmarker: import('@mediapipe/tasks-vision').HandLandmarker | null = null;
   private requestedFps: 30 | 60;
@@ -243,7 +252,7 @@ export class HandTracker {
     }
   }
 
-  private async initializeWorker(model: Uint8Array): Promise<void> {
+  private async initializeWorker(model: Uint8Array, delegates = workerDelegates()): Promise<void> {
     const worker = new Worker(new URL('./hand-landmarker.worker.ts', import.meta.url), { type: 'module' });
     this.worker = worker;
     this.workerReady = new Promise<void>((resolve, reject) => {
@@ -267,7 +276,7 @@ export class HandTracker {
       }
     };
     const modelBuffer = model.buffer.slice(model.byteOffset, model.byteOffset + model.byteLength);
-    worker.postMessage({ type: 'init', wasmRoots: WASM_ROOTS, modelBuffer, delegates: workerDelegates() }, [modelBuffer]);
+    worker.postMessage({ type: 'init', wasmRoots: WASM_ROOTS, modelBuffer, delegates }, [modelBuffer]);
     try {
       await this.workerReady;
     } finally {
@@ -334,6 +343,7 @@ export class HandTracker {
     }
 
     if (!this.landmarker) {
+      if (this.workerReady) { this.schedule(); return; }
       // To the worker: now if it is free, or the moment it is (see maxInFlight).
       this.newest = { videoTime, displayTime, capturedAt };
       if (this.inFlight < this.maxInFlight) this.sendNewest();
@@ -409,6 +419,7 @@ export class HandTracker {
         result.handedness.map((categories) => categories[0]
           ? { categoryName: categories[0].categoryName, score: categories[0].score }
           : null),
+        result.worldLandmarks?.map((hand) => hand.map(({ x, y, z }) => ({ x, y, z }))),
       );
     } catch (error) {
       console.warn('[arcane] main-thread inference failed', error);
@@ -425,6 +436,63 @@ export class HandTracker {
     if (this.recent.length < 30) return;
     const sorted = this.recent.slice().sort((a, b) => a - b);
     if (sorted[15] > SLOW_MAIN_THREAD_MS) void this.moveToWorker();
+  }
+
+  /**
+   * The worker starts on the CPU. If that proves slow, the GPU gets one trial; whichever is faster is
+   * kept and remembered (`?delegate=` skips all of this).
+   */
+  private judgeWorker(ms: number): void {
+    if (this.switching || !this.worker || this.delegateTrial === 'settled' || delegateParam() || loadJSON<string>(DELEGATE_KEY)) return;
+    this.recent.push(ms);
+    if (this.recent.length > 30) this.recent.shift();
+    if (this.recent.length < 30) return;
+    const median = this.recent.slice().sort((a, b) => a - b)[15];
+    if (this.delegate === 'CPU' && !this.delegateTrial) {
+      if (median > SLOW_CPU_WORKER_MS) void this.swapWorker(['GPU', 'CPU'], { cpuMs: median });
+      else this.delegateTrial = 'settled';
+    } else if (this.delegate === 'GPU' && this.delegateTrial) {
+      if (median < this.delegateTrial.cpuMs * GPU_FASTER_RATIO) {
+        saveJSON(DELEGATE_KEY, 'gpu');
+        this.delegateTrial = 'settled';
+        this.recent.length = 0;
+      } else {
+        saveJSON(DELEGATE_KEY, 'cpu');
+        void this.swapWorker(['CPU', 'GPU'], 'settled');
+      }
+    }
+  }
+
+  private async swapWorker(delegates: Array<'GPU' | 'CPU'>, trial: NonNullable<typeof this.delegateTrial>): Promise<void> {
+    if (this.switching || !this.worker || !this.modelBuffer) return;
+    this.switching = true;
+    this.delegateTrial = trial;
+    // The old worker stops first: two models at once would slow both. Tracking pauses while the new one loads.
+    this.worker.terminate();
+    this.worker = null;
+    this.inFlight = 0;
+    this.newest = null;
+    this.capturedAt.clear();
+    try {
+      await this.initializeWorker(this.modelBuffer, delegates);
+    } catch (error) {
+      console.warn('[arcane] hand tracking could not change delegate; trying the CPU.', error);
+      this.delegateTrial = 'settled';
+      try {
+        await this.initializeWorker(this.modelBuffer, ['CPU']);
+      } catch (fallbackError) {
+        console.error('[arcane] hand tracking could not restart.', fallbackError);
+        this.running = false;
+      }
+    } finally {
+      this.switching = false;
+      this.recent.length = 0;
+      this.busy = false;
+      if (this.running) {
+        this.onInferenceMoved(this.usesGpu);
+        this.schedule();
+      }
+    }
   }
 
   private async moveToWorker(): Promise<void> {
@@ -472,6 +540,7 @@ export class HandTracker {
     }
 
     const captured = this.workerFree(message.timestamp);
+    this.judgeWorker(message.inferenceMs);
     this.deliverResult(
       message.timestamp,
       captured ?? message.timestamp,
@@ -479,6 +548,7 @@ export class HandTracker {
       message.inferenceMs,
       message.landmarks,
       message.handedness,
+      message.worldLandmarks,
     );
     this.schedule();
   }
@@ -490,6 +560,7 @@ export class HandTracker {
     inferenceMs: number,
     detections: Array<Array<{ x: number; y: number; z: number }>>,
     handedness: Array<{ categoryName: string; score: number } | null>,
+    world: Array<Array<{ x: number; y: number; z: number }>> = [],
   ): void {
     this.busy = false;
     // From the camera's capture (where known) to this result: what the player feels as delay.
@@ -519,6 +590,8 @@ export class HandTracker {
           y: point.y,
           z: point.z * aspect,
         })),
+        // Metric 3D from the model, raw: only the index angle reads it, and angles ignore the mirror and scale.
+        world: world[index]?.length === 21 ? world[index] : undefined,
       }];
     });
     const track = this.stream?.getVideoTracks()[0];
@@ -584,7 +657,8 @@ function mainDelegates(): Array<'GPU' | 'CPU'> {
  * the model on the GPU). `?delegate=gpu` tries the GPU first.
  */
 function workerDelegates(): Array<'GPU' | 'CPU'> {
-  return delegateParam() === 'gpu' ? ['GPU', 'CPU'] : ['CPU', 'GPU'];
+  const choice = delegateParam() ?? loadJSON<string>(DELEGATE_KEY);
+  return choice === 'gpu' ? ['GPU', 'CPU'] : ['CPU', 'GPU'];
 }
 
 async function loadModelBuffer(url: string): Promise<Uint8Array> {

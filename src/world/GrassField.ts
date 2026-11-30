@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { wakeWind, wakeWindGLSL } from './fx/wakeWind.ts';
 import { AUTHORED_WORLD } from './authored.ts';
 import { makeGrassTile, grassPatches, grassLod, GRASS_TILE, type GrassLod, type GrassSite } from './grass-layout.ts';
 import { seededRandom, terrainHeight, type Obstacle } from './spatial.ts';
@@ -45,12 +46,13 @@ export class GrassField {
 
   constructor(obstacles:readonly Obstacle[],private readonly lantern:LanternUniform=createLanternUniform()){
     this.group.name='Living geometry grass — curved individual blades';
-    this.material=new THREE.ShaderMaterial({side:THREE.DoubleSide,fog:true,uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),grassTime:this.time,uLanterns:this.lantern,uGrassTint:{value:new THREE.Color(1,1,1)},uGrassHeight:{value:1},...SPELL_LIGHTS},
+    this.material=new THREE.ShaderMaterial({side:THREE.DoubleSide,fog:true,uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),grassTime:this.time,uLanterns:this.lantern,uGrassTint:{value:new THREE.Color(1,1,1)},uGrassHeight:{value:1},uWakeWind:wakeWind,...SPELL_LIGHTS},
       vertexShader:`
         attribute vec3 rootOffset; attribute vec4 grassParams; attribute vec3 grassGround;
         attribute vec2 bladeRoot;
         uniform float grassTime;
         uniform float uGrassHeight;
+        ${wakeWindGLSL}
         uniform vec4 uGust; uniform vec4 uGustState;
         varying float bladeHeight;varying float patchShade;varying vec3 bladeNormal;varying vec3 worldPoint;
         #include <fog_pars_vertex>
@@ -65,6 +67,7 @@ export class GrassField {
           float gust=sin(base.x*0.13+base.z*0.09-grassTime*0.8)*0.65+sin(base.x*0.31-base.z*0.21+grassTime*0.6)*0.35;
           float flutter=sin(grassTime*2.7+grassParams.w+position.y*4.0)*0.015;
           p.xz+=vec2(0.75,0.43)*(gust*0.13+flutter)*uv.y*uv.y*grassParams.z;
+          vec2 shove=rootShock(base.xz); p.xz+=shove*p.y; p.y*=1.0-min(0.55,length(shove)*0.55);
           vec2 n=rotation*normal.xz;
           bladeNormal=normalize(vec3(n.x,normal.y,n.y));
           bladeHeight=uv.y;patchShade=grassGround.z;
