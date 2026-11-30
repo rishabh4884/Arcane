@@ -27,9 +27,9 @@ const luminance = new THREE.Color('#ffd684');
 const widowGift: Script = {
   id: 'widow-gift', fallenAt:[0,-9], region: 'loom', mood: 'deeps', duration: 18,
   camera: [
-    { t: 0, p: G(1.65, 1.07, -3.2), l: G(0, 1.2, -8.7), fov: 58 },
-    { t: 8, p: G(1.4, 0.91, -4.2), l: G(0, 1.15, -8.4), fov: 54 },
-    { t: 18, p: G(1.4, 0.91, -4.2), l: G(0, 0.96, -8.4), fov: 54 },
+    { t: 0, p: G(2.05, 1.19, -3.2), l: G(0, 1.51, -8.7), fov: 58 },
+    { t: 8, p: G(1.75, 1.02, -4.05), l: G(0, 1.43, -8.4), fov: 54 },
+    { t: 18, p: G(1.75, 1.02, -4.05), l: G(0, 1.25, -8.4), fov: 54 },
   ],
   lines: [
     { at: 1.2, until: 5.2, speaker: 'The Lantern Widow', kind: 'whisper', text: 'Under the longest root. Cup your hands before you touch them. They startle so easily.' },
@@ -57,15 +57,14 @@ const widowGift: Script = {
     s.get('widow').overrides.dissolve = 0.08 + 0.12 * smooth(14, 18, t);
     const lookToBrood = bump(1.4, 8.6, t), surrender = smooth(10.2, 14.8, t);
     s.actors.get('widow')!.input.extra = (a) => {
-      a.rig.pos('hips', 0, -0.62, 0).rot('abd', 0.15).rot('spine', 0.26, 0, -0.13)
+      a.rig.rot('spine', -.13 * lookToBrood, -.11 * lookToBrood)
         .rot('head', -0.21 * lookToBrood, -0.43 * lookToBrood, -0.11 * surrender)
         .rotPair('fang', Math.sin(t * 19) * 0.08 * (lookToBrood + bump(10.3, 15.7, t)));
       const shelter=bump(1.1,8.3,t);
       a.rig.rot('shoulderR',-.61*shelter,-.2*shelter,-.75*shelter)
         .rot('elbowR',-.48*shelter).rot('wristR',.41*shelter,0,.28*shelter);
       for(let i=0;i<3;i++) a.rig.rot('claw'+i+'R',.16*shelter-.49*surrender);
-      for (let leg = 1; leg <= 4; leg++) a.rig.rotPair(`leg${leg}`, 0.18, 0.2 - leg * 0.07, 0.12)
-        .rotPair(`knee${leg}`, -0.24 - leg * 0.045, 0, 0.27);
+
     };
     s.act('hands', 'strike', smooth(8.5, 11, t));
     s.actors.get('hands')!.input.extra = (a) => a.rig.rotPair('wrist', -0.16 * lookToBrood, 0.21 * surrender)

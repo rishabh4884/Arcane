@@ -455,7 +455,11 @@ export class Encounter {
   private spawnPoint(from: WaveGroup['from'], slot: number, radius: number, boss: boolean): THREE.Vector3 {
     const r = mulberry(this.generation * 977 + slot * 131 + this.waveIndex * 17);
     let x: number, z: number;
-    if (boss && this.level?.trial) { x = SPAWN.x; z = SPAWN.z - (2.5 + CREATURE_SPECS[this.level.boss!].height * 1.2); }
+    if (boss && this.level?.trial) {
+      const spec = CREATURE_SPECS[this.level.boss!];
+      x = SPAWN.x;
+      z = SPAWN.z - (2.5 + spec.height * 1.2 + (spec.hover ?? 0));
+    }
     else if (boss && this.level?.boss === 'widow') { x = 12.7; z = -10; }
     else if (boss) { x = (r() - 0.5) * 4; z = -24 - r() * 4; }
     else if (from === 'left' || from === 'right') { x = (from === 'left' ? -1 : 1) * (22 + r() * 5); z = -10 + r() * 16; }

@@ -42,6 +42,8 @@ export interface Design {
   model?: string;
   build(body: Body): void;
   animate(a: Anim): void;
+  /** Collapse for creatures whose weight is carried differently from a biped. */
+  fall?(a: Anim): void;
 }
 
 export interface CharacterInput {
@@ -301,7 +303,8 @@ export class Character {
       input.extra?.(a);
       // Every body flinches from a blow, whatever it is.
       this.rig.rot('spine', recoil * 0.18).rot('chest', recoil * 0.22).rot('head', recoil * 0.3);
-      if (dead) {
+      if (dead && d.fall) d.fall(a);
+      else if (dead) {
         const p = smooth(0, 0.7, input.progress);
         this.rig.rot('spine', p * 0.45).rot('chest', p * 0.35).rot('head', p * 0.5).pos('hips', 0, -p * d.height * 0.14, 0);
         this.rig.rotPair('knee', p * 0.9).rotPair('thigh', -p * 0.6).rotPair('shoulder', p * 0.3, 0, -p * 0.2);

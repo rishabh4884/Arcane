@@ -166,6 +166,16 @@ export const FENWYRM: Design = {
         { color: '#4b5a33', shade: '#232b18', surface: 'hair', bones: [z > 0.3 ? 'spine' : z > -0.5 ? 'hips' : 'tail1'] });
     }
   },
+  fall({rig, progress}) {
+    const weight = smooth(0,.76,progress);
+    // Roll the raised throat onto its cheek. The tail comes to rest last.
+    rig.rot('hips',0,.15*weight,.07*weight)
+      .rot('spine',.22*weight,-.24*weight,.25*weight)
+      .rot('chest',.42*weight,.28*weight,.31*weight)
+      .rot('neck',.24*weight,-.22*weight,.32*weight)
+      .rot('jaw',.09*weight).rotPair('frill',.16*weight,.58*weight);
+    TAIL.forEach((bone,i) => rig.rot(bone,0,(i<2 ? -.39 : .41)*smooth(.05+i*.055,.7+i*.05,progress)));
+  },
   animate(a: Anim) {
     const r = a.rig;
     // S-curves run down the body: it always moves a little side to side, even when it holds still.
@@ -837,6 +847,22 @@ export const WIDOW: Design = {
       }
     }
   },
+  fall({rig, progress}) {
+    const weight=smooth(0,.82,progress);
+    rig.pos('hips',.18*weight,-1.01*weight,0)
+      .rot('hips',-.13*weight,.08*weight,-.22*weight)
+      .rot('abd',-.19*weight).rot('spine',.40*weight,0,-.29*weight)
+      .rot('chest',.29*weight).rot('neck',.14*weight);
+    for (const leg of LEGS) {
+      const left=smooth(.035*leg,.43+.06*leg,progress);
+      const right=smooth(.13+.035*leg,.54+.06*leg,progress);
+      // One flank takes her weight first. The opposite claws draw inward afterwards.
+      rig.rot('leg'+leg+'L',0,(leg-2.5)*.15*left,-.58*left)
+        .rot('knee'+leg+'L',0,.14*left,1.25*left)
+        .rot('leg'+leg+'R',0,(2.5-leg)*.20*right,.35*right)
+        .rot('knee'+leg+'R',0,-.12*right,-1.17*right);
+    }
+  },
   animate(a: Anim) {
     const r = a.rig;
     const gather=a.pose==='windup'?smooth(.08,.86,a.progress):0;
@@ -1188,13 +1214,19 @@ export const EGG: Design = {
       p.x *= 1 - 0.2 * d.y;
       p.z *= 1 - 0.2 * d.y;
     } }), { color: '#dfd0b1', shade: '#8f7167', surface: 'bone', bones: ['shell'] });
-    for (let k = 0; k < 6; k++) {
-      const strand: V3[] = Array.from({ length: 25 }, (_, i) => {
-        const a = i / 24 * TAU, y = (k - 2.5) * 0.15 + 0.07 * Math.sin(2 * a + k);
-        const r = Math.sqrt(1 - y * y) * (1 - 0.2 * y);
-        return [0.423 * r * Math.cos(a), 0.55 + 0.55 * y, 0.394 * r * Math.sin(a)];
-      });
-      b.part(tube(strand, [0.009], { radial: 4, segments: 32 }), { color: k % 2 ? '#eee6cc' : '#98776c', surface: 'thread', bones: ['shell'] });
+    // Silk runs from the gathered crown down to the clutch. Short branching
+    // fibres break the seam without giving the egg a stack of equatorial rings.
+    const silk = (azimuth:number, latitude:number):V3 => {
+      const y=Math.sin(latitude), r=Math.cos(latitude)*(1-.2*y);
+      return [.427*r*Math.cos(azimuth),.55+.553*y,.398*r*Math.sin(azimuth)];
+    };
+    for(let k=0;k<7;k++){
+      const turn=k*2.4, seam:V3[]=[];
+      for(let j=0;j<=18;j++){
+        const u=j/18;
+        seam.push(silk(turn+.48*Math.sin(u*3.4+k)+.35*u,1.41-u*(2.1+(k%3)*.19)));
+      }
+      b.part(tube(seam,[.008,.013,.005],{radial:5}),{color:'#d4c3a7',shade:'#ab9591',surface:'thread',bones:['shell']});
     }
   },
   animate(a) {
