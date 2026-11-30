@@ -310,6 +310,8 @@ export class ForestEnvironment {
     void this.painted?.useRegion(key);
   }
 
+  get solidSet(): THREE.Object3D | undefined { return this.painted?.group ?? this.woodland?.group; }
+
   /** A cutscene's own painted backgrounds (none in the cut-out wood). */
   prepareShots(script: string): Promise<void> { return this.painted?.prepareShots(script) ?? Promise.resolve(); }
   releaseShots(): void { this.painted?.releaseShots(); }

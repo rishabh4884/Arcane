@@ -675,7 +675,7 @@ const ENDING: Script = {
     w.overrides.dissolve = 1;
     const colors = ['#ffd27a', '#9fe8ff', '#ffb3e6', '#d4ff9a', '#ffffff', '#ffcf7a', '#bfe3ff', '#c9a8ff', '#9ff0d4', '#ffe7a3'];
     const lights = Array.from({ length: 30 }, (_, i) => ({ l: s.lumen(colors[i % colors.length], 0.4), dir: new THREE.Vector3(Math.cos(i * 2.4) * (8 + (i % 5) * 6), 6 + (i % 7) * 2, Math.sin(i * 2.4) * (8 + (i % 5) * 6) - 12) }));
-    const field = flowerField(v(G(0, 0, -6)), 22, 900, terrainHeight);
+    const field = flowerField(s.at(0, -6), 22, 900, (x,z) => s.ground(x,z));
     s.add(field.mesh);
     const flies = butterflies(26, v(G(0, 0, -6)), 8);
     s.add(flies.group);

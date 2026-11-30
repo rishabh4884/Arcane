@@ -786,7 +786,11 @@ export class World {
       flash: (color, strength) => this.feedback.flash(color, strength),
       setMood: (mood, seconds) => this.setMood(mood, seconds),
     };
-    this.cinematic = onTrail ? fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,[...this.landmarks.values()].filter(l=>l.group.visible).map(l=>l.group)) : stage;
+    if (onTrail) {
+      const scenery = [...this.landmarks.values()].filter(l => l.group.visible).map(l => l.group as THREE.Object3D);
+      if (this.environment.solidSet) scenery.push(this.environment.solidSet);
+      this.cinematic = fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,scenery);
+    } else this.cinematic = stage;
     return this.cinematic;
   }
 
