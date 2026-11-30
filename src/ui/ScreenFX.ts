@@ -15,6 +15,7 @@ const css = (color: THREE.ColorRepresentation): string => `#${new THREE.Color(co
 export class ScreenFX {
   private readonly root = document.createElement('div');
   private readonly flashLayer = document.createElement('div');
+  private readonly sunflareLayer = document.createElement('div');
   private readonly stormLayer = document.createElement('div');
   private readonly edgeLayer = document.createElement('div');
   private readonly hurtLayer = document.createElement('div');
@@ -25,18 +26,20 @@ export class ScreenFX {
   private life = 0;
   private heartbeat = false;
   private stormFlash?: Animation;
+  private sunflareFlash?: Animation;
   private readonly stormHud = new StormHudMotion(this.root);
 
   constructor(container: HTMLElement) {
     this.root.className = 'screen-fx';
     this.root.setAttribute('aria-hidden', 'true');
     this.flashLayer.className = 'screen-fx-flash';
+    this.sunflareLayer.className = 'screen-fx-sunflare';
     this.stormLayer.className = 'screen-fx-storm';
     this.edgeLayer.className = 'screen-fx-edge';
     this.hurtLayer.className = 'screen-fx-hurt';
     this.wardLayer.className = 'screen-fx-ward';
     this.lifeLayer.className = 'screen-fx-life';
-    this.root.append(this.lifeLayer, this.wardLayer, this.edgeLayer, this.hurtLayer, this.flashLayer, this.stormLayer);
+    this.root.append(this.lifeLayer, this.wardLayer, this.edgeLayer, this.hurtLayer, this.flashLayer, this.stormLayer, this.sunflareLayer);
     container.append(this.root);
   }
 
@@ -47,12 +50,24 @@ export class ScreenFX {
         strength *= calm.matches ? 0.4 : 1;
         return mode === 'edge' ? this.edge(color, strength) : this.flash(color, strength);
       },
+      sunflare: () => this.sunflare(),
       shake,
     };
   }
 
   flash(color: THREE.ColorRepresentation, strength: number): void {
     this.pulse(this.flashLayer, color, Math.min(0.75, strength), 420);
+  }
+
+  private sunflare(): void {
+    if (calm.matches) return;
+    this.sunflareFlash?.cancel();
+    this.sunflareFlash = this.sunflareLayer.animate([
+      { opacity: 0, offset: 0 },
+      { opacity: 1, offset: 0.09 },
+      { opacity: 1, offset: 0.23, easing: 'cubic-bezier(.19,.6,.34,1)' },
+      { opacity: 0, offset: 1 },
+    ], 900);
   }
 
   /** The impact shakes the combat chrome independently of the camera and its aim marker. */
@@ -103,6 +118,7 @@ export class ScreenFX {
 
   dispose(): void {
     this.stormFlash?.cancel();
+    this.sunflareFlash?.cancel();
     this.stormHud.stop();
     this.root.remove();
   }
