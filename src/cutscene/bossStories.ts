@@ -230,10 +230,16 @@ const fenwyrmFall: Script = {
       .rot('elbowR',-.19*struggle).rot('wristL',.23*bind,-.21*bind);
     s.afterPose=()=>{
       const wrist=palm(s);
+      const body=s.get('fenwyrm');
+      const spine=['head','neck','chest','spine','hips','tail1','tail2','tail3','tail4','tail5']
+        .map(name=>body.bones[name].getWorldPosition(new THREE.Vector3()));
       serpent.centres.forEach((joint, i) => {
         const u = i / (serpent.centres.length - 1);
         const phase = t * 2.3 - u * 5;
         joint.copy(s.at(-4 * leave + u * 3.6, -8 - 3 * leave + Math.sin(phase) * 0.68, 0.4 + 2.4 * leave + Math.cos(phase) * 0.32));
+        const q=u*(spine.length-1), index=Math.floor(q);
+        const origin=spine[index].clone().lerp(spine[Math.min(index+1,spine.length-1)],q-index);
+        joint.lerp(origin,1-smooth(1.5+u*1.4,4.65+u*.8,t));
         // The head pulls for open water first. The snare tightens from the tail,
         // leaving a travelling bow through the spine before the head turns inward.
         joint.x-=struggle*(1-u)*1.65; joint.y+=struggle*Math.sin(u*6-t*4)*.57;
@@ -406,15 +412,23 @@ const heraldFall: Script = {
       collar.rotation.x=Math.PI/2; collar.position.y=h; staff.add(collar);
     }
     const clapper=new THREE.Mesh(new THREE.SphereGeometry(.055,12,8),bell.material);
-    clapper.position.y=-.24; mount.add(clapper);
+    const tongue=new THREE.Group();
+    tongue.position.y=-.045; clapper.position.y=-.20; tongue.add(clapper); mount.add(tongue);
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(.188,.012,8,32),new THREE.MeshStandardMaterial({color:'#d0b676',roughness:.62}));
+    rim.rotation.x=Math.PI/2;rim.position.y=-.247;mount.add(rim);
     staff.add(shaft, mount);
     s.add(staff);
-    heraldBell.set(s, { mount, links, knot });
+    heraldBell.set(s, { mount, links, knot,tongue });
     stageHands(s);
     lumens.set(s, [s.lumen('#c6d5da', 0.33)]);
   },
   tick(s, t) {
-    const miss = bump(1.05, 2.85, t) + 0.83 * bump(3.25, 5.25, t);
+    const firstReach=bump(1.05,2.85,t), secondReach=bump(3.25,5.25,t);
+    const miss=firstReach+.83*secondReach;
+    const brush=smooth(3.93,4.21,t)*(1-smooth(4.24,4.58,t));
+    const slipTime=Math.max(0,t-4.21);
+    const swing=.16*Math.sin(slipTime*8.6)*Math.exp(-slipTime*1.85);
+    const notice=smooth(.15,.85,t)*(1-smooth(1.55,2.7,t));
     const rise = 0.22 * miss + 0.62 * smooth(5.5, 7.7, t) * (1 - smooth(8.8, 10.45, t));
     const grab = smooth(5.2, 8.1, t) * (1 - smooth(8.8, 10, t));
     const figure = s.get('herald');
@@ -432,7 +446,7 @@ const heraldFall: Script = {
           .rot('digit'+i+'L',.18+.12*rise);
       }
       a.rig.rot('thumbR',-.44*grab,.46*grab).scl('staff', -1)
-      .rot('hips',-.18*rise,0,.06*miss).rot('tail1',.20*rise).rot('tail2',.10*rise)
+      .rot('hips',-.18*rise,0,.06*miss).rot('tail1',.20*rise).rot('tail2',.10*rise+.12*bump(9.2,10.7,t))
       .rot('spine', -.85*rise-.26*miss,-.30*grab,.25*rise)
       .rot('chest',-.58*rise-.17*miss,-.19*grab,-.17*miss)
       .rot('neck',-.19*rise,.31*grab)
@@ -443,10 +457,11 @@ const heraldFall: Script = {
     };
     figure.overrides.dissolve = smooth(9.1, 14.4, t);
     const ring = Math.max(0, t - 8.25);
-    const { mount, links, knot } = heraldBell.get(s)!;
+    const { mount, links, knot,tongue } = heraldBell.get(s)!;
     mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
+    tongue.rotation.z=.47*smooth(7.97,8.25,t)*(1-smooth(8.25,8.44,t))-.33*Math.sin(ring*16)*Math.exp(-ring*2.7);
     const start = new THREE.Vector3(0, -0.27, 0);
-    const end = new THREE.Vector3(-0.06 + 0.12 * Math.sin(t * 2.1) * Math.exp(-ring), -1.87, 0.12);
+    const end = new THREE.Vector3(-.06+swing,-1.87,.12);
     const pull=smooth(7.9,8.24,t)*(1-smooth(8.4,9.05,t));
     end.x+=.11*pull;end.y-=.28*pull;end.z-=.19*pull;
     s.afterPose=()=>{
@@ -455,7 +470,9 @@ const heraldFall: Script = {
       const rest=s.at(-.36,-6.62+creep,.095);
       const reach=rest.lerp(handle,effort);
       reach.x+=.12*miss;reach.y-=.14*miss;reach.z-=.12*miss;
-      plantHand(figure,'L',s.at(.57,-6.85,.085),s.at(.99,-7.15,.30+.44*rise),1);
+      reach.lerp(handle,brush);
+      const buckle=smooth(8.88,9.80,t);
+      plantHand(figure,'L',s.at(.57,-6.85,.085),s.at(.99+.37*buckle,-7.15,.30+.44*rise-.27*buckle),1);
       plantHand(figure,'R',reach,s.at(-.91,-7.03,.24+.32*effort),1,new THREE.Vector3(0,-.07,.02));
       knot.position.copy(end);
       knot.rotation.z=.25+.31*pull;
@@ -464,7 +481,7 @@ const heraldFall: Script = {
       const u = (i + 1) / links.length;
       const joint = start.clone().lerp(end, u);
       const slack = Math.sin(Math.PI * u) * (1 - 0.8 * grab);
-      joint.x += slack * (0.13 + 0.12 * Math.sin(t * 2.4 - u * 3));
+      joint.x += slack * (0.13 + swing * Math.sin(u * 3.1));
       joint.y -= slack * 0.12;
       link.position.copy(previous).lerp(joint, 0.5);
       const direction = previous.clone().sub(joint);
@@ -484,7 +501,7 @@ const heraldFall: Script = {
     });
   },
 };
-const heraldBell = new WeakMap<Shot, { mount: THREE.Group; links: THREE.Mesh[]; knot:THREE.Mesh }>();
+const heraldBell = new WeakMap<Shot, { mount: THREE.Group; links: THREE.Mesh[]; knot:THREE.Mesh; tongue:THREE.Group }>();
 
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,
@@ -499,7 +516,19 @@ const widowMemory: Script = {
     s.act('widow', 'idle');
     s.travel('widow', [1.6, -8.7], [0.8, -8.2], 0, 3.4);
     s.look('widow', s.at(0, -7.35, 0.55));
-    s.actors.get('widow')!.input.extra = (a) => a.rig.rot('head', 0.48 * smooth(3, 5, t)).pos('hips', 0, -0.36 * smooth(3, 5, t), 0);
+    const shelter=smooth(2.2,4.8,t), flinch=bump(5.0,5.84,t), wait=smooth(7.8,9.8,t);
+    s.face('widow',-.51-.56*shelter);
+    s.actors.get('widow')!.input.extra = ({rig}) => {
+      rig.pos('hips',-.21*shelter,-.99*shelter,0).rot('hips',0,.18*shelter,-.18*shelter)
+        .rot('spine',.39*shelter,-.23*shelter).rot('chest',.19*shelter+.16*flinch)
+        .rot('head',.31*shelter-.15*wait,.28*shelter).rot('leg1L',.24*shelter,-.39*shelter)
+        .rot('wristR',-.32*shelter,0,-.27*shelter);
+      for(let i=0;i<3;i++)rig.rot('claw'+i+'R',(-.28+.08*i)*shelter+.16*flinch);
+    };
+    s.afterPose=()=>{
+      const shell=s.get('egg').bones.shell.localToWorld(new THREE.Vector3(.18,.86,-.07));
+      plantHand(s.get('widow'),'R',shell,s.at(.20,-8.35,1.23),shelter*(1-.32*smooth(9.85,11.6,t)));
+    };
     const egg = s.get('egg'), gone = smooth(5.2, 9.6, t);
     egg.overrides.dissolve = gone;
     egg.overrides.eyes = 1 - gone;
@@ -626,9 +655,21 @@ const gathering: Script = {
   tick(s, t) {
     const lift = smooth(2, 6, t), gather = smooth(10, 16, t);
     s.act('warden', t < 6 ? 'windup' : 'idle', lift, 'devour');
-    s.actors.get('warden')!.input.extra = (a) => a.rig.rot('spine', -(lift - gather) * 0.4 + gather * 0.25)
-      .rot('head', -(lift - gather) * 0.56).rotPair('shoulder', -1.8 * (lift - gather) - 1.03 * gather, 0, 0.4 * (lift - gather))
-      .rotPair('elbow', -0.9 * gather).pos('hips', 0, Math.sin(t * 19) * bump(4.8, 8.6, t) * 0.11, 0);
+    const recoil=bump(5.65,7.7,t), brace=smooth(6.45,8.2,t)*(1-smooth(12.2,15.6,t));
+    const heave=smooth(8.15,10.6,t)*(1-smooth(13,16,t));
+    s.actors.get('warden')!.input.extra = ({rig}) => {
+      rig.pos('hips',-.21*brace,-.46*brace-.15*recoil,.13*heave)
+        .rotPair('thigh',-.30*brace).rotPair('knee',.61*brace)
+        .rot('spine',-.4*(lift-gather)+.25*gather+.41*recoil,-.18*brace,.10*heave)
+        .rot('head',-.56*(lift-gather)+.28*recoil,-.17*bump(9,12,t))
+        .rotPair('shoulder',-1.8*(lift-gather)-1.03*gather,0,.4*(lift-gather))
+        .rot('shoulderL',.49*recoil-.19*heave).rot('elbowR',-.51*brace)
+        .rotPair('elbow',-.9*gather).rot('wristR',.42*heave,-.22*brace);
+      for(const side of ['L','R'])for(let i=0;i<5;i++){
+        const close=smooth(13+i*.22+(side==='L'?.35:0),16.1+i*.16,t);
+        rig.rot('digit'+i+side,close*.8).rot('tip'+i+side,close*.88);
+      }
+    };
     s.afterPose=()=>{
       const warden=s.get('warden');
       const chest=warden.bones.handL.getWorldPosition(new THREE.Vector3()).lerp(warden.bones.handR.getWorldPosition(new THREE.Vector3()),.5);
