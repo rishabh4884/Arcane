@@ -26,31 +26,9 @@ const W = 480, H = 360;
 const FOLLOW = 0.18;
 
 const groups = [
-  { label: 'First-night spells', spells: SPELLS.filter((s) => s.tier !== 'legend') },
-  { label: 'Legendary spells', spells: SPELLS.filter((s) => s.tier === 'legend') },
+  { label: 'First Night', spells: SPELLS.filter((s) => s.tier !== 'legend') },
+  { label: 'Legendary', spells: SPELLS.filter((s) => s.tier === 'legend') },
 ];
-
-// The contents follow two winding stems. Each fork ends at its spell's button.
-const stemOffsets = [26, 18, 15, 21, 34, 43, 45, 39, 27, 17, 13];
-function indexStem(length: number): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.classList.add('index-stem');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('viewBox', `0 0 84 ${length * 40}`);
-  svg.setAttribute('preserveAspectRatio', 'none');
-  const path = document.createElementNS(ns, 'path');
-  let d = `M ${stemOffsets[0]} 0`;
-  for (let i = 0; i < length; i++) {
-    const y = i * 40, x = stemOffsets[i % stemOffsets.length];
-    const next = stemOffsets[(i + 1) % stemOffsets.length];
-    d += ` Q ${x} ${y + 17} ${x} ${y + 20} Q ${x + 9} ${y + 20} ${x + 17} ${y + 10}`;
-    d += ` M ${x} ${y + 20} Q ${x} ${y + 30} ${next} ${y + 40}`;
-  }
-  path.setAttribute('d', d);
-  svg.append(path);
-  return svg;
-}
 
 type Point = { x: number; y: number; t: number };
 /** What the practice canvas shows, in tracking space: a centre and the height it spans (4:3). */
@@ -272,6 +250,7 @@ export class GrimoireScreen {
 
   /** Arrow keys walk the index; the page follows focus. */
   private step(e: KeyboardEvent): void {
+    if (!(e.target instanceof HTMLElement) || !e.target.closest('.index-entry')) return;
     const order = SPELLS.map((s) => s.id), i = order.indexOf(this.selected.id);
     const next = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? i - 1
       : e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : null;
@@ -306,23 +285,27 @@ export class GrimoireScreen {
       ...spells.map((s) => el('option', { value: s.id }, this.book.isKnown(s.id) ? s.name : `${s.name} · sealed`)))));
     this.picker.value = this.selected.id;
     this.entries.clear();
-    this.index.replaceChildren(...groups.map(({ label, spells }) => el('section', { class: 'index-group' },
-      el('h3', {}, label),
-      el('div', { class: 'index-bough' }, indexStem(spells.length), el('ul', {}, ...spells.map((spell, i) => {
-        const known = this.book.isKnown(spell.id), current = spell === this.selected;
-        const b = el('button', {
-          class: `index-entry${known ? '' : ' is-sealed'}`, type: 'button', tabindex: current ? 0 : -1, 'aria-label': known ? spell.name : `${spell.name}, sealed`,
-          'aria-current': current ? 'true' : false, 'aria-controls': 'grimoire-page',
-          onclick: () => this.select(spell),
-        },
-        el('span', { class: 'index-icon' }, createSpellIcon(spell.id)),
-        el('span', { class: 'index-name' }, spell.name),
-        known ? '' : el('span', { class: 'index-mark', 'aria-hidden': 'true' }, 'Sealed'));
-        b.style.setProperty('--spell', spell.color);
-        b.style.setProperty('--fork', `${stemOffsets[i % stemOffsets.length] + 17}px`);
-        this.entries.set(spell.id, b);
-        return el('li', {}, b);
-      }))))));
+    const active = groups.find(group => group.spells.includes(this.selected))!;
+    const sections = el('div', { class: 'index-sections', role: 'group', 'aria-label': 'Spell collections' },
+      ...groups.map(group => el('button', {
+        type: 'button', 'aria-pressed': String(active === group), 'aria-controls': 'spell-entries',
+        onclick: () => { if (group !== active) this.select(group.spells[0]); },
+      }, group.label)));
+    const rows = active.spells.map(spell => {
+      const known = this.book.isKnown(spell.id), current = spell === this.selected;
+      const b = el('button', {
+        class: `index-entry${known ? '' : ' is-sealed'}`, type: 'button', tabindex: current ? 0 : -1, 'aria-label': known ? spell.name : `${spell.name}, sealed`,
+        'aria-current': current ? 'true' : false, 'aria-controls': 'grimoire-page',
+        onclick: () => this.select(spell),
+      },
+      el('span', { class: 'index-icon' }, createSpellIcon(spell.id)),
+      el('span', { class: 'index-name' }, spell.name),
+      known ? '' : el('span', { class: 'index-mark', 'aria-hidden': 'true' }, 'Sealed'));
+      b.style.setProperty('--spell', spell.color);
+      this.entries.set(spell.id, b);
+      return el('li', {}, b);
+    });
+    this.index.replaceChildren(sections, el('ul', { id: 'spell-entries', 'aria-label': active.label }, ...rows));
     if (focused) this.entries.get(this.selected.id)?.focus({ preventScroll: true });
   }
 

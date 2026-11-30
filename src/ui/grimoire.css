@@ -37,19 +37,25 @@
   scrollbar-color: #7f897253 transparent;
 }
 .grimoire-index { padding: 1.15rem 0 1.5rem; }
-.index-group + .index-group { margin-top: 1.25rem; }
-.index-group h3 { margin: 0 0 .5rem 9px; color: #cfc4a7; font: italic 500 1.12rem var(--serif); }
-.index-bough { position: relative; }
-.index-stem { position: absolute; inset: 0 auto 0 0; width: 84px; height: 100%; pointer-events: none; }
-.index-stem path { stroke: #a9b99c7a; stroke-width: 1; fill: none; }
-.index-group ul { position: relative; list-style: none; padding: 0; margin: 0; }
+.index-sections { display: flex; gap: 1.15rem; border-bottom: 1px solid var(--hairline); }
+.index-sections button {
+  padding: .45rem 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--quiet);
+  background: none;
+  font: italic 500 1.13rem var(--serif);
+  cursor: pointer;
+}
+.index-sections button[aria-pressed="true"] { color: var(--ink); border-bottom-color: #d6bb8f; }
+.grimoire-index ul { list-style: none; padding: .55rem 0 0; margin: 0; }
 .index-entry {
   display: flex;
   align-items: center;
   gap: .55rem;
   width: 100%;
   height: 40px;
-  padding: 0 .25rem 0 var(--fork);
+  padding: 0 .25rem;
   border: 0;
   background: none;
   color: var(--quiet);
@@ -99,10 +105,8 @@
 .is-sealed .page-icon { color: #b6bca7; }
 .page-seal { margin: 0; color: var(--quiet); font: 1.15rem/1.45 var(--serif); }
 
-/* An upright mirror, with the remembered gesture above its waterline and the player's hands below. */
+/* Keep spell light and tracking legible against solid black. */
 .casting-mirror {
-  position: relative;
-  isolation: isolate;
   align-self: center;
   grid-column: 1;
   grid-row: 1;
@@ -110,18 +114,7 @@
   max-width: 47rem;
   justify-self: center;
   padding: clamp(1.2rem, 3vh, 2rem) clamp(1rem, 2vw, 2rem) 1.5rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
-  border-radius: 50% 50% 41% 41% / 25% 25% 15% 15%;
-  background: radial-gradient(ellipse at 55% 20%, color-mix(in srgb, var(--spell) 10%, #11201c), #0a1613ed 70%);
-}
-.casting-mirror::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: .33rem;
-  border: 1px solid var(--hairline);
-  border-radius: inherit;
-  pointer-events: none;
+  background: #000;
 }
 .casting-mirror figure { margin: 0; display: grid; justify-items: center; }
 .casting-mirror figcaption { color: var(--quiet); font: italic .96rem/1.3 var(--serif); }
@@ -168,7 +161,6 @@
   .casting-mirror {
     order: -1;
     padding: 1.25rem .9rem 1rem;
-    border-radius: 48% 48% 18% 18% / 16% 16% 12% 12%;
   }
   .page-diagram svg { width: min(38%, 9rem); }
   .practice-frame { width: 100%; max-width: 56vh; }
