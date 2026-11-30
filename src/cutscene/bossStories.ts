@@ -330,9 +330,11 @@ const heraldMemory: Script = {
   camera: [
     { t: 0, p: G(-6, 2.3, 3), l: G(-5, 2.5, -10), fov: 51 },
     { t: 5.65, p: G(3, 3, 1), l: G(0, 3, -10), fov: 51 },
-    { t: 8.3, p: G(3.4, 5.1, -3.2), l: G(-.55, 7.67, -10), fov: 46 },
-    { t: 11.4, p:G(2.4,5.52,-3.4), l:G(-.83,8.2,-11.4), fov:47 },
-    { t: 17, p: G(1.85, 5.84, -3.8), l: G(-1.7, 11.2, -15.3), fov: 52 },
+    { t: 8.3, p: G(3.4,5.1,-3.2), l:G(-.55,7.67,-10), fov:46 },
+    { t: 9.1, p:G(.61,9.04,-11.43), l:G(-.43,7.70,-9.98), fov:42, ease:'cut' },
+    { t: 11.85, p:G(.54,9.08,-11.50), l:G(-.46,7.77,-9.93), fov:41 },
+    { t: 12, p:G(1.55,7.56,-6.9), l:G(-1.42,10.26,-15), fov:53, ease:'cut' },
+    { t: 17, p:G(1.75,7.73,-6.95), l:G(-1.88,12.1,-16.4), fov:53 },
   ],
   sounds: [{ at: 2.5, kind: 'bell' }, { at: 5.4, kind: 'bell' }],
   lines: [
@@ -378,13 +380,13 @@ const heraldMemory: Script = {
 const heraldFall: Script = {
   id: 'herald-fall', bodyYaw:-.04,bodyScale:.77, fallenAt:[.24,-9.25], region: 'bellrest', mood: 'throne', duration: 15,
   camera: [
-    { t:0, p:G(3.25,1.45,-4.2), l:G(-.26,1.14,-7.2), fov:53 },
-    { t:4.9, p:G(2.35,1.10,-4.75), l:G(-0.04,0.65,-7.35), fov:48 },
-    { t:7.8, p:G(2.10,1.14,-4.85), l:G(-0.31,.67,-6.73), fov:47 },
-    { t:9.15, p:G(2.7,1.52,-4.1), l:G(-.47,1.19,-6.8), fov:54 },
-    { t:15, p:G(2.35,1.45,-4.35), l:G(-0.22,0.73,-7.2), fov:51 },
+    { t:0, p:G(-3.15,1.62,-4.12), l:G(-.26,1.14,-7.2), fov:53 },
+    { t:4.9, p:G(-1.98,1.06,-4.67), l:G(-.26,.59,-6.65), fov:42 },
+    { t:7.8, p:G(-1.54,1.04,-4.72), l:G(-.32,.64,-6.50), fov:36 },
+    { t:9.15, p:G(-1.69,1.12,-4.62), l:G(-.28,.73,-6.69), fov:43 },
+    { t:15, p:G(-2.75,1.45,-4.35), l:G(-0.22,0.73,-7.2), fov:51 },
   ],
-  sounds: [{ at: 8.25, kind: 'bell' }],
+  sounds: [{ at: 4.21, kind: 'cord' }, { at: 8.08, kind: 'cord' }, { at: 8.25, kind: 'bell' }],
   lines: [
     { at: 10, until: 14.7, text: 'His fingers open. The bell falls quiet, but the note goes on trembling between your palms.', kind: 'caption' },
   ],
@@ -395,10 +397,11 @@ const heraldFall: Script = {
     // Reparent at the last evaluated grip. The combat crook is the one he plants.
     s.root.attach(staff);
     const from=staff.position.clone(), rotation=staff.quaternion.clone();
+    const bellFrame=gear.mount.getWorldQuaternion(new THREE.Quaternion());
     const planted=s.at(-1.14,-6);
     const gripAt=staff.worldToLocal(figure.bones.handR.localToWorld(new THREE.Vector3(0,-.07,.02)));
     if(!s.stage.fall){staff.position.copy(planted);staff.quaternion.identity();staff.scale.setScalar(1);}
-    heraldBell.set(s,{gear,from,rotation,planted,gripAt});
+    heraldBell.set(s,{gear,from,rotation,bellFrame,planted,gripAt});
     stageHands(s);
     lumens.set(s, [s.lumen('#c6d5da', 0.33)]);
   },
@@ -419,25 +422,28 @@ const heraldFall: Script = {
     const creep=smooth(2.55,3.3,t)*.08+smooth(4.5,6.6,t)*.16;
     figure.group.position.z=-9.25+creep;
     s.act('herald', 'idle');
+    s.look('herald',s.at(-.50,-6,.56));
     s.actors.get('herald')!.input.extra = (a) => {
       for(let i=0;i<4;i++){
         const close=smooth(7.35+i*.065,7.93+i*.035,t)*(1-smooth(8.65,9.25+i*.09,t));
-        a.rig.rot('digit'+i+'R',.62-close*1.23).rot('tip'+i+'R',.34-close*.86)
+        const snag=brush*(1-i*.21);
+        a.rig.rot('digit'+i+'R',.62-close*1.23-.39*snag).rot('tip'+i+'R',.34-close*.86-.48*snag)
           .rot('digit'+i+'L',.18+.12*rise);
       }
-      a.rig.rot('thumbR',-.44*grab,.46*grab)
+      a.rig.rot('thumbR',-.44*grab-.18*brush,.46*grab+.16*brush)
       .rot('hips',-.18*rise,0,.06*miss).rot('tail1',.20*rise).rot('tail2',.10*rise+.12*bump(9.2,10.7,t))
       .rot('spine', -.85*rise-.26*miss,-.30*grab,.25*rise)
       .rot('chest',-.58*rise-.17*miss,-.19*grab,-.17*miss)
-      .rot('neck',-.19*rise,.31*grab)
+      .rot('neck',-.39*rise-.26*notice,.31*grab+.12*notice)
       .rot('shoulderL', -0.55 - 0.31 * rise).rot('elbowL', -1.13 + 0.74 * rise)
       .rot('shoulderR', -1.27 * grab - 0.98 * miss, 0.31 * grab, -0.48 * (grab + miss))
       .rot('elbowR', -0.83 + 0.78 * (grab + miss)).rot('wristR', -0.22 * miss, 0, 0.36 * grab)
-      .rot('head', -0.43 * rise - 0.24 * miss, -0.26 * (grab + miss));
+      .rot('head', -.54*rise-.33*miss-.32*notice, -.26*(grab+miss)-.21*notice,.09*notice)
+      .rot('eyes',-.09*notice,-.15*(notice+brush));
     };
     figure.overrides.dissolve = smooth(9.1, 14.4, t);
     const ring = Math.max(0, t - 8.25);
-    const {gear,from,rotation,planted,gripAt}=heraldBell.get(s)!;
+    const {gear,from,rotation,bellFrame,planted,gripAt}=heraldBell.get(s)!;
     const {staff,mount,knot,tongue}=gear;
     const entering=s.entrance<1;
     if(s.stage.fall){
@@ -446,7 +452,14 @@ const heraldFall: Script = {
       staff.position.y+=.19*Math.sin(Math.PI*plant);
       staff.quaternion.copy(rotation).slerp(new THREE.Quaternion(),plant);
     }
-    mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
+    mount.rotation.set(0,0,0);
+    if(s.stage.fall && entering){
+      // Release the planted shaft while the hanging bell keeps its world vertical.
+      const settle=smooth(.02,.67,s.entrance);
+      const local=staff.getWorldQuaternion(new THREE.Quaternion()).invert();
+      mount.quaternion.copy(local.multiply(bellFrame.clone().slerp(new THREE.Quaternion(),settle)));
+    }
+    if(!entering)mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
     tongue.rotation.z=.47*smooth(7.97,8.25,t)*(1-smooth(8.25,8.44,t))-.33*Math.sin(ring*16)*Math.exp(-ring*2.7);
     const end = new THREE.Vector3(-.06+swing,-1.87,.12);
     const pull=smooth(7.9,8.24,t)*(1-smooth(8.4,9.05,t));
@@ -484,7 +497,7 @@ const heraldFall: Script = {
     });
   },
 };
-const heraldBell = new WeakMap<Shot, { gear: NonNullable<Character['bellStaff']>;from:THREE.Vector3;rotation:THREE.Quaternion;planted:THREE.Vector3;gripAt:THREE.Vector3 }>();
+const heraldBell = new WeakMap<Shot, { gear: NonNullable<Character['bellStaff']>;from:THREE.Vector3;rotation:THREE.Quaternion;bellFrame:THREE.Quaternion;planted:THREE.Vector3;gripAt:THREE.Vector3 }>();
 
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,

@@ -6,6 +6,7 @@ import { flap, mothWing, quadruped, serpent } from './creatures.ts';
 import { Sculpt } from '../rig/Sculpt.ts';
 import { BodyProxy, drape, RadialHull, union, vAtHeight } from '../rig/Cloth.ts';
 import { BRAMBLE_GOBLIN } from './spirits.ts';
+import { heraldVestments, heraldSleeves } from './heraldVestments.ts';
 import { stagHideGeometry } from './stagHide.ts';
 
 /**
@@ -440,23 +441,8 @@ export const PALE_HERALD: Design = {
       b.part(tube([[x, 3.4, z], [x * 1.3, 2.6, z * 1.3], [x * 1.5, 1.7 + (i % 3) * 0.2, z * 1.5]], [0.03, 0.025, 0.004], { radial: 5, flatten: { axis: [x, 0, z], amount: 0.8 } }),
         { color: '#e2ddd2', shade: '#8f8a80', surface: 'cloth', bones: ['chest', 'spine', 'hips'] });
     }
-    // A tall bell-shaped hood ringed with little bells; under it, a blank porcelain mask.
-    b.part(lathe([[0.02, 4.55], [0.08, 4.4], [0.14, 4.15], [0.22, 3.95], [0.27, 3.78], [0.24, 3.62]], { segments: 24, closeTop: true, center: [0, 0, 0.04] }),
-      { color: '#bdb6a8', shade: PALE_DARK, surface: 'cloth', bones: ['head'] });
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU, x = Math.cos(a) * 0.27, z = 0.04 + Math.sin(a) * 0.27;
-      b.part(lathe([[0.004, 3.78], [0.02, 3.76], [0.03, 3.72], [0.033, 3.7]], { center: [x, 0, z], segments: 8, closeTop: true }), { color: '#9a8a5c', surface: 'metal', bones: ['head'] });
-    }
-    b.part(ellipsoid([0, 3.8, 0.13], [0.15, 0.2, 0.12], { deform: (d, p) => { if (d.z < 0) p.z *= 0.4; if (d.y < -0.5) p.x *= 0.8; } }),
-      { color: '#f3efe6', shade: '#b9b2a4', surface: 'bone', bones: ['head'] });
-    for (const s of [1, -1]) {
-      b.part(tube([[0.03 * s, 3.85, 0.245], [0.1 * s, 3.84, 0.23]], [0.008], { radial: 4 }), { color: '#08080a', surface: 'dark', bones: ['head'] });
-      b.part(ellipsoid([0.065 * s, 3.848, 0.245], [0.008, 0.006, 0.004]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes'] });
-    }
-    b.part(tube([[0, 3.7, 0.245], [0, 3.62, 0.2]], [0.004], { radial: 4 }), { color: '#6a655c', surface: 'dark', bones: ['head'] });
-    // Long thin arms in long sleeves; grey hands.
-    b.pair(tube([[0.3, 3.34, 0.02], [0.5, 2.75, 0.12], [0.55, 2.28, 0.3]], [0.1, 0.09, 0.12], { radial: 10, capEnd: false }),
-      { color: PALE, shade: '#7a756c', surface: 'cloth', bones: ['shoulderL', 'elbowL', 'wristL', 'chest'] });
+    heraldVestments(b);
+    heraldSleeves(b);
     // The narrow forearm runs inside the open cuff and into the heel of the
     // hand, even when the bracing wrist folds back under his weight.
     b.pair(tube([[.54,2.43,.25],[.55,2.27,.30],[.554,2.19,.32],[.56,2.11,.34]],
@@ -474,8 +460,6 @@ export const PALE_HERALD: Design = {
     b.pairBone('thumbL','handL',[.52,2.15,.34],[.487,2.07,.40]);
     b.pair(tube([[.53,2.15,.34],[.49,2.11,.36],[.479,2.05,.39]],[.022,.017,.009],{radial:7}),
       {color:'#b9aea0',surface:'bone',bones:['thumbL']});
-    // The detachable bell staff is carried by the staff bone.
-
   },
   animate(a: Anim) {
     const r = a.rig;

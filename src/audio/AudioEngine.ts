@@ -443,14 +443,19 @@ export class AudioEngine {
   }
 
   /** The Herald's bell: one heavy toll and its long, inharmonic ring. */
-  private toll(): void {
-    [1, 2.0, 2.4, 3.0, 4.2, 5.4].forEach((r, i) => this.tone({ type: 'sine', freq: 98 * r, attack: 0.005, decay: 5 - i * 0.6, gain: 0.12 / (1 + i * 0.6), reverb: 1, detune: (i % 2 ? 7 : -5) }));
-    this.noise({ filter: 'lowpass', freq: 180, brown: true, decay: 0.8, gain: 0.3 });
+  private toll(strength=1): void {
+    [1, 2.0, 2.4, 3.0, 4.2, 5.4].forEach((r, i) => this.tone({ type: 'sine', freq: 98 * r, attack: 0.005, decay: 5 - i * 0.6, gain: strength * 0.12 / (1 + i * 0.6), reverb: 1, detune: (i % 2 ? 7 : -5) }));
+    this.noise({ filter: 'lowpass', freq: 180, brown: true, decay: 0.8, gain: strength * strength * 0.3 });
   }
 
   storySound(kind: import('../cutscene/Cutscene.ts').StorySound): void {
     if (!this.ctx) return;
-    if (kind === 'bell') { this.toll(); return; }
+    if (kind === 'bell') { this.toll(.55); return; }
+    if (kind === 'cord') {
+      this.noise({filter:'bandpass',freq:1350,freqEnd:520,q:1.3,attack:.014,decay:.11,gain:.061,pan:-.18,reverb:.13});
+      this.tone({type:'triangle',freq:315,freqEnd:237,attack:.022,decay:.09,gain:.019,pan:-.18});
+      return;
+    }
     if (kind === 'strain') { this.roar('king', 0, 1.2); return; }
     if (kind === 'bone-creak') {
       for (const when of [0,.19,.32]) this.noise({filter:'bandpass',freq:430,freqEnd:1400,q:3.8,attack:.035,decay:.13,when,gain:.065,pan:-.1});

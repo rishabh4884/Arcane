@@ -22,8 +22,8 @@ const SKIP_ALL = typeof location !== 'undefined' && ((p) => p.has('nocutscenes')
 
 export type V3 = readonly [number, number, number];
 export interface Line { at: number; until: number; text: string; speaker?: string; kind?: 'whisper' | 'voice' | 'caption' }
-export type StorySound = 'vision' | 'bell' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat';
-export interface CameraKey { t: number; p: V3; l: V3; fov?: number; ease?: 'inOut' | 'linear' | 'out' | 'in' }
+export type StorySound = 'vision' | 'bell' | 'cord' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat';
+export interface CameraKey { t: number; p: V3; l: V3; fov?: number; ease?: 'inOut' | 'linear' | 'out' | 'in' | 'cut' }
 export interface Script {
   id: string;
   duration: number;
@@ -50,7 +50,7 @@ export interface Script {
 interface ActorState { figure: Character; input: CharacterInput; hover: number }
 
 const ease = (k: CameraKey['ease'], u: number): number =>
-  k === 'linear' ? u : k === 'out' ? 1 - (1 - u) ** 2 : k === 'in' ? u * u : u * u * (3 - 2 * u);
+  k === 'cut' ? Number(u >= 1) : k === 'linear' ? u : k === 'out' ? 1 - (1 - u) ** 2 : k === 'in' ? u * u : u * u * (3 - 2 * u);
 
 /** The stage for one cutscene: its actors, props, lights and camera. */
 export class Shot {

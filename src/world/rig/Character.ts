@@ -351,7 +351,7 @@ export class Character {
     if (d.cloth) u.uCloth.value.w = clamp(speed / d.pace) * (d.cloth[3] ?? 0.15) * Math.max(0, fwd);
     this.group.visible = !(dead && input.progress >= 1) && (this.overrides.dissolve ?? 0) < 0.999;
     if(this.bellStaff && this.bellStaff.staff.parent===this.bones.staff){
-      this.bellStaff.carry(this.t,this.bones.bell.rotation.x);
+      this.bellStaff.carry(dt,this.t,this.bones.bell.rotation.x);
       this.bellStaff.staff.visible=u.uDissolve.value<.76;
     }
     // Half-dissolved figures stop casting: a ghost should not leave a solid shadow.

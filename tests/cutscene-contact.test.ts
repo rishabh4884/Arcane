@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Shot } from '../src/cutscene/Cutscene.ts';
+import { heraldStaff } from '../src/world/characters/heraldStaff.ts';
 import { SCRIPTS } from '../src/cutscene/scripts.ts';
 import type { Stage } from '../src/world/World.ts';
 
 describe('the Herald’s last toll',()=>{
+  it('lets the suspended bell hang under a tilted moving crook',()=>{
+    const hand=new THREE.Group(),gear=heraldStaff(false),down=new THREE.Vector3(0,-1,0);
+    hand.add(gear.staff);
+    for(const tilt of [.9,-1.15]){
+      hand.rotation.set(.6,1.4,tilt);
+      for(let frame=0;frame<90;frame++)gear.carry(1/60,frame/60,0);
+      const bellDown=down.clone().applyQuaternion(gear.mount.getWorldQuaternion(new THREE.Quaternion()));
+      expect(bellDown.angleTo(down)).toBeLessThan(.09);
+    }
+    gear.dispose();
+  });
   it.each([24,60])('keeps the brace planted and the grasp on the moving cord at %i fps',fps=>{
     const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(54,1.7,.1,200);
     scene.add(camera);
