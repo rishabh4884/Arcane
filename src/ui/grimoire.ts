@@ -26,8 +26,8 @@ const W = 480, H = 360;
 const FOLLOW = 0.18;
 
 const groups = [
-  { label: 'Known from the first night', spells: SPELLS.filter((s) => s.tier !== 'legend') },
-  { label: 'Taken from the rulers', spells: SPELLS.filter((s) => s.tier === 'legend') },
+  { label: 'First-night spells', spells: SPELLS.filter((s) => s.tier !== 'legend') },
+  { label: 'Legendary spells', spells: SPELLS.filter((s) => s.tier === 'legend') },
 ];
 
 type Point = { x: number; y: number; t: number };
@@ -57,9 +57,9 @@ export class GrimoireScreen {
 
   constructor(private readonly book: SpellBook, onBack: () => void, private readonly ui: Ui = noop) {
     this.root.append(
-      el('header', { class: 'g-header' },
+      el('header', { class: 'grimoire-header' },
         button('← Back', onBack, 'g-button g-button--quiet', ui, null),
-        el('div', {}, el('p', { class: 'g-eyebrow' }, 'Every spell has its own movement'), el('h2', {}, 'The Grimoire')),
+        el('h2', {}, 'The Grimoire'),
         this.count),
       el('div', { class: 'grimoire-book' }, this.index, this.page),
     );
@@ -286,7 +286,7 @@ export class GrimoireScreen {
         },
         el('span', { class: 'index-icon' }, createSpellIcon(spell.id)),
         el('span', { class: 'index-name' }, spell.name),
-        known ? '' : el('span', { class: 'index-mark' }, `Lv ${spell.learnedAt}`));
+        known ? '' : el('span', { class: 'index-mark', 'aria-hidden': 'true' }, 'Sealed'));
         b.style.setProperty('--spell', spell.color);
         this.entries.set(spell.id, b);
         return el('li', {}, b);
@@ -295,19 +295,20 @@ export class GrimoireScreen {
   }
 
   private renderPage(): void {
-    const spell = this.selected, known = this.book.isKnown(spell.id), legend = spell.tier === 'legend';
+    const spell = this.selected, known = this.book.isKnown(spell.id);
     const g = this.book.gestureFor(spell.id);
     this.page.className = `grimoire-page${known ? '' : ' is-sealed'}`;
     this.page.style.setProperty('--spell', spell.color);
     this.page.scrollTop = 0;
-    const title = el('h3', { id: 'grimoire-page-title' }, spell.name);
+    const head = el('header', { class: 'page-head' },
+      el('div', {},
+        el('h3', { id: 'grimoire-page-title' }, spell.name),
+        known ? el('p', { class: 'page-lore' }, `“${spell.lore}”`) : el('p', { class: 'page-lore' }, 'Sealed')),
+      el('div', { class: 'page-icon', 'aria-hidden': 'true' }, createSpellIcon(spell.id)));
     if (!known || !g) {
       this.page.replaceChildren(
-        el('header', { class: 'page-head' }, el('div', {}, el('p', { class: 'g-eyebrow' }, 'Sealed · Legendary'), title)),
-        el('div', { class: 'page-seal' },
-          el('div', { class: 'seal-sigil' }, createSpellIcon(spell.id)),
-          el('p', {}, `Defeat the ruler of level ${spell.learnedAt} to learn it.`),
-          el('p', { class: 'seal-sub' }, 'Its movement is written here once it is yours.')));
+        head,
+        el('p', { class: 'page-seal' }, known ? 'No gesture is assigned to this spell.' : `Defeat the ruler at checkpoint ${spell.learnedAt} to learn this spell.`));
       return;
     }
 
@@ -317,14 +318,9 @@ export class GrimoireScreen {
     this.meter.style.setProperty('--p', '0');
 
     this.page.replaceChildren(
-      el('header', { class: 'page-head' },
-        el('div', { class: 'page-icon' }, createSpellIcon(spell.id)),
-        el('div', {},
-          el('p', { class: 'g-eyebrow' }, legend ? `Legendary · taken at level ${spell.learnedAt}` : 'Known from the first night'),
-          title,
-          el('p', { class: 'page-lore' }, `“${spell.lore}”`))),
+      head,
       el('section', { class: 'page-section', 'aria-labelledby': 'page-does-title' },
-        el('h4', { id: 'page-does-title' }, 'What it does'),
+        el('h4', { id: 'page-does-title' }, 'Effect'),
         el('p', { class: 'page-effect' }, spell.effectText),
         el('ul', { class: 'page-facts' },
           el('li', {}, `Returns in ${spell.cooldown}s`),
@@ -334,7 +330,7 @@ export class GrimoireScreen {
         el('p', { class: 'page-gesture' }, g.name, el('span', {}, GESTURE_GROUPS[g.group])),
         el('p', { class: 'page-hint' }, g.hint),
         el('div', { class: 'page-stage' },
-          el('figure', { class: 'page-diagram' }, el('figcaption', {}, 'How'), createGestureDiagram(g)),
+          el('figure', { class: 'page-diagram' }, el('figcaption', {}, 'Gesture guide'), createGestureDiagram(g)),
           el('figure', { class: 'page-you' }, el('figcaption', {}, 'Your hands'), this.frame),
           el('div', { class: 'page-practice' }, el('p', { class: 'page-practice-title' }, 'Practise'), this.status, this.tally))),
     );
