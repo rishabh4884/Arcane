@@ -70,7 +70,7 @@ const NAMES: readonly string[] = [
   'Sunken Steps', 'The Weeping Reeds', 'Thornback Wallow', 'Graves of the Lantern-Flowers', 'The Drowned Chapel',
   'Fenlight', "Where Frogs Don't Sing", 'The Long Causeway', 'Coils of the Fen', "The Rootwarden's Heart",
   'Down the Old Roots', 'The Glowworm Gallery', 'Moth-Wing Hollow', 'The Hanging Lanterns', 'Cold Fire Glade',
-  'The Bone Orchard', 'Whispering Webs', "The Warden's Footsteps", 'Antler Hall', "The Widow's Loom",
+  'The Bone Orchard', 'The Wind Harps', "The Warden's Footsteps", 'Antler Hall', "The Widow's Loom",
   'The Silent Rise', 'Ashen Birches', 'The Bellfields', 'Crownless Wood', 'Where You Began',
   'The Last Lantern-Flower', 'The Hush Unending', 'Steps of Night', "The Herald's Toll", 'The Unlit Throne',
 ];
@@ -101,11 +101,11 @@ const WHISPERS: readonly string[] = [
   'Moth wings, everywhere. The Matron had many children.',
   'Some lanterns here hang empty. Some hold a light that flinches.',
   'Cold fire does not burn. It forgets you.',
-  'The orchard grows no fruit. Only bones, polished by waiting.',
-  'The webs hum a tune. You almost know it.',
+  'Under the last pear tree someone has laid the little bones in a row.',
+  'Air slips through split stems. Each one gives back a different note.',
   'The Warden walked this way, carrying something too bright to look at.',
   'The stag ran free at last, though it had nowhere left to go.',
-  'Every light the Widow kept went home. The Deeps feel a little less deep.',
+  'The silk at your wrist tugs once. Two small hearts are still beating.',
   'Up here the air rings, like a bell that never stops.',
   'The birches are white with ash. Something burned, long ago, without flame.',
   'Bells in the grass. Each one rang once and fell silent.',
@@ -131,7 +131,7 @@ const VISIONS: Partial<Record<number, readonly string[]>> = {
 const INSERTS: Partial<Record<number, readonly { name: string; whisper: string }[]>> = {
   8: [{ name: 'The Stolen Larder', whisper: 'A thief left its share of bread in the brambles for another.' }],
   18: [{ name: 'Underwater Mile', whisper: 'Beneath the reeds, the road still points downstream.' }],
-  27: [{ name: 'The Stormbreak', whisper: 'Silk holds between the roots where the wind cannot reach it.' }],
+  27: [{ name: 'The Stormbreak', whisper: 'The old windthrow took the storm broadside. New shoots rise in its lee.' }],
   37: [{ name: 'Where the Bell Echoes', whisper: 'Each echo comes from a place you already walked through.' }],
   40: [
     { name: 'The Ash Path', whisper: 'The bell stayed behind. Here, the only sound ahead was your own footfall.' },

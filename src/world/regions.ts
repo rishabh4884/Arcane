@@ -28,13 +28,13 @@ import { glowSprite } from './vfx.ts';
 export type RegionKey = 'edge' | 'fen' | 'deeps' | 'throne' | 'dawn';
 export type SetPiece =
   | 'stile' | 'market' | 'warcamp' | 'bower' | 'chapel' | 'coils' | 'heartwood' | 'gallery' | 'lanterns' | 'coldfire'
-  | 'orchard' | 'webs' | 'antlerhall' | 'loom' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
+  | 'orchard' | 'antlerhall' | 'loom' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
 
 export interface RegionSpec { key: RegionKey; depth: number; set?: SetPiece; seed: number; route?: 'aisle' | 'grove' | 'canopy' }
 
 const SETS: Partial<Record<number, SetPiece>> = {
   5: 'stile', 8: 'market', 9: 'warcamp', 10: 'bower', 15: 'chapel', 19: 'coils', 20: 'heartwood', 22: 'gallery',
-  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 27: 'webs', 29: 'antlerhall', 30: 'loom', 33: 'bellfields', 35: 'origin', 36: 'lastflower', 39: 'bellfields', 40: 'throne',
+  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 29: 'antlerhall', 30: 'loom', 33: 'bellfields', 35: 'origin', 36: 'lastflower', 39: 'bellfields', 40: 'throne',
 };
 const CHAPTER_REGION: Record<number, RegionKey> = { 1: 'edge', 2: 'fen', 3: 'deeps', 4: 'throne' };
 
@@ -155,6 +155,15 @@ export class Regions {
   private current = '';
   private animated: Array<(t: number, dt: number) => void> = [];
   private time = 0;
+  private nurserySilk?: { lattice:THREE.LineBasicMaterial; leads:THREE.LineBasicMaterial; remnants:THREE.LineBasicMaterial };
+
+  setNurserySilk(offset:number):void {
+    if(!this.nurserySilk)return;
+    const distance=Math.abs(offset), fade=1-THREE.MathUtils.smoothstep(distance,1.04,1.49);
+    this.nurserySilk.lattice.opacity=.37*(1-THREE.MathUtils.smoothstep(distance,.18,.84));
+    this.nurserySilk.leads.opacity=.39*fade*(1-THREE.MathUtils.smoothstep(offset,.1,.74));
+    this.nurserySilk.remnants.opacity=.32*fade*THREE.MathUtils.smoothstep(offset,-.72,-.12);
+  }
 
   constructor(private readonly env: ForestEnvironment, private readonly particles: ParticleSystem, private readonly mist: ParticleSystem) {
     this.group.name = 'Region';
@@ -216,6 +225,7 @@ export class Regions {
     }
     this.routeObstacles.length = 0;
     this.animated = [];
+    this.nurserySilk=undefined;
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.LineSegments) {
         o.geometry.dispose();
@@ -680,7 +690,6 @@ export class Regions {
         if (piece === 'loom') this.webs(rng, 7, ground);
         break;
       }
-      case 'webs': this.webs(rng, 10, ground); break;
       case 'chapel': {
         const {masonry,rope}=drownedChapel(ground,rng);
         this.add(masonry);this.add(rope);
@@ -766,20 +775,30 @@ export class Regions {
         break;
       }
       case 'orchard': {
-        const bones: THREE.BufferGeometry[] = [];
-        for (let i = 0; i < 12; i++) {
-          const b = ringPoint(rng, 9, 26, true, ground), h = 4 + rng() * 3;
-          bones.push(tube([[b.x, b.y - 0.2, b.z], [b.x + (rng() - 0.5), b.y + h * 0.5, b.z], [b.x + (rng() - 0.5) * 1.5, b.y + h, b.z]], [0.22, 0.14, 0.06], { radial: 8 }));
-          for (let k = 0; k < 5; k++) {
-            const t = 0.5 + rng() * 0.45, a = rng() * Math.PI * 2, len = 1 + rng() * 1.5;
-            const o: V3 = [b.x, b.y + h * t, b.z];
-            const end: V3 = [o[0] + Math.cos(a) * len, o[1] + len * 0.5, o[2] + Math.sin(a) * len];
-            bones.push(tube([o, end], [0.07, 0.04], { radial: 5 }));
-            bones.push(ellipsoid(end, [0.08, 0.08, 0.08], { widthSegments: 6, heightSegments: 4 }));
-            if (k % 2 === 0) bones.push(tube([end, [end[0], end[1] - 0.7, end[2]]], [0.03, 0.025], { radial: 4 }));
+        const trees:THREE.BufferGeometry[]=[], relics:THREE.BufferGeometry[]=[];
+        for(let i=0;i<7;i++){
+          const side=i%2?1:-1,x=side*(8.2+rng()*2.1),z=1-Math.floor(i/2)*6.7+rng();
+          const y=ground(x,z),h=2.65+rng()*.85;
+          const crotch:V3=[x+.22,y+h*.72,z-.06];
+          trees.push(tube([[x,y-.14,z],[x-.23,y+.85,z+.11],crotch,[x+.34,y+h,z-.28]],
+            [.42,.29,.21,.105],{radial:8,segments:10,wobble:.18}));
+          for(let k=0;k<3;k++){
+            const a=i*.67+k*2.15,dx=Math.cos(a),dz=Math.sin(a),len=1.25+.65*rng();
+            const elbow:V3=[crotch[0]+dx*.9,y+h-.29,crotch[2]+dz*.9];
+            const tip:V3=[x+dx*len,y+h+.54+rng()*.66,z+dz*len];
+            trees.push(tube([crotch,elbow,tip],[.17,.115,.027],{radial:6,segments:8,wobble:.14}),
+              tube([elbow,[elbow[0]+dx*.27,y+h+.21,elbow[2]+dz*.42],[tip[0]+dz*.49,tip[1]-.08,tip[2]-dx*.49]],[.085,.058,.012],{radial:5,segments:6}));
+            const ex=x+dx*1.22,ez=z+dz*1.22;
+            trees.push(tube([[x,y+.39,z],[x+dx*.48,y+.13,z+dz*.48],[ex,ground(ex,ez)-.045,ez]],[.22,.13,.015],{radial:5,segments:6}));
+          }
+          // The keepers laid small ribs by the roots after the fruit failed.
+          for(let k=0;k<4;k++){
+            const bx=x-side*(.8+k*.22),bz=z+.4+.12*Math.sin(k);
+            const by=ground(bx,bz);
+            relics.push(tube([[bx,by+.035,bz],[bx+.067,by+.19,bz+.13],[bx+.053,by+.17,bz+.36],[bx+.022,ground(bx+.022,bz+.46)+.025,bz+.46]],[.044,.04,.027,.007],{radial:5,segments:6}));
           }
         }
-        this.merged(bones, std('#d6ccb4'));
+        this.merged(trees,std('#61503d'));this.merged(relics,std('#a9a08a'));
         break;
       }
       case 'antlerhall': {
@@ -787,9 +806,13 @@ export class Regions {
         for (let i = 0; i < 6; i++) {
           const z = 6 - i * 7;
           for (const s of [-1, 1]) {
-            const base: V3 = [s * 9, ground(s * 9, z) - 0.2, z];
-            antlers.push(tube([base, [s * 7, 5, z], [s * 3, 9, z], [0, 10, z]], [0.35, 0.25, 0.15, 0.06], { radial: 7, wobble: 0.15 }));
-            for (let k = 0; k < 3; k++) antlers.push(tube([[s * (7 - k * 2), 5 + k * 2, z], [s * (7.5 - k * 2), 7 + k * 2, z + 0.3]], [0.1, 0.02], { radial: 5 }));
+            const y=ground(s*9,z), crown=y+5.8+i*.12;
+            const beam:V3[]=[[s*9,y-.14,z],[s*8.68,y+2.3,z+.18],[s*7.3,y+3.95,z-.38],[s*5.92,crown-.68,z-.13],[s*(4.2+.45*Math.sin(i)),crown,z-.48]];
+            antlers.push(tube(beam,[.36,.29,.22,.14,.023],{radial:7,segments:12,wobble:.12}));
+            for(let k=1;k<=3;k++){
+              const [x,b,z0]=beam[k];
+              antlers.push(tube([[x,b,z0],[x+s*.13,b+.54,z0+.25],[x-s*.21,b+1.05+k*.12,z0+.45]], [.09+k*.015,.075,.01],{radial:5,segments:6}));
+            }
           }
         }
         this.merged(antlers, std('#3a3128'));
@@ -837,7 +860,7 @@ export class Regions {
 
   private webs(rng: () => number, count: number, ground: typeof terrainHeight): void {
     const boughs:THREE.BufferGeometry[]=[];
-    const positions: number[] = [];
+    const positions: number[] = [], leads:number[]=[],remnants:number[]=[];
     for (let w = 0; w < count; w++) {
       const c = ringPoint(rng, 8, 22, false, ground), r = 1.5 + rng() * 2;
       const cy = c.y + 3 + rng() * 4, a0 = rng() * 6, face = Math.atan2(-c.x, 17 - c.z);
@@ -854,9 +877,14 @@ export class Regions {
         boughs.push(tube([foot,[foot[0]-dx*.28,(foot[1]+fork[1])*.5,foot[2]+.16],fork,[tip.x,tip.y,tip.z]],
           [.14,.109,.067,.014],{radial:6,segments:12}));
         boughs.push(tube([fork,[tip.x+dx*.57,tip.y+.28,tip.z+dz*.64]], [.062,.009],{radial:5}));
-        positions.push(edge.x,edge.y,edge.z,tip.x,tip.y,tip.z);
+        const guy=w===0?leads:w===1?remnants:positions;
+        guy.push(edge.x,edge.y,edge.z,tip.x,tip.y,tip.z);
+        if(w<2){
+          const sag=new THREE.Vector3(c.x,cy-r*(w===0?.18:.72),c.z+.13);
+          guy.push(edge.x,edge.y,edge.z,sag.x,sag.y,sag.z);
+        }
         const low=pt(spoke+Math.PI,r),gx=low.x-dx*.53,gz=low.z-dz*.53;
-        positions.push(low.x,low.y,low.z,gx,ground(gx,gz)+.02,gz);
+        guy.push(low.x,low.y,low.z,gx,ground(gx,gz)+.02,gz);
       }
       for (let s = 0; s < 12; s++) { const a = a0 + (s / 12) * Math.PI * 2; const p0 = pt(a, 0), p1 = pt(a, r); positions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z); }
       for (let ring = 1; ring < 9; ring++) for (let s = 0; s < 12; s++) {
@@ -866,8 +894,14 @@ export class Regions {
       }
     }
     this.merged(boughs,std('#594a3c'));
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    this.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#d8dce4', transparent: true, opacity: 0.35 })));
+    const strands=(points:number[],name:string)=>{
+      const g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+      const mat=new THREE.LineBasicMaterial({color:'#d8dce4',transparent:true,opacity:.35,depthWrite:false});
+      const lines=new THREE.LineSegments(g,mat);lines.name=name;this.add(lines);
+      return mat;
+    };
+    this.nurserySilk={lattice:strands(positions,'Nursery webs'),leads:strands(leads,'Approach silk'),remnants:strands(remnants,'Torn silk')};
+    this.setNurserySilk(0);
   }
 }

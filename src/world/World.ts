@@ -693,35 +693,55 @@ export class World {
     this.regions.apply({key:region.key,depth:0.45,seed:level.chapter*7919});
     if(this.roadLevel?.chapter!==level.chapter) this.setMood(chapterOf(level).mood,1.6);
     this.roadLevel=level; this.tread.visible=this.understory.visible=true;
-    const camera=trailFrame(progress);
-    for(const stop of LEVELS) {
-      const key=regionFor(stop).set;
-      if(!key) continue;
-      const matrix=encounterMatrix(checkpointProgress(stop.id));
-      if(stop.boss!=='herald') {
-        const frame=trailFrame(checkpointProgress(stop.id));
-        const scale=stop.kind==='final'?0.67:0.42;
-        matrix.scale(new THREE.Vector3(scale,scale,scale));
-        const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
-        matrix.elements[13]=terrainHeight(centre.x,centre.z);
-        // Small landmarks sit beside their reach, leaving the tread free.
-        matrix.elements[12]+=Math.cos(frame.heading)*3.8;
-        matrix.elements[14]+=Math.sin(frame.heading)*3.8;
-      }
+    this.refreshLandmarks(progress,true);
+  }
+
+  private readonly landmarkSites=LEVELS.flatMap(stop=>{
+    const key=regionFor(stop).set;
+    if(!key)return [];
+    const matrix=encounterMatrix(checkpointProgress(stop.id));
+    if(stop.boss!=='herald') {
+      const frame=trailFrame(checkpointProgress(stop.id));
+      const scale=stop.kind==='final'?0.67:0.42;
+      matrix.scale(new THREE.Vector3(scale,scale,scale));
       const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
-      const near=Math.hypot(centre.x-camera.x,centre.z-camera.z)<30;
+      matrix.elements[13]=terrainHeight(centre.x,centre.z);
+      // Small landmarks sit beside their reach, leaving the tread free.
+      matrix.elements[12]+=Math.cos(frame.heading)*3.8;
+      matrix.elements[14]+=Math.sin(frame.heading)*3.8;
+    }
+    const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
+    return [{stop,key,matrix,centre}];
+  });
+  private landmarkProgress=-1;
+
+  private refreshLandmarks(progress:number,force=false):void {
+    if(!force && Math.abs(progress-this.landmarkProgress)<.00055)return;
+    this.landmarkProgress=progress;
+    const camera=trailFrame(progress), checkpoint=1+progress*(LEVELS.length-1);
+    for(const {stop,key,matrix,centre} of this.landmarkSites){
+      const along=Math.abs(checkpoint-stop.id);
+      const localSilk=key==='loom';
+      // These story locations share a hillside with later turns of the route.
+      // Distance across the valley is not distance walked to the nursery or bone beds.
+      const alongLimit=localSilk?1.5:['orchard','coils','antlerhall','bower','bellfields'].includes(key)?2.65:3.8;
+      const near=along<alongLimit && Math.hypot(centre.x-camera.x,centre.z-camera.z)<(localSilk?46:30);
       let landmark=this.landmarks.get(stop.id);
       if(near && !landmark){
         landmark=new Regions(this.environment,this.particles,this.mist);
         landmark.placeLandmark(key,stop.id*7919,matrix);
         this.landmarks.set(stop.id,landmark); this.scene.add(landmark.group);
       }
-      if(landmark) landmark.group.visible=near;
+      if(landmark){
+        landmark.group.visible=near;
+        if(localSilk && near)landmark.setNurserySilk(checkpoint-stop.id);
+      }
     }
   }
 
   exploreTrail(progress:number,yaw:number,level:LevelDef):void {
     if(this.roadLevel!==level) this.stageRoad(level,progress);
+    else this.refreshLandmarks(progress);
     const frame=trailFrame(progress);
     const p=this.camera.position;
     p.set(frame.x,terrainHeight(frame.x,frame.z)+1.85,frame.z);
@@ -1222,6 +1242,7 @@ export class World {
     if (this.ambient && !this.cinematic) this.driftCamera(dt);
     if (!paused && !this.cinematic && !this.ambient && this.encounter.active && !this.encounter.currentLevel?.trial) {
       this.roadNow=THREE.MathUtils.damp(this.roadNow,this.roadGoal,1.6,dt);
+      this.refreshLandmarks(this.roadNow);
       const frame=trailFrame(this.roadNow);
       this.controls.anchor(frame.x,frame.z,frame.heading);
       const bearing = this.encounter.flankBearing();
