@@ -5,6 +5,8 @@
 The human Wanderer and the discovery of his alder mask have shipped. His full-length green robes share the Hollow’s sewing pattern, and his hands, face and alder mask have independent joints. The whole playable world now takes priority over every remaining character and story item. Begin with the horizon and sky in each reach, including the Herald’s perch, then work from the tree population and canopy openings down through the trunks, floor, grass, roots, stones, bones and shelters. Judge the whole composition against the painted folds of the Herald, Gorrik and the moth. Review ordinary campaign frames and walks in both directions in every reach, as well as views up, down and sideways. Revisit each weak stretch in motion before moving on to the queued cast and story work. The intended finish is for an ordinary frame from any angle to belong in the same painted artbook.
 
 
+The first world pass added three fixed wooded ridges beyond the playable terrain, a dark lane through the stellar band, and dawn light across the ridgelines. Both oaks now distribute crown weight through existing boughs and secondary forks. Birch fans hang from the finer branches, and the low roots of each family follow the local grade at all three detail levels. Keep the world first. The warcamp hearth and neighboring awnings, Gorrik’s bowls and lamp sightline, the nursery attachment against the grass, lighting through canopy breaks, and the repeated floor and understory shapes still need shot-by-shot work.
+
 ## Continuation checkpoint — 2026-11-22
 
 Latest continuation: pushed `c9f2a64` (spell light reaches painted surfaces; traveling fire and magic)

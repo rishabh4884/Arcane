@@ -114,6 +114,13 @@ def export_proxies(path: str, scene: dict) -> None:
                     flakes.extend(component)
             if flakes:
                 bmesh.ops.delete(bm, geom=flakes, context='FACES')
+            # A collapsed joint can leave a single triangle hinged on an
+            # otherwise closed edge. Capping its two free edges preserves the
+            # flap. Remove only the third face with those two boundary edges.
+            fins = [face for face in bm.faces if len(face.edges) == 3
+                    and sorted(len(edge.link_faces) for edge in face.edges) == [1, 1, 3]]
+            if fins:
+                bmesh.ops.delete(bm, geom=fins, context='FACES')
             boundary = [e for e in bm.edges if e.is_boundary]
             if boundary:
                 bmesh.ops.holes_fill(bm, edges=boundary, sides=16)

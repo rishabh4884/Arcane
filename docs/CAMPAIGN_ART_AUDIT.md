@@ -5,6 +5,10 @@
 The human Wanderer and the discovery of his alder mask have shipped. His full-length green robes share the Hollow’s sewing pattern, and his hands, face and alder mask have independent joints. The whole playable world now takes priority over every remaining character and story item. Begin with the horizon and sky in each reach, including the Herald’s perch, then work from the tree population and canopy openings down through the trunks, floor, grass, roots, stones, bones and shelters. Judge the whole composition against the painted folds of the Herald, Gorrik and the moth. Review ordinary campaign frames and walks in both directions in every reach, as well as views up, down and sideways. Revisit each weak stretch in motion before moving on to the queued cast and story work. The intended finish is for an ordinary frame from any angle to belong in the same painted artbook.
 
 
+### World review on 1 December
+
+Matched forward, side and reverse views at checkpoints 3, 13, 28 and 43 showed open horizon bands beyond the last trees. Three terrain ridges now overlap at different world distances and share the regional air color. A 32-second WebGL capture covers turns in all four reaches and the Herald’s seated memory. A separate comparison puts a goblin beside both oaks, birch and standing deadwood and looks up through each crown. The rebuilt oak splits into its existing load-bearing limbs before branching into the foliage. The camp and nursery still need their own composition passes. The pale, repeated plant silhouettes around the Bone Orchard and the abrupt streaks of ground mist in some low views remain visible in these captures.
+
 Baseline reviewed on 30 November 2026 at 5183285. The primary reference is the mature, painted woodland episode in the art bible. The clean color masses on the cast are part of that reference.
 
 ## Coverage

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {it,expect} from 'vitest';
 import {ForestTreeDetail} from '../src/world/render/ForestTreeDetail.ts';
-import type {TreePlacement} from '../src/world/woodlandLayout.ts';
+import {soilSurface,type TreePlacement} from '../src/world/woodlandLayout.ts';
 
 it('brings the full tree to the returning lens without duplicating or moving a planted tree',()=>{
   const group=new THREE.Group(),g=new THREE.BoxGeometry(),m=new THREE.MeshBasicMaterial();
@@ -16,6 +16,13 @@ it('brings the full tree to the returning lens without duplicating or moving a p
     tiers[0].getMatrixAt(0,transform);
     expect(transform.elements[12]).toBe(near);
     expect(transform.elements[14]).toBe(17);
+    for(const tier of tiers)for(let i=0;i<tier.count;i++){
+      tier.getMatrixAt(i,transform);
+      const x=transform.elements[12];
+      const grade=tier.geometry.getAttribute('rootGrade');
+      expect(grade.getX(i)).toBeCloseTo((soilSurface(x+1.6,17)-soilSurface(x-1.6,17))/3.2,6);
+      expect(grade.getY(i)).toBeCloseTo((soilSurface(x,18.6)-soilSurface(x,15.4))/3.2,6);
+    }
   }
   detail.dispose();g.dispose();m.dispose();
 });

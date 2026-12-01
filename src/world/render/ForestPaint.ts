@@ -1,4 +1,4 @@
-import { CANOPY_LIGHT_GLSL, canopyLight } from './CanopyLight.ts';
+import { CANOPY_LIGHT_GLSL, canopyLight, seatRootsGLSL } from './CanopyLight.ts';
 import * as THREE from 'three';
 import { INK, INK_NOISE } from './InkPaint.ts';
 import { FIGURE_LIGHT } from '../rig/figureMaterial.ts';
@@ -14,6 +14,10 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
     uniforms: {...INK, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
     vertexShader: /* glsl */`
       ${wakeWindGLSL}
+      #if TREE
+        attribute vec2 rootGrade;
+        ${seatRootsGLSL}
+      #endif
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW;
       varying float vLeaf;
       uniform float uTime;
@@ -29,6 +33,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         vec3 n = normal;
         #ifdef USE_INSTANCING
           local = instanceMatrix * local;
+          #if TREE
+            local.y+=seatRoots(local.xyz,instanceMatrix[3].xyz,position,rootGrade);
+          #endif
           // Inverse scale before rotation: rocks have non-uniform instance scales.
           mat3 im = mat3(instanceMatrix);
           n /= vec3(dot(im[0],im[0]), dot(im[1],im[1]), dot(im[2],im[2]));
@@ -103,8 +110,11 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
             base=mix(base,base*.85+vec3(.067,.06,.046),wood*smoothstep(-.1,.66,n.y+.6*n.z)*.64);
             base*=1.-wood*.59*gouge;
           #else
-            base*=1.-wood*(gouge*.50+cleft*.16);
-            base+=wood*(.017*lip+.043*smoothstep(.03,.11,split)*(1.-smoothstep(.12,.28,split))*taper)*vec3(1.,.68,.43);
+            // The fork has a painted collar baked from its own centerline.
+            // Keep the long trunk checks below the first division.
+            float bole=1.-smoothstep(2.45,4.20,vModel.y);
+            base*=1.-wood*bole*(gouge*.32+cleft*.10);
+            base+=wood*bole*(.013*lip+.035*smoothstep(.03,.11,split)*(1.-smoothstep(.12,.28,split))*taper)*vec3(1.,.68,.43);
             float rounded=smoothstep(-.46,.55,dot(n,uMoonDir));
             base=mix(base,base*vec3(1.10,1.05,.99),wood*rounded);
           #endif
@@ -124,7 +134,15 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         // Foliage is grouped into overlapping lit shelves, not outlined one leaf at a time.
         float up = smoothstep(0.0, 0.6, n.y);
         float shelf = smoothstep(-.30,.28,n.y+.34*brush);
-        col *= 1.0 + leaf * mix(-.16,.13,shelf);
+        col *= 1.0 + leaf * mix(-.19,.18,shelf);
+        #if TREE
+          float turn=smoothstep(-.50,.68,dot(n,uMoonDir));
+          #if BIRCH
+            col*=mix(vec3(.82,.85,1.13),vec3(1.11,1.07,.98),turn);
+          #else
+            col+=base*(1.-leaf)*vec3(.043,.038,.032)*smoothstep(-.40,.40,n.y)*turn;
+          #endif
+        #endif
         col += leaf * (1.-shelf) * base * vec3(.012,.019,.028);
         float dab = ipNoise(vRest * vec3(1.6, 3.4, 1.6));
         float dabAA = max(fwidth(dab), 0.025);

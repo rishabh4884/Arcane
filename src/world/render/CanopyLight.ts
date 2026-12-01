@@ -7,6 +7,12 @@ export const canopyLight={
   uCanopyVP:{value:new THREE.Matrix4()},
   uHasCanopy:{value:0},
 };
+/** Flex the lowest roots along the local hillside, leaving the trunk vertical. */
+export const seatRootsGLSL=`
+  float seatRoots(vec3 planted,vec3 origin,vec3 model,vec2 grade){
+    float toe=(1.-smoothstep(.09,1.24,model.y))*smoothstep(.34,1.36,length(model.xz));
+    return toe*dot(planted.xz-origin.xz,grade);
+  }`;
 const size=1536;
 export const CANOPY_LIGHT_GLSL=`
   uniform sampler2D uCanopy;
@@ -36,12 +42,16 @@ export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group)
   const target=new THREE.Vector3(0,4,-9);
   camera.position.copy(target).addScaledVector(woodlandMoon,174);camera.lookAt(target);camera.updateMatrixWorld();
   const ink=new THREE.ShaderMaterial({side:THREE.DoubleSide,
-    vertexShader:`void main(){vec4 p=vec4(position,1.);
+    vertexShader:`attribute vec2 rootGrade;
+      ${seatRootsGLSL}
+      void main(){vec4 p=vec4(position,1.);
       #ifdef USE_INSTANCING
         p=instanceMatrix*p;
+        p.y+=seatRoots(p.xyz,instanceMatrix[3].xyz,position,rootGrade);
       #endif
       gl_Position=projectionMatrix*modelViewMatrix*p;}`,
     fragmentShader:`void main(){float d=gl_FragCoord.z*255.;gl_FragColor=vec4(floor(d)/255.,fract(d),0.,1.);}`});
+  Object.assign(ink.defaultAttributeValues,{rootGrade:[0,0]});
   const atlas=new THREE.WebGLRenderTarget(size,size,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
   const old=renderer.getRenderTarget(),shadows=renderer.shadowMap.autoUpdate;
   const xr=renderer.xr.enabled;

@@ -58,18 +58,24 @@ def build(d: TreeDesign) -> AssetSpec:
     s.limb(pts, radii=[(0, d.base * 1.08, d.base * 0.95), (0.08, d.base * 0.78, d.base * 0.7), (0.45, d.base * 0.58, d.base * 0.52),
                        (0.8, d.top * 1.35, d.top * 1.2), (1, d.top, d.top * 0.9)],
            square=[(0, d.square), (1, d.square - 0.2)], twist=[(0, 0), (1, d.twist)], up=(0, 0, 1), attr=bark, k=0.0, relief=d.plates)
-    # Buttress roots: planks splaying out and diving into the soil.
+    # Each buttress splits into a buried toe. Keep air between the high flutes.
     for i in range(d.roots):
         a = i / d.roots * 2 * np.pi + rng.random() * 0.5
         reach = d.root_reach[0] + rng.random() * (d.root_reach[1] - d.root_reach[0])
         dv = np.array([np.cos(a), 0, np.sin(a)])
-        h0 = d.base * (1.45 + rng.random() * 1.1)
+        h0 = d.base * (.85 + rng.random() * 1.28)
         side = np.array([-dv[2], 0, dv[0]]) * (rng.random() - 0.5) * 0.7
         rp = [dv * d.base * 0.4 + np.array([0, h0, 0]), dv * d.base * 1.15 + np.array([0, h0 * 0.4, 0]),
-              dv * reach * 0.6 + np.array([0, 0.04, 0]) + side * 0.4, dv * reach + np.array([0, -0.35, 0]) + side]
+              dv * reach * .64 + np.array([0, .13, 0]) + side * .4, dv * reach + np.array([0, -.20, 0]) + side]
         w = d.base * (0.26 + rng.random() * 0.1)
         s.limb(rp, radii=[(0, w, w * 2.0), (0.35, w * 0.72, w * 1.2), (0.75, w * 0.42, w * 0.5), (1, w * 0.2, w * 0.2)],
-               square=[(0, 2.6), (1, 2.2)], up=(0, 1, 0), attr=bark, k=d.base * 0.43, relief=d.plates)
+               square=[(0, 2.6), (1, 2.2)], up=(0, 1, 0), attr=bark, k=d.base * .30, relief=d.plates)
+        if d.paint != 'birch' and i % 2 == 0:
+            flank = np.array([-dv[2], 0, dv[0]]) * (1 if i % 4 else -1)
+            toe = rp[2] + dv*.42 + flank*.32
+            s.limb([rp[1], rp[2], toe, toe+dv*.63+flank*.52-[0,.27,0]],
+                   radii=[(0,w*.51,w*.41),(.40,w*.53,w*.48),(1,.046,.04)],
+                   up=(0,1,0),attr=bark,k=w*.32)
     if d.paint == 'oak':
         # A torn bough leaves a hollow cup with two raised lips of callus. Sweep
         # the lips back into the root fibres instead of gluing a knot onto the face.
@@ -92,12 +98,14 @@ def build(d: TreeDesign) -> AssetSpec:
             s.limb(path,radii=[(0,.060,.058),(.35,.103,.102),(.67,.123,.095),(1,.035,.033)],
                    attr=bark,up=out,k=.089)
     # Limbs reaching out, each with two branches; one may be snapped short.
+    scaffolds = []
     for (y, a, ln, rise, r) in d.limbs:
         dv = np.array([np.cos(a), 0, np.sin(a)])
         t = y / d.height
         base = np.array([d.lean[0] * t * t, y, d.lean[1] * t * t]) + dv * d.top
         p1 = base + dv * ln * 0.45 + np.array([0, rise * 0.55, 0])
         p2 = base + dv * ln + np.array([0, rise, 0]) + np.array([-dv[2], 0, dv[0]]) * ln * 0.12
+        scaffolds.append((base, p1, p2, r))
         s.limb([base, p1, p2], radii=[(0, r, r * 0.9), (0.5, r * 0.62, r * 0.58), (1, r * 0.22, r * 0.22)], up=(0, 1, 0), attr=bark, k=r * 0.7, relief=d.plates)
         # The raised grain runs down from the compression side of the joint.
         collar = base - np.array([0, r * 2.2, 0]) - dv * r * .47
@@ -126,13 +134,22 @@ def build(d: TreeDesign) -> AssetSpec:
         lateral = np.linalg.norm(end[[0, 2]])
         if lateral < 0.75:
             continue
-        y0 = min(d.height * 0.82, end[1] - radii[1] * 1.35)
-        t = y0 / d.height
-        start = np.array([d.lean[0] * t * t, y0, d.lean[1] * t * t])
-        bend = start + (end - start) * np.array([0.56, 0.36, 0.56])
-        radius = min(d.base * 0.27, 0.09 + lateral * 0.035)
-        s.limb([start, bend, end], radii=[(0, radius, radius * 1.15), (0.45, radius * 0.75, radius * 0.8), (1, 0.035, 0.035)],
-               up=(0, 1, 0), attr=bark, k=radius * 0.9, relief=d.plates)
+        # Inherit an existing load-bearing limb. Starting every spray at the bole
+        # made a second set of parallel struts in every view from underneath.
+        base, elbow, tip, parent_radius = min(scaffolds, key=lambda limb: np.linalg.norm(
+            (end-limb[2])*[1,.46,1]))
+        across = np.array([-end[2],0,end[0]]) / lateral
+        start = elbow + (tip-elbow)*(.24+.12*(ci%3))
+        bend = start + (end-start)*[.62,.44,.62] + across*.16
+        radius = min(parent_radius*.78, .10+lateral*.035)
+        s.limb([start,bend,end], radii=[(0,radius,radius*1.14),(.55,radius*.71,radius*.78),(1,.03,.034)],
+               up=(0,1,0), attr=bark, k=radius*.7)
+        # A terminal Y supports the overhanging leaf sprays on either side.
+        for side in [-1,1]:
+            spray=end+across*side*radii[0]*.50+[0,-.27*radii[1],0]
+            s.limb([bend,bend+(spray-bend)*[.60,.71,.60],spray],
+                   radii=[(0,radius*.58,radius*.62),(1,.027,.03)],
+                   up=(0,1,0),attr=bark,k=radius*.43)
     if d.hollow is not None:
         s.sub(Ellipsoid(d.hollow, (d.base * 0.24, d.base * 0.4, d.base * 0.3)), k=0.05)
     s.displace(Relief(0.006, 9.0, 0.3, 'ridged', 21))
@@ -153,10 +170,16 @@ def build(d: TreeDesign) -> AssetSpec:
                 axis = np.array([np.cos(a), 0, np.sin(a)])
                 side = np.array([-axis[2], 0, axis[0]])
                 tip = c + r*(axis*reach + [0,height,0])
-                fan = r * [width, .29 + .08*np.cos(ci+j), width*.86]
-                crown.ellipsoid(tip, fan, leaf, k=min(fan)*.36)
-                small = tip + r*(axis*.27 + side*(.19 if j%2 else -.19) + [0,-.12,0])
-                crown.ellipsoid(small, fan*[.52,.58,.54], leaf, k=min(fan)*.18)
+                # Broad-leaved oak carries deep, irregular banks of foliage;
+                # birch carries smaller pendant fans on the drooping branchlets.
+                birch = d.paint == 'birch'
+                fan = r * [width*(.69 if birch else 1), .41+.10*np.cos(ci+j), width*.84]
+                crown.ellipsoid(tip, fan, leaf, k=min(fan)*.41)
+                knuckle = c + (tip-c)*.58 + [0,.12*r[1],0]
+                crown.ellipsoid(knuckle,fan*[1.02,.89,.93],leaf,k=min(fan)*.39)
+                small = tip + r*(axis*.23 + side*(.19 if j%2 else -.19)
+                                     + [0,-.36 if birch else -.19,0])
+                crown.ellipsoid(small, fan*[.54,.87 if birch else .71,.58], leaf, k=min(fan)*.20)
             # A fork of open sky cuts in from an edge, below the light-bearing crown.
             gap = direction + 1.63
             opening = c + r*[.78*np.cos(gap), -.59, .78*np.sin(gap)]
@@ -202,11 +225,28 @@ def paint(m: Surface, d: TreeDesign) -> Painted:
     if d.hollow is not None:
         hol = np.linalg.norm((P - np.array(d.hollow)) / (np.array([0.24, 0.4, 0.3]) * d.base * 1.25), axis=1) < 1.05
         c = np.where((hol & (m.ao < 0.8))[:, None], srgb_to_linear(np.array([0.04, 0.03, 0.025])), c)
+    # A growth ring turns up around the *actual* branch collar. The narrow
+    # recess and its broader rolled lip share a contour and taper into the bole.
+    for y, a, length, rise, radius in d.limbs:
+        t = y/d.height
+        dx = P[:,0]-d.lean[0]*t*t
+        dz = P[:,2]-d.lean[1]*t*t
+        out = dx*np.cos(a)+dz*np.sin(a)
+        side = dz*np.cos(a)-dx*np.sin(a)
+        bend = (P[:,1]-y-(out-d.top)*rise/length)/(radius*1.45)
+        arch = np.sqrt((side/(radius*1.36))**2 + bend**2)
+        band = smoothstep(d.top*.30,d.top*.83,out)*(1-smoothstep(d.base*.79,d.base*1.48,out))
+        trough = np.exp(-((arch-1.25)/.20)**2)*band
+        bank = np.exp(-((arch-1.02)/.24)**2)*band
+        c *= (1-.41*trough+.26*bank)[:,None]
     # Form shadow remains attached when the view swings round the tree.
     c *= (.53 + .47*m.ao[:,None])
     col = np.where(barkz[:, None], c, col)
     leafz = m.zone == 'leaf'
-    lc = col * (0.65 + 0.7 * noise(P, 1.7, 3, 11)[:, None])
+    lc = col * (.85 + .30 * noise(P, .94, 2, 11)[:, None])
+    turning = smoothstep(-.55,.76,N[:,1])
+    lc *= (.79+.29*turning)[:,None]
+    lc += np.outer((1-turning)*m.ao,[.0018,.0028,.006])
     lc = mix(lc, lc * np.array([1.3, 1.35, 0.9]), np.clip(m.curv * 0.3, 0, 1) * 0.6)
     lc = hue_shift_shadow(lc, (1 - m.ao) * 0.85, toward=(0.05, 0.1, 0.11))
     col = np.where(leafz[:, None], lc, col)
