@@ -10,6 +10,7 @@ import { forestLayout, intersectObstacle, intersectTerrain, pathX, seededRandom,
 import { Woodland } from './Woodland.ts';
 import { PaintedSet } from './PaintedSet.ts';
 import { gateSite, rockPlacements } from './woodlandLayout.ts';
+import { woodedHorizon } from './render/WoodedHorizon.ts';
 import { INK } from './render/InkPaint.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
 
@@ -62,6 +63,7 @@ export class ForestEnvironment {
     this.lantern=new LanternGrove(PAINTED_WORLD);this.group.add(this.lantern.group);
     this.group.add(ambient,sun);
     this.sky = this.makeSky();
+    this.group.add(woodedHorizon(this.art));
     if (AUTHORED_WORLD) {
       (this as { woodland: Woodland | null }).woodland = new Woodland(this.obstacles);
       this.group.add(this.woodland!.group);
@@ -151,9 +153,10 @@ export class ForestEnvironment {
         float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
         float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=n(p)*a;p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
         void main(){vec3 d=normalize(direction);
-        float opening=pow(max(0.0,dot(d,normalize(vec3(-0.25,0.035,-0.96)))),9.0);
-        vec3 c=mix(vec3(.021,.034,.052),vec3(.0011,.0026,.009),smoothstep(-.08,.85,d.y));
-        c=mix(c,vec3(.15,.15,.12),opening*.07);
+        float facing=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
+        float upper=smoothstep(-.08,.81,d.y);
+        vec3 dusk=vec3(.017,.031,.047)+.30*uAir+vec3(.013,.018,.021)*pow(facing,3.);
+        vec3 c=mix(dusk,vec3(.0008,.0015,.006),upper);
         // Moon: a pale disc with a soft halo and a wide wash of cold light around it.
         float m=dot(d,uMoon);
         float disc=smoothstep(.99935,.99965,m);
@@ -174,17 +177,25 @@ export class ForestEnvironment {
         float cloudMass=fbm(cp);
         float cloud=smoothstep(.45,.85,cloudMass)*smoothstep(-.02,.25,d.y);
         vec3 sky=c*mix(.72,1.0,smoothstep(-.12,.42,d.y));
-        vec2 gas=vec2(d.x-d.z*.34,d.y)*4.2;
-        float billow=fbm(gas+vec2(.7,1.4));
-        float ridge=d.y-.40-.25*d.x-.15*(billow-.47);
-        float veil=exp(-ridge*ridge*38.)*smoothstep(.24,.78,billow);
-        float filament=exp(-abs(ridge+.055*sin(gas.x*2.+billow*5.))*19.);
-        float dust=smoothstep(.43,.72,fbm(gas*1.65+vec2(billow*2.,1.)));
-        float brushed=smoothstep(.36,.51,billow+.17*dust);
-        sky+=veil*(vec3(.022,.036,.063)*(.5+.5*brushed)+filament*vec3(.048,.021,.063))*(1.-.84*dust);
+        // Two banks of the stellar river bend across the vault. The lane
+        // between them stays in ink. Anchor the brushwork to direction so
+        // its shape is continuous across the back of the world as well.
+        vec2 gas=vec2(d.x*.90+d.z*.36,d.y-d.z*.17);
+        float billow=fbm(gas*vec2(4.5,8.)+vec2(.7,1.4));
+        float lane=dot(d,normalize(vec3(-.22,.90,.38)))+.075*sin(gas.x*4.6)
+          +.046*(billow-.49);
+        float elevation=smoothstep(.035,.24,d.y);
+        float veil=exp(-pow(abs(lane-.074)*8.1,2.0))+ .53*exp(-pow(abs(lane+.10)*12.,2.0));
+        float lace=fbm(gas*vec2(6.,18.)+vec2(billow,2.8));
+        float body=smoothstep(.27,.64,billow*.71+.29*lace);
+        float bank=1.-smoothstep(.012,.051,abs(lane+.018-.026*(lace-.5)));
+        vec3 silver=mix(vec3(.035,.050,.082),vec3(.068,.048,.083),smoothstep(.22,.89,lace));
+        sky+=silver*veil*body*(1.-.83*bank)*elevation;
         sky+=vec3(.53,.62,.8)*halo+mix(vec3(.58,.68,.94),vec3(.99,.84,.65),h(cell+14.))*star*(1.-cloud);
         sky=mix(sky,vec3(.92,.95,.98)*maria,disc*(1.-cloud*.7));
-        sky=mix(sky,mix(vec3(.015,.024,.037),vec3(.18,.23,.31),clamp(halo*3.,0.,1.)),cloud*.73);
+        float bankLight=smoothstep(.51,.58,cloudMass)*(1.-smoothstep(.58,.68,cloudMass));
+        vec3 cloudPaint=mix(vec3(.008,.014,.025),vec3(.041,.059,.087),bankLight*(.22+.65*facing));
+        sky=mix(sky,cloudPaint+vec3(.14,.18,.26)*halo,cloud*.78);
         // Dawn belongs to the same painted air as the trees and cast, including sky newly exposed
         // by a travelling camera. Clouds remain broad shapes; no foreground is baked into them.
         float sunward=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
