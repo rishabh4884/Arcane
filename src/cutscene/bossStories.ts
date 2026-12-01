@@ -93,6 +93,17 @@ const widowGift: Script = {
 };
 const widowDrops = new WeakMap<Shot, Array<{ bead: THREE.Mesh; ribbon: Trail }>>();
 
+// Orient the open palm toward the falling blossom and the player's eye.
+// Its local +Z faces out of the palm; the knuckles tilt forward in the rest sculpt.
+const palmUp = (() => {
+  const normal=new THREE.Vector3(.17,.80,.57).normalize();
+  const fingers=new THREE.Vector3(-.52,.4,-.57);
+  fingers.addScaledVector(normal,-fingers.dot(normal)).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    fingers.clone().cross(normal),fingers,normal
+  )).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.36));
+})();
+
 const graelGift: Script = {
   id: 'grael-gift', fallenAt:[0,-11], region: 'heartwood', mood: 'fen', duration: 17,
   camera: [
@@ -114,17 +125,20 @@ const graelGift: Script = {
       s.add(flower.group);
       return flower;
     });
-    blooms.set(s, { garden, from: garden[0].group.position.clone(), honey: s.lumen('#ffca68', 0.095) });
+    blooms.set(s, { garden, from: garden[0].blossom.position.clone(), honey: s.lumen('#ffca68', 0.095) });
   },
   tick(s, t) {
     const { garden, from, honey } = blooms.get(s)!;
     s.act('grael', 'dead', 0.28 + smooth(0, 5, t) * 0.62);
     s.get('grael').lift.rotation.z = 1.26;
-    s.get('grael').overrides.dissolve = smooth(9, 17, t) * 0.82;
+    s.get('grael').overrides.dissolve = 0;
     s.act('hands', 'strike', smooth(7, 11, t));
+    s.get('hands').group.position.set(0,0,0);
+    s.actors.get('hands')!.input.continuous=true;
     s.actors.get('hands')!.input.extra = ({ rig }) => {
       const catchWeight = bump(11.8, 13.2, t);
-      rig.pos('elbowL', 0,-0.34,0).rot('wristR', 0.52 + 0.22 * catchWeight, -0.16 * smooth(9, 12, t));
+      rig.pos('elbowL', 0,-0.34,0).rot('elbowR',-.20,.69,-.15)
+        .rot('wristR',-.68+.21*catchWeight,1.47,-.16).pos('elbowR',-.12,.045,.03);
       ['p', 'r', 'm', 'i'].forEach((finger, i) => {
         const curl = smooth(12.5 + i * 0.16, 14.3 + i * 0.16, t);
         rig.rot(finger + '1R', curl * 1.1).rot(finger + '2R', curl * 1.3).rot(finger + '3R', curl * 0.76);
@@ -132,21 +146,43 @@ const graelGift: Script = {
       rig.rot('t1R', 0.52 * smooth(13.2, 15, t)).rot('t2R', 0.66 * smooth(13.6, 15.1, t));
     };
     s.afterPose=()=>{
-      const to = palm(s), take = smooth(7, 12.2, t), melt = smooth(12.2, 14.3, t);
+      const hands=s.get('hands'), pad=new THREE.Vector3(.005,.035,.033);
+      const raised=smooth(7.2,11.6,t), catchWeight=bump(12.05,13.0,t);
+      const wrist=hands.bones.wristR, forearm=hands.bones.elbowR;
+      const desired=s.camera.getWorldQuaternion(new THREE.Quaternion()).multiply(palmUp);
+      const turn=desired.clone().multiply(wrist.getWorldQuaternion(new THREE.Quaternion()).invert());
+      const axis=wrist.getWorldPosition(new THREE.Vector3()).sub(forearm.getWorldPosition(new THREE.Vector3())).normalize();
+      const twist=2*Math.atan2(turn.x*axis.x+turn.y*axis.y+turn.z*axis.z,turn.w);
+      axis.applyQuaternion(forearm.getWorldQuaternion(new THREE.Quaternion()).invert());
+      forearm.rotateOnAxis(axis,.52*raised*Math.atan2(Math.sin(twist),Math.cos(twist)));
+      const local=forearm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(desired);
+      wrist.quaternion.slerp(local,raised);
+      const inFrame=new THREE.Vector3(.085,-.45+.39*raised-.012*catchWeight,-.53-.015*raised);
+      const actual=s.camera.worldToLocal(hands.bones.handR.localToWorld(pad.clone()));
+      hands.group.position.add(inFrame.sub(actual));
+      const to=hands.bones.handR.localToWorld(pad);
+      const take=smooth(7,12.2,t), melt=smooth(12.7,14.65,t);
       garden.forEach((flower, i) => {
         const open = smooth(1 + i * 0.15, 3.4 + i * 0.15, t);
         flower.set(open, open * (1 - smooth(13, 17, t)) * 0.8, t);
       });
-      const blossom = garden[0].group;
-      const size = 1 - 0.78 * smooth(7.5, 12.1, t);
-      blossom.position.copy(from).lerp(to, take).y += 1.25 * Math.sin(take * Math.PI);
-      blossom.rotation.z = -0.36 * Math.sin(take * Math.PI) - melt * 0.72;
-      blossom.scale.set(size * (1 + melt * 0.5) * (1 - melt), Math.max(0.001, size * (1 - melt) ** 2), size * (1 - melt));
-      const corolla=new THREE.Vector3(.12,.32,.14).multiply(blossom.scale).applyQuaternion(blossom.quaternion);
-      blossom.position.addScaledVector(corolla,-take);
+      const {group:stem,blossom}=garden[0];
+      const size=1-.71*smooth(7.6,11.9,t);
+      const place=stem.localToWorld(from.clone()).lerp(to,take);
+      place.y+=1.14*Math.sin(Math.PI*take);
+      place.x+=.26*Math.sin(TAU*take)*Math.sin(Math.PI*take);
+      // The stem stays rooted. The bloom rolls its open throat toward us in flight.
+      // At contact its lower petals come to rest on the palm before losing their shape.
+      blossom.rotation.x+=2.45*take;
+      blossom.rotation.z=-.51*Math.sin(Math.PI*take)+.22*take;
+      blossom.scale.set(size*(1+.24*melt)*(1-melt),size*(1-melt)**2,size*(1-melt));
+      const throat=new THREE.Vector3(0,-.075,0).multiply(blossom.scale).applyQuaternion(blossom.quaternion);
+      blossom.position.copy(stem.worldToLocal(place.clone())).addScaledVector(throat,-take);
+      blossom.visible=melt<1;
       honey.place(to);
-      honey.sprite.material.opacity = bump(12, 16, t);
-      s.stage.illuminate(0, garden[0].group.position, luminance, bump(2, 16.8, t) * 2.1, 7);
+      honey.sprite.material.opacity=bump(12.7,16,t)*.62;
+      s.stage.illuminate(0,place,luminance,bump(2,16.8,t)*1.7,5);
+
     };
   },
 };

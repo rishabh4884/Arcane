@@ -48,9 +48,7 @@ function watcher(s: Shot, at: THREE.Vector3, color = '#d8f27a'): { set(open: num
   return { set(open: number) { l.material.opacity = r.material.opacity = open; l.scale.set(0.12, 0.12 * Math.max(0.1, open), 1); r.scale.copy(l.scale); } };
 }
 
-const wave = (side: 'L' | 'R', amount: number) => (a: Anim) => {
-  a.rig.rot(`shoulder${side}`, -2.5 * amount, 0, (side === 'L' ? 1 : -1) * 0.5 * amount).rot(`elbow${side}`, (-0.4 + Math.sin(a.t * 14) * 0.45) * amount);
-};
+
 
 /* ═══════════════════════════════════ INTRO ═══════════════════════════════════ */
 
@@ -106,17 +104,17 @@ const TUCK: Script = {
   camera: [
     { t: 0, p: G(0, 1.85, 17), l: G(0.4, 0.6, 12.6), fov: 50 },
     { t: 8, p: G(0.3, 1.5, 16.2), l: G(0.8, 0.6, 12.5), fov: 46 },
-    { t: 16, p: G(1.1, 1.05, 14.6), l: G(1.6, 0.55, 12.3), fov: 40 },
-    { t: 24, p: G(0.6, 1.2, 15), l: G(1.2, 0.6, 12.5), fov: 44 },
+    { t: 16, p: G(2.35, .99, 14.10), l: G(1.49, .57, 12.36), fov: 39 },
+    { t: 24, p: G(2.06, 1.13, 14.82), l: G(1.42, 0.63, 12.4), fov: 44 },
     { t: 31, p: G(0.1, 1.85, 17), l: G(0.6, 0.5, 12.5), fov: 52 },
   ],
   lines: [
-    { at: 3, until: 6.6, speaker: 'Tuck', text: 'Oi. Down here. I’ve been waving since you came over the rise.' },
-    { at: 7.2, until: 10.8, speaker: 'Tuck', text: 'Tuck. I mind the stumps. Used to be trees, but I’m adaptable.' },
-    { at: 11.3, until: 15.2, speaker: 'Tuck', text: 'Hold your hand out again. I thought I’d imagined that, till I felt it on my face.' },
+    { at: 3, until: 6.6, speaker: 'Tuck', text: 'Watch your foot. There’s one left, just there.' },
+    { at: 7.2, until: 10.8, speaker: 'Tuck', text: 'I’m Tuck. I planted that one myself.' },
+    { at: 11.3, until: 15.2, speaker: 'Tuck', text: 'Would you hold your hand there a moment? I think it feels the warmth.' },
     { at: 15.8, until: 20.2, speaker: 'Tuck', text: 'We used to plant these by the doors. Walk home late enough and the whole lane smelled of warm honey.' },
     { at: 20.8, until: 24.6, speaker: 'Tuck', text: 'Then they all shut on the same night. Summer, too. That’s how we knew somebody had done it.' },
-    { at: 25.2, until: 29.5, speaker: 'Tuck', text: 'Follow the old lane until you smell water. I’ll go underneath. Quicker, if you’re my height.' },
+    { at: 25.2, until: 29.5, speaker: 'Tuck', text: 'Follow the lane till you smell water. I’ll see you at the crossing.' },
   ],
   build(s) {
     const tuck = s.actor('tuck', GNOME_DESIGNS.moss, TUCK_AT[0], TUCK_AT[1], 0.1, 0, 0.3);
@@ -132,18 +130,20 @@ const TUCK: Script = {
     const eye = s.camera.position;
     s.look('tuck', eye);
     let extra: ((a: Anim) => void) | undefined;
-    if (t < 2) s.act('tuck', 'stagger', t / 2);
+    if (t < 2) s.act('tuck', 'idle');
     else if (t < 4) { s.act('tuck', 'idle'); extra = (a) => a.rig.rot('spine', 0.3 * bump(2, 4, t)).rot('shoulderR', -0.8 * bump(2, 4, t)); }
-    else if (t < 8) { s.act('tuck', 'idle'); extra = wave('R', bump(4, 8, t)); }
+    else if (t < 8) { s.act('tuck', 'idle'); extra=a=>a.rig.rot('shoulderR',-.55*bump(4,7.1,t)).rot('head',.16*bump(4.3,7.2,t)); }
     else if (t < 11) {
       s.act('tuck', 'idle');
       s.face('tuck', 0);
       extra = (a) => a.rig.rot('head', -0.16 * bump(8, 11, t)).rot('shoulderL', -0.38 * bump(8, 11, t)).rot('elbowL', -0.53);
     }
-    else if (t < 13) s.travel('tuck', TUCK_AT, [1.63, 12.46], 11, 13);
+    else if (t < 13) s.travel('tuck', TUCK_AT, [1.46, 12.14], 11, 13);
     else if (t < 21) {
       s.act('tuck', 'idle');
-      s.face('tuck',1.8);
+      s.face('tuck',1.03);
+      s.look('tuck',s.at(1.77,12.44,.57));
+      s.actors.get('tuck')!.input.velocity.set(0,0,0);
       s.afterPose=()=>{
         const tuck=s.get('tuck'), lift=bump(13,21,t);
         flower.group.rotation.z=.25*lift;
@@ -158,13 +158,18 @@ const TUCK: Script = {
       // Kneels and cups the closed flower in both hands, then lifts it to show you.
       const k = bump(13, 21, t);
       extra = (a) => a.rig.rotPair('thigh', -0.9 * k).rotPair('knee', 1.4 * k).pos('hips', 0, -0.1 * k, 0).rot('spine', 0.4 * k).rotPair('shoulder', -1.1 * k, 0, -0.2 * k).rotPair('elbow', -0.8 * k);
-      flower.set(0.15 * k, 0.05 * k, t);
-    } else if (t < 25) { s.act('tuck', 'idle'); s.face('tuck', 0.2); extra = (a) => a.rig.rot('head', 0.15, 0, 0.2).rot('shoulderL', -0.9 * bump(21, 25, t)).rot('elbowL', -1.2 * bump(21, 25, t)); }
-    else if (t < 29) { s.act('tuck', 'idle'); extra = wave('L', bump(25, 29, t)); }
-    else s.act('tuck', 'dead', 0.45 + smooth(29, 31, t) * 0.55);
-    const a = s.actors.get('tuck');
-    if (a) a.input.extra = extra;
-    if (t > 29.6) s.get('tuck').lift.position.y -= smooth(29.6, 31, t) * 1.2;
+      flower.set(.49*smooth(15.7,19.2,t),.37*smooth(16.2,19.6,t),t);
+    } else if(t<26.4){
+      s.act('tuck','idle');
+      s.face('tuck',.27);s.look('tuck',t<24?s.at(1.8,12.45,.54):eye);
+      extra=a=>a.rig.rot('head',.12*bump(22,25,t),0,.07);
+    } else {
+      s.act('tuck','idle');
+      s.travel('tuck',[1.46,12.14],[-2.9,10.1],26.4,31);
+      s.look('tuck',s.at(-3.5,9,.6));
+    }
+    if(t>=21)flower.set(.49,.37,t);
+    s.actors.get('tuck')!.input.extra=extra;
   },
 };
 

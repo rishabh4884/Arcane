@@ -1,3 +1,4 @@
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 import { fieldFlowerGeometry, petalGeometry } from './botany.ts';
 import { UNLIT_KING, WARDEN_LOOK, buildRegal } from '../world/characters/bosses.ts';
@@ -202,7 +203,7 @@ function mesh(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, 
 }
 
 /** A lantern-flower: a drooping stem with a bud of five petals that can open and shine. */
-export function lanternFlower(height = 0.9): { group: THREE.Group; set(open: number, glow: number, time?: number): void } {
+export function lanternFlower(height = 0.9) {
   const group = new THREE.Group();
   const stemPts: V3[] = [[0, 0, 0], [0.03, height * 0.5, 0.0], [0.08, height * 0.9, 0.06], [0.12, height, 0.14]];
   group.add(mesh(tube(stemPts, [0.018, 0.013, 0.009, 0.007], { radial: 8 }), '#3e5a32'));
@@ -217,42 +218,55 @@ export function lanternFlower(height = 0.9): { group: THREE.Group; set(open: num
   head.position.set(0.12, height, 0.14);
   head.rotation.x = 0.35;
   group.add(head);
-  const calyx = mesh(petalGeometry(0.08, 0.025, 0.018), '#586242');
-  (calyx.material as THREE.MeshStandardMaterial).vertexColors = true;
-  calyx.rotation.x = Math.PI;
-  head.add(calyx);
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffcf7a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  core.position.y = -0.06;
-  head.add(core);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffcf7a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));
-  halo.scale.setScalar(0.6);
-  halo.position.y = -0.06;
-  head.add(halo);
-  const petals: THREE.Object3D[] = [];
-  for (let i = 0; i < 5; i++) {
-    const hinge = new THREE.Object3D();
-    hinge.rotation.y = (i / 5) * TAU;
-    const petal = mesh(petalGeometry(0.20 + (i % 2) * 0.025, 0.075, 0.075 + i * 0.003), '#c9b48d', { emissive: '#000000', rough: 1 });
-    (petal.material as THREE.MeshStandardMaterial).vertexColors = true;
-    hinge.add(petal);
-    head.add(hinge);
-    petals.push(hinge);
+  head.name='Lantern-flower corolla';
+  // Three pointed sepals clasp the longer outer petals. Six pollen sacs hang
+  // inside the bell; their ochre shapes stay readable when the lamp is cold.
+  const sepals:THREE.BufferGeometry[]=[], stamens:THREE.BufferGeometry[]=[];
+  for(let i=0;i<6;i++){
+    const a=i*TAU/6+.16, x=Math.cos(a), z=Math.sin(a), h=.08+.035*(i%3);
+    if(i%2===0)sepals.push(petalGeometry(.092,.024,.016,7,5)
+      .rotateX(2.60).rotateY(a).translate(.009*x,-.006,.009*z));
+    const top:V3=[.032*x,-h,.032*z];
+    const filament=tube([[0,-.012,0],[.021*x,-h*.64,.021*z],top],[.0038,.0031,.0024],{radial:5,segments:4});
+    filament.deleteAttribute('grad');stamens.push(filament);
+    stamens.push(ellipsoid(top,[.007,.016,.008],{widthSegments:8,heightSegments:6}));
+    stamens[stamens.length-1].deleteAttribute('grad');
   }
-  const petalMats = petals.map((h) => ((h.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial));
-  const openedPaint = new THREE.Color('#ead9ad');
+  const calyx=mesh(mergeGeometries(sepals)!,'#70805a');
+  (calyx.material as THREE.MeshStandardMaterial).vertexColors=true;
+  head.add(calyx);
+  const pollen=mesh(mergeGeometries(stamens)!,'#b78541',{rough:1});
+  const pollenPaint=pollen.material as THREE.MeshStandardMaterial;
+  pollenPaint.userData.paintedRim=.10; head.add(pollen);
+  for(const g of [...sepals,...stamens])g.dispose();
+  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTexture(),color:'#ffc673',transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:0}));
+  halo.position.y=-.085;head.add(halo);
+  const petals=Array.from({length:6},(_,i)=>{
+    const outer=i%2===0, turn=[-.54,.35,.61,-.27,.42,-.52][i];
+    const hinge=new THREE.Group();
+    hinge.rotation.y=i*TAU/6+turn*.12;
+    hinge.position.set(.008*Math.sin(hinge.rotation.y),outer?0:-.007,.008*Math.cos(hinge.rotation.y));
+    const blade=mesh(petalGeometry((outer ? .23 : .17)*(1+.06*turn),outer ? .073 : .052,outer ? .061 : .045,14,10,turn),'#e0cfae',{rough:1});
+    const paint=blade.material as THREE.MeshStandardMaterial;
+    paint.vertexColors=true;paint.userData.paintedRim=.09;
+    hinge.add(blade);head.add(hinge);
+    return {blade,outer,turn};
+  });
+  const nectar=new THREE.Color('#ffb85a');
   return {
-    group,
-    set(open: number, glow: number, time = 0) {
-      const o = clamp(open);
-      for (let i = 0; i < petals.length; i++) {
-        const unfurl = smooth(i * 0.025, 0.9 + i * 0.025, o);
-        petals[i].children[0].rotation.x = Math.PI - 0.22 - unfurl * 1.9 + Math.sin(time * 1.4 - i * 0.7) * 0.025 * unfurl;
+    group, blossom:head,
+    set(open:number,glow:number,time=0){
+      const o=clamp(open);
+      for(const [i,{blade,outer,turn}] of petals.entries()){
+        const unfurl=smooth(outer ? .04*i : .15+.016*i,outer ? .88 : 1,o);
+        blade.rotation.x=Math.PI-(outer ? .27 : .12)-(outer?1.72:1.05)*unfurl
+          +.035*turn*Math.sin(time*.9+i)*unfurl;
+        blade.rotation.z=turn*(.13+.14*unfurl);
       }
-      head.rotation.x = 0.35 - o * 0.3 + Math.sin(time * 0.8 + height * 3) * 0.035 * o;
-      (core.material as THREE.MeshBasicMaterial).opacity = glow;
-      halo.material.opacity = glow * 0.9;
-      halo.scale.setScalar(0.4 + glow * 0.8);
-      for (const m of petalMats) { m.emissive.set('#ffb35a').multiplyScalar(glow * 0.12); m.color.set('#95866b').lerp(openedPaint, clamp(glow)); }
+      head.rotation.x=.32-.24*o+.029*Math.sin(time*.8+height*3)*o;
+      pollenPaint.emissive.copy(nectar).multiplyScalar(clamp(glow)*.68);
+      halo.material.opacity=clamp(glow)*.39;
+      halo.scale.setScalar(.19+.29*clamp(glow));
     },
   };
 }
