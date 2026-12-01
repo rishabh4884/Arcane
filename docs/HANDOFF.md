@@ -1,5 +1,10 @@
 # Arcane — handoff for the next agent
 
+## Current production order · 1 December 2026
+
+The human Wanderer and the discovery of his alder mask have shipped. His full-length green robes share the Hollow’s sewing pattern, and his hands, face and alder mask have independent joints. The whole playable world now takes priority over every remaining character and story item. Begin with the horizon and sky in each reach, including the Herald’s perch, then work from the tree population and canopy openings down through the trunks, floor, grass, roots, stones, bones and shelters. Judge the whole composition against the painted folds of the Herald, Gorrik and the moth. Review ordinary campaign frames and walks in both directions in every reach, as well as views up, down and sideways. Revisit each weak stretch in motion before moving on to the queued cast and story work. The intended finish is for an ordinary frame from any angle to belong in the same painted artbook.
+
+
 ## Continuation checkpoint — 2026-11-22
 
 Latest continuation: pushed `c9f2a64` (spell light reaches painted surfaces; traveling fire and magic)

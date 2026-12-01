@@ -1,3 +1,4 @@
+import { wandererArrival as NAME } from './wandererArrival.ts';
 import * as THREE from 'three';
 import { BRAMBLE_GOBLIN, LANTERN_WRAITH } from '../world/characters/spirits.ts';
 import { GLOOM_MOTH } from '../world/characters/creatures.ts';
@@ -441,42 +442,6 @@ const GRAEL_FALL: Script = {
 
 /* ═══════════════════════════════════ VISIONS OF THE WARDEN ═══════════════════════════════════ */
 
-const NAME: Script = {
-  id: 'name', region: 'deeps', duration: 21, mood: 'deeps', memory: true,
-  camera: [
-    { t: 0, p: G(0, 2.2, 14), l: G(0, 3, 6), fov: 46 },
-    { t: 9, p: G(0, 2.4, 12), l: G(0, 3, 0), fov: 50 },
-    { t: 21, p: G(0, 2.6, 9), l: G(0, 3.4, -6), fov: 52 },
-  ],
-  lines: [
-    { at: 2, until: 6, text: 'Before it rose, the Star-Heart whispered.', kind: 'caption' },
-    { at: 7, until: 10.2, text: '“The Wanderer.”', kind: 'whisper' },
-    { at: 11, until: 15, text: 'He came here on a morning when every lantern-flower burned.', kind: 'caption' },
-    { at: 15.5, until: 20, text: 'The forest gave him a home. He never left.', kind: 'caption' },
-  ],
-  build(s) {
-    const w = s.actor('warden', WARDEN, 0, -6, 0, 0, 0.4);
-    w.group.scale.setScalar(0.55);
-    const star = s.lumen('#ffe7a3', 1.4);
-    const motes = ['#ffd27a', '#9fe8ff', '#ffb3e6', '#d4ff9a', '#ffffff', '#ffcf7a', '#bfe3ff'].map((c) => s.lumen(c, 0.3));
-    (s as Shot & { nm?: unknown }).nm = { star, motes };
-  },
-  tick(s, t) {
-    const { star, motes } = (s as Shot & { nm: { star: ReturnType<Shot['lumen']>; motes: Array<ReturnType<Shot['lumen']>> } }).nm;
-    star.place(v(G(Math.sin(t * 0.5) * 0.3, 2.8 + Math.sin(t) * 0.15, 8)));
-    star.sprite.material.opacity = 1 - smooth(8, 11, t) * 0.7;
-    const w = s.get('warden');
-    w.u.uExposure.value = smooth(6, 10, t) * 1.3;
-    w.overrides.dissolve = 1 - smooth(6, 10, t);
-    motes.forEach((m, i) => {
-      const a = t * 0.6 + i * (TAU / motes.length);
-      m.place(v(G(Math.cos(a) * 2.6, 1.5 + Math.sin(t * 1.3 + i) * 0.8 + i * 0.25, -6 + Math.sin(a) * 2)));
-      m.sprite.material.opacity = smooth(8, 11, t);
-    });
-    s.stage.illuminate(0, v(G(0, 3, -5)), new THREE.Color('#ffe2b0'), smooth(7, 11, t) * 1.6, 10);
-  },
-};
-
 const WARDEN_SCENE: Script = {
   id: 'warden', region: 'edge', duration: 31, mood: 'edge', toMood: { mood: 'throne', at: 8, seconds: 18 },
   camera: [
@@ -702,7 +667,7 @@ const ENDING: Script = {
   camera: [
     { t: 0, p: G(0, 1.8, 2), l: G(0, 5, -12), fov: 50 },
     { t: 10, p: G(0, 2.6, 8), l: G(0, 9, -12), fov: 58 },
-    { t: 18, p: G(-6, 2.2, 4), l: G(0, 1.6, -6), fov: 52 },
+    { t: 15.6, p: G(1.65, 3.45, -7.0), l: G(0, 3.62, -11), fov: 42 },
     { t: 28, p: G(3.6, 1.3, -1.5), l: G(0, 0.8, -7.5), fov: 46 },
     { t: 38, p: G(0, 6.5, 14), l: G(0, 2, -14), fov: 58 },
     { t: 48, p: G(0, 7.5, 18), l: G(0, 3, -16), fov: 60 },
@@ -753,6 +718,18 @@ const ENDING: Script = {
     king.overrides.flash = 0.3 * smooth(4, 9, t) * (1 + Math.sin(t * 12) * 0.3);
     king.u.uFlashColor.value.set('#ffe7a3');
     s.afterPose=()=>{
+      if(t>=12 && t<=20){
+        // Seen again as the man at the crossing. Hang the alder face by its
+        // leather tie from his fingers as he bows under its former weight.
+        const man=s.get('warden'), head=man.bones.head, mask=man.bones.alderMask;
+        const grip=man.bones.digit1R.getWorldPosition(new THREE.Vector3());
+        const turn=man.group.getWorldQuaternion(new THREE.Quaternion()).multiply(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(1.12,.08,.16+.07*Math.sin(t*2))));
+        const tie=new THREE.Vector3(0,.195,-.846).multiplyScalar(man.group.scale.y).applyQuaternion(turn);
+        mask.position.copy(head.worldToLocal(grip.sub(tie)));
+        mask.quaternion.copy(head.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(turn));
+        mask.updateWorldMatrix(false,true);
+      }
       const heart=king.bones.chest.localToWorld(new THREE.Vector3(0,-.14,.67));
       if (t > 9 && t < 9.2) { s.stage.flash('#fff6d8', 0.9); s.stage.shake(0.6); }
       lights.forEach(({ l, dir }, i) => {

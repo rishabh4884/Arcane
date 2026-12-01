@@ -1,7 +1,7 @@
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 import { fieldFlowerGeometry, petalGeometry } from './botany.ts';
-import { UNLIT_KING, WARDEN_LOOK, buildRegal } from '../world/characters/bosses.ts';
+import { buildTraveller } from './wanderer.ts';
 import { ellipsoid, lathe, tube, type Body, type V3 } from '../world/rig/Body.ts';
 import { Sculpt } from '../world/rig/Sculpt.ts';
 import type { Design } from '../world/rig/Character.ts';
@@ -120,12 +120,18 @@ export const KINDLER_HANDS: Design = {
 /* ═════════════════════════════════ THE WARDEN ═════════════════════════════════ */
 
 export const WARDEN: Design = {
-  ...UNLIT_KING,
+  height:8.72,radius:1.14,cloth:[.22,5.8,0,.34],turnRate:2.5,stride:3.65,pace:1.75,mist:.62,
+  castBone:'handR',coreBone:'chest',stiffness:{cape1:6,cape2:4.8,head:9,neck:11,handL:18,handR:18},
   kind: 'warden', name: 'The Wanderer', eye: '#ffe9b8', eyeAngry: '#ffffff', edge: '#fff2c8',
-  build(b: Body) { buildRegal(b, WARDEN_LOOK); },
+  build:buildTraveller,
   animate(a: Anim) {
     biped(a,{stride:0.55,knee:0.66,bob:0.056,sway:0.046,lean:0.068,arm:0.42,elbow:-0.34});
-    idleLife(a,0.85); lookAt(a,0.88); blink(a,4.1);
+    idleLife(a,.66);lookAt(a,.82);
+    const blinkTime=(a.t+a.seed*.6)%4.3;
+    const blink=Math.exp(-Math.pow((blinkTime-.21)/.075,2));
+    a.rig.scl('eyeL',0,-.93*blink,0).scl('eyeR',0,-.93*blink,0)
+      .rot('browL',0,0,-.045*Math.sin(a.t*.69)).rot('browR',0,0,.036*Math.sin(a.t*.79))
+      .pos('smile',0,.004*Math.sin(a.t*.7),0);
     const offer = a.pose === 'windup' ? smooth(0,1,a.progress) : 0;
     a.rig.rot('cape1',a.fwd*a.move*0.18-a.swayF*0.36,0,a.swayS*0.23)
       .rot('cape2',Math.sin(a.phase-0.68)*a.move*0.09-a.swayF*0.21)
