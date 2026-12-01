@@ -1,3 +1,4 @@
+import { patchedShelter } from './goblinCamp.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { drownedChapel, heraldPerch } from './landmarkArt.ts';
@@ -622,25 +623,11 @@ export class Regions {
         break;
       }
       case 'market': {
-        const posts: THREE.BufferGeometry[] = [], awnings: THREE.BufferGeometry[] = [];
-        for (const [x, z, a] of [[-11, -8, 0.5], [12, -6, -0.6], [-13, -18, 0.9], [13, -19, -0.9], [-6, -27, 0.2], [7, -28, -0.2]] as const) {
-          const y = ground(x, z);
-          const g = new THREE.Group();
-          for (const [dx, dz] of [[-1.2, -0.8], [1.2, -0.8], [-1.2, 0.8], [1.2, 0.8]]) posts.push(plain(new THREE.CylinderGeometry(0.06, 0.07, 2.4, 6).translate(dx, 1.2, dz).rotateY(a).translate(x, y, z)));
-          posts.push(plain(new THREE.BoxGeometry(2.4, 0.08, 1.4).translate(0, 0.9, 0).rotateY(a).translate(x, y, z)));
-          const aw = new THREE.PlaneGeometry(2.8, 2, 8, 4).rotateX(-Math.PI / 2 + 0.25);
-          const ap = aw.attributes.position as THREE.BufferAttribute;
-          for (let i = 0; i < ap.count; i++) ap.setY(i, ap.getY(i) - Math.sin((ap.getX(i) / 2.8 + 0.5) * Math.PI) * 0.12 + (fbm3(ap.getX(i) * 3, 0, ap.getZ(i) * 3) - 0.5) * 0.1);
-          aw.translate(0, 2.45, 0).rotateY(a).translate(x, y, z);
-          awnings.push(plain(aw));
-          const l = hangingLantern(0.6);
-          l.group.position.set(x, y + 2.3, z);
-          l.set(0.05);
-          g.add(l.group);
-          this.add(g);
-        }
-        this.merged(posts, wood);
-        this.merged(awnings, cloth);
+        const sites=[[-11,-8,.50],[12,-6,-.62],[-13,-18,.94],[13,-19,-.87],[-6,-27,.20],[7,-28,-.18]];
+        sites.forEach(([x,z,yaw],i)=>{
+          const shelter=patchedShelter(x,z,yaw,ground,i);
+          this.add(shelter.group);this.animated.push(shelter.update);
+        });
         break;
       }
       case 'warcamp': {
@@ -651,22 +638,25 @@ export class Regions {
           stakes.push(plain(new THREE.ConeGeometry(0.16, 2.6 + rng() * 0.8, 6).translate(0, 1.2, 0).rotateZ((rng() - 0.5) * 0.3).rotateX(-0.35).translate(x, y, z)));
         }
         this.merged(stakes, wood);
-        for (const [x, z] of [[-9, -26], [9, -27], [0, -31]] as const) {
-          const y = ground(x, z);
-          this.merged([tube([[x, y, z], [x, y + 4.5, z]], [0.07, 0.05], { radial: 6 })], wood);
-          const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.2, 6, 10), std('#5b1f1a', { side: THREE.DoubleSide }));
-          banner.position.set(x + 0.62, y + 3.3, z);
-          this.add(banner);
-          const bp = banner.geometry.attributes.position as THREE.BufferAttribute, base = Float32Array.from(bp.array as Float32Array);
-          this.animated.push((t) => { for (let i = 0; i < bp.count; i++) bp.setZ(i, Math.sin(t * 2.2 + base[i * 3] * 3 + base[i * 3 + 1]) * 0.12 * (base[i * 3] + 0.6)); bp.needsUpdate = true; });
-        }
+        [[-3.9,-23.7,.64],[4.2,-24,-.86],[-.9,-29,.15]].forEach(([x,z,yaw],i)=>{
+          const shelter=patchedShelter(x,z,yaw,ground,i+1);
+          this.add(shelter.group);this.animated.push(shelter.update);
+        });
         // A bonfire throwing sparks.
         const fx = 0, fz = -22, fy = ground(fx, fz);
         this.merged(Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI; return tube([[fx + Math.cos(a) * 1, fy + 0.1, fz + Math.sin(a) * 1], [fx - Math.cos(a) * 1, fy + 0.25, fz - Math.sin(a) * 1]], [0.12, 0.1], { radial: 6 }); }), std('#2a1d14'));
-        const fire = glowSprite('#ff9a4a', 2.6, undefined, 0.8);
-        fire.position.set(fx, fy + 0.9, fz);
+        const flames=new THREE.Group();
+        for(let i=0;i<4;i++){
+          const a=i*2.37,dx=Math.cos(a)*.28,dz=Math.sin(a)*.24;
+          const f=new THREE.Mesh(tube([[dx,-.04,dz],[dx*.65,.20,dz*.48],[dx+.06,.40,dz-.04],[dx-.04,.53+i*.05,dz+.05]],
+            [.12,.125,.064,.004],{segments:10,radial:7}),new THREE.MeshBasicMaterial({color:i%2?'#e79452':'#b96136'}));
+          flames.add(f);
+        }
+        flames.position.set(fx,fy+.20,fz);this.add(flames);
+        const fire = glowSprite('#ff9a4a', 1.4, undefined, 0.25);
+        fire.position.set(fx,fy+.45,fz);
         this.add(fire);
-        this.animated.push((t) => { fire.material.opacity = 0.65 + Math.sin(t * 13) * 0.1 + Math.sin(t * 7.3) * 0.08; });
+        this.animated.push((t) => { fire.material.opacity=.21+.036*Math.sin(t*8);flames.children.forEach((f,i)=>{f.scale.y=.86+.14*Math.sin(t*7+i);f.rotation.z=.08*Math.sin(t*4+i);}); });
         this.emitter(30, (r) => this.landmarkParticle({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
         break;
       }
@@ -887,48 +877,103 @@ export class Regions {
 
   private webs(rng: () => number, count: number, ground: typeof terrainHeight): void {
     const boughs:THREE.BufferGeometry[]=[];
-    const positions: number[] = [], leads:number[]=[],remnants:number[]=[];
-    for (let w = 0; w < count; w++) {
-      const c = ringPoint(rng, 8, 22, false, ground), r = 1.5 + rng() * 2;
-      const cy = c.y + 3 + rng() * 4, a0 = rng() * 6, face = Math.atan2(-c.x, 17 - c.z);
-      const pt = (a: number, rr: number) => new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), face).add(new THREE.Vector3(c.x, cy, c.z));
-      // The two upper hauling lines pull against forked deadwood. Two low
-      // guy lines put the web under tension and sag slightly to the soil.
-      for(const side of [-1,1]){
-        const spoke=Array.from({length:12},(_,j)=>a0+j*Math.PI/6)
-          .reduce((best,a)=>side*Math.cos(a)+.48*Math.sin(a)>side*Math.cos(best)+.48*Math.sin(best)?a:best,a0);
-        const edge=pt(spoke,r), tip=pt(spoke,r*(1.29+.09*Math.sin(w)));
-        const dx=side*Math.cos(face), dz=-side*Math.sin(face);
-        const foot:V3=[tip.x+dx*.58,ground(tip.x+dx*.58,tip.z+dz*.58)-.12,tip.z+dz*.58];
-        const fork:V3=[tip.x+dx*.44,tip.y-.71,tip.z+dz*.44];
-        boughs.push(tube([foot,[foot[0]-dx*.28,(foot[1]+fork[1])*.5,foot[2]+.16],fork,[tip.x,tip.y,tip.z]],
-          [.14,.109,.067,.014],{radial:6,segments:12}));
-        boughs.push(tube([fork,[tip.x+dx*.57,tip.y+.28,tip.z+dz*.64]], [.062,.009],{radial:5}));
-        const guy=w===0?leads:w===1?remnants:positions;
-        guy.push(edge.x,edge.y,edge.z,tip.x,tip.y,tip.z);
-        if(w<2){
-          const sag=new THREE.Vector3(c.x,cy-r*(w===0?.18:.72),c.z+.13);
-          guy.push(edge.x,edge.y,edge.z,sag.x,sag.y,sag.z);
-        }
-        const low=pt(spoke+Math.PI,r),gx=low.x-dx*.53,gz=low.z-dz*.53;
-        guy.push(low.x,low.y,low.z,gx,ground(gx,gz)+.02,gz);
+    const layer=()=>({xyz:[] as number[],flex:[] as number[],color:[] as number[]});
+    const silk=[layer(),layer(),layer()];
+    for(let w=0;w<count;w++){
+      const c=ringPoint(rng,8,22,false,ground),r=1.6+rng()*1.65,cy=c.y+2.8+rng()*2.2;
+      const bearing=Math.atan2(-c.x,17-c.z)+(rng()-.5)*1.7;
+      const right=new THREE.Vector3(Math.cos(bearing),0,-Math.sin(bearing));
+      const back=new THREE.Vector3(Math.sin(bearing),0,Math.cos(bearing));
+      const point=(x:number,y:number,z:number)=>new THREE.Vector3(c.x,cy,c.z)
+        .addScaledVector(right,r*x).addScaledVector(back,r*z).add(new THREE.Vector3(0,r*y,0));
+      const span=[point(-1.23,.83,-.12),point(.91,.58,.16),point(.74,-.62,.54),point(-.93,-.79,-.21)];
+      // The upper two stays meet the tips of actual forked, rooted deadwood.
+      // The lower stays turn back to the bark partway down those same stems.
+      for(const [j,lower] of [[0,3],[1,2]]){
+        const tip=span[j],low=span[lower],foot=low.clone().addScaledVector(right,(j?1:-1)*.42);
+        foot.y=ground(foot.x,foot.z)-.11;
+        const fork=low.clone().lerp(tip,.72),stub=fork.clone().addScaledVector(right,(j?1:-1)*.51);
+        stub.y+=.37;
+        const v=(p:THREE.Vector3):V3=>[p.x,p.y,p.z];
+        boughs.push(tube([v(foot),v(low),v(fork),v(tip)],[.18,.134,.078,.025],{radial:7,segments:13}),
+          tube([v(fork),v(stub)],[.069,.014],{radial:6}));
       }
-      for (let s = 0; s < 12; s++) { const a = a0 + (s / 12) * Math.PI * 2; const p0 = pt(a, 0), p1 = pt(a, r); positions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z); }
-      for (let ring = 1; ring < 9; ring++) for (let s = 0; s < 12; s++) {
-        const a1 = a0 + (s / 12) * Math.PI * 2, a2 = a0 + ((s + 1) / 12) * Math.PI * 2, rr = (ring / 9) * r;
-        const p1 = pt(a1, rr), p2 = pt(a2, rr * 1.02);
-        positions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+      const dest=silk[w===0?1:w===1?2:0];
+      type Knot={p:THREE.Vector3;flex:number};
+      const knot=(p:THREE.Vector3,flex=0):Knot=>({p,flex});
+      const write=(v:Knot,tint:number)=>{
+        dest.xyz.push(v.p.x,v.p.y,v.p.z);dest.flex.push(v.flex);
+        dest.color.push(.38*tint,.48*tint,.54*tint);
+      };
+      const curve=(a:Knot,b:Knot,sag:number,slack:number)=>{
+        const segments=5;let previous=a;
+        const tint=.63+.37*rng();
+        for(let i=1;i<=segments;i++){
+          const u=i/segments,bow=4*u*(1-u),p=a.p.clone().lerp(b.p,u);
+          p.y-=sag*bow;p.addScaledVector(back,sag*.19*bow);
+          const next=knot(p,a.flex*(1-u)+b.flex*u+slack*bow);
+          write(previous,tint);write(next,tint);previous=next;
+        }
+      };
+      const frame=span.map(p=>knot(p)),hub=knot(point(-.22+rng()*.34,-.13,.04),.23);
+      const perimeter:Knot[]=[];
+      for(let j=0;j<4;j++){
+        const a=frame[j],b=frame[(j+1)%4],pieces=j%2?2:3;
+        for(let k=0;k<pieces;k++){
+          const t=k/pieces,bow=4*t*(1-t);
+          const p=a.p.clone().lerp(b.p,t);p.y-=r*.15*bow;
+          perimeter.push(knot(p,.19*bow));
+        }
+      }
+      if(w===0){curve(frame[0],frame[1],r*.21,.16);curve(frame[1],hub,r*.19,.32);continue;}
+      if(w===1){
+        for(const j of [0,1,3]){
+          const end=knot(frame[j].p.clone().lerp(hub.p,.22+rng()*.22),.77);
+          end.p.y-=r*(.25+rng()*.58);curve(frame[j],end,r*.07,.22);
+        }
+        continue;
+      }
+      perimeter.forEach((edge,i)=>{
+        curve(edge,perimeter[(i+1)%perimeter.length],.034*r,.04);
+        curve(hub,edge,.017*r,.04);
+      });
+      // Incomplete turns of a capture spiral. Endpoints share the radial's
+      // flex and resting sag. The belly of a slack line has more freedom.
+      const loops=4+Math.floor(rng()*3),n=perimeter.length;
+      const onRay=(i:number,u:number)=>{
+        const edge=perimeter[i%n],p=hub.p.clone().lerp(edge.p,u);
+        const bow=4*u*(1-u);p.y-=.017*r*bow;
+        return knot(p,hub.flex*(1-u)+edge.flex*u+.04*bow);
+      };
+      let last=onRay(0,.09);
+      for(let j=1;j<loops*n;j++){
+        const u=.09+.80*j/(loops*n)+.023*Math.sin(j*1.7);
+        const next=onRay(j,u);
+        if(!(u>.56&&j%n>1&&j%n<4)&&rng()>.045)
+          curve(last,next,r*(.019+.053*u),.06+.12*u);
+        last=next;
       }
     }
-    this.merged(boughs,std('#594a3c'));
-    const strands=(points:number[],name:string)=>{
-      const g=new THREE.BufferGeometry();
-      g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-      const mat=new THREE.LineBasicMaterial({color:'#d8dce4',transparent:true,opacity:.35,depthWrite:false});
-      const lines=new THREE.LineSegments(g,mat);lines.name=name;this.add(lines);
-      return mat;
-    };
-    this.nurserySilk={lattice:strands(positions,'Nursery webs'),leads:strands(leads,'Approach silk'),remnants:strands(remnants,'Torn silk')};
+    this.merged(boughs,std('#554637'));
+    const strands=silk.map((layer,i)=>{
+      const geometry=new THREE.BufferGeometry(),positions=new THREE.Float32BufferAttribute(layer.xyz,3);
+      geometry.setAttribute('position',positions);
+      geometry.setAttribute('color',new THREE.Float32BufferAttribute(layer.color,3));
+      const material=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
+      const lines=new THREE.LineSegments(geometry,material);lines.name=['Nursery webs','Approach silk','Torn silk'][i];this.add(lines);
+      const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+      this.animated.push(t=>{
+        if(!material.opacity||reduced?.matches)return;
+        for(let j=0;j<positions.count;j++){
+          const k=j*3,x=layer.xyz[k],y=layer.xyz[k+1],z=layer.xyz[k+2],f=layer.flex[j];
+          const gust=Math.sin(t*1.21-x*.36-z*.22)*.086+Math.sin(t*.61+y*.56)*.031;
+          positions.setXYZ(j,x+gust*f,y+.28*gust*f,z+.83*gust*f);
+        }
+        positions.needsUpdate=true;
+      });
+      return material;
+    });
+    this.nurserySilk={lattice:strands[0],leads:strands[1],remnants:strands[2]};
     this.setNurserySilk(0);
   }
 }

@@ -5,7 +5,7 @@ import { tube, type V3 } from './rig/Body.ts';
 type Ground = (x:number,z:number)=>number;
 
 /** Batch the painted cuts of a landmark, keeping their individual colours and normals. */
-class Paint {
+export class Paint {
   private parts: THREE.BufferGeometry[] = [];
   add(geometry:THREE.BufferGeometry, pigment:string, wetLine?:number):void {
     const g=geometry.index ? geometry.toNonIndexed() : geometry;

@@ -90,3 +90,20 @@ The Herald stays faceless, including when he looks up at the stars and makes his
 A 712-frame round trip through all 48 checkpoints at 800 × 450 exposed three long frames on the chapter boundaries. The throne built 66 ms of birches and standing stones before discarding them. The first approach to the coils took 42 ms to construct their mesh. After the geometry work moved behind loading, a 67 ms stall still recurred on entry to each new chapter. The renderer was uploading a 3072 × 1536 painting even though the travelling ground was shading entirely from its own surface colours.
 
 The trail now reuses its prepared landmarks and chapter dressing. A region painting is requested when a projected cutscene needs it. The matching round trip had a 16.8 ms 99th-percentile frame interval, down from 33.3 ms in the original capture. Landmark visibility matched on both legs. These timings describe local headless Chrome on the Mac.
+
+
+## December woodland and performance review
+
+The settled meteor beside the Bramble Goblin has a tan, mottled face divided into many fine cracks. The goblin's cheek, ears and sleeves read at the same distance in a few broad values. Compare the star after the vapor clears, at the Edge and in the Fen, then during descent. For Cerberus, inspect the forepaw taking load, the staggered howl and the point at which a fleeing creature is caught. Test the order of both secrets and their aftermath separately.
+
+The oak beside the same goblin has rounded upper masses and visible stubs beneath the canopy. Its roots meet a straight-edged patch of path at a grazing angle. Check the support and overlap from below and in reverse. Trace the terrain mesh against the player and trail elevations before painting the tread. The near plants currently use an unlit material, and ordinary wind never reaches them. Check their bases, tip arcs, color and spell response in still and moving views.
+
+The market awnings and Gorrik's hearth need supports, cloth tension and signs of an exhausted food supply. The nursery's uniform polygonal rings need supports, changing depth, broken silk and gravity. Check both from the path and from the side. Revisit the Herald's seat contact and lower chin, Gorrik's grip and prop handoff, Grael's flower in the palm, Tuck's gestures, and the distinction between the human Wanderer and the Hollow in their actual shots. Preserve the cast's clean render while making these changes.
+
+### Release checkpoint
+
+The isolated soil view identified the angular tear as the separate path mesh intersecting the raised terrain. The playable path now samples the route on the ground surface. The foreground oak has a modeled storm wound and a load-bearing collar. Compare the same fork from below and from the side when revisiting bark. A foreground walk under a real lamp confirmed that the moving character and soil receive the same warm light. In the 800 × 450 test window, the walking median was 33.3 ms and p95 was 34.3 ms. The idle window also ran at 33.3 ms. Higher-refresh performance still needs a separate measurement.
+
+The market shelters now stand on forked supports with tied, repaired cloth. Gorrik's hunger memory uses the same camp construction. A forward and reverse traversal found nursery silk at checkpoints 32–34 only. The meteor keeps its split sculpt. Distinct fronts and slower ground-hugging pools carry its violet vapor. Both secret invocation orders preserved immunity and fissure traversal.
+
+At the requested usage reserve, finish release verification before starting another character rebuild. The next performance work is Gorrik's visible grip and physical club drop across the live killing blow, the Herald's seated contact and softer shadowed chin, the early Wanderer's human face and discovery of the mask, and the Hollow's neck. Review the Rootbound's healed bark, Grael's flower, Tuck's acting and foreground stones and bone beds against the same character-and-environment close-ups. The first goblin encounter also needs a sightline check from behind its near trunk. Preserve the death-to-reward handoffs during each change.

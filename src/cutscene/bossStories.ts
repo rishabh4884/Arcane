@@ -1,3 +1,4 @@
+import {patchedShelter} from '../world/goblinCamp.ts';
 import type { Character } from '../world/rig/Character.ts';
 import * as THREE from 'three';
 import { FENWYRM, GORRIK, GRAEL, HOLLOW_STAG, PALE_HERALD, UNLIT_KING, WIDOW, EGG } from '../world/characters/bosses.ts';
@@ -258,6 +259,7 @@ const fenwyrmFall: Script = {
   },
 };
 
+const hungerCamp=new WeakMap<Shot,ReturnType<typeof patchedShelter>>();
 const emptyBowls: Script = {
   id: 'empty-bowls', region: 'edge', mood: 'edge', memory: true, duration: 13,
   camera: [{ t: 0, p: G(2.6, 1.2, -4.2), l: G(0, 0.68, -8), fov: 52 },
@@ -269,6 +271,8 @@ const emptyBowls: Script = {
     { at: 9.8, until: 12.8, kind: 'caption', text: 'He waits until they turn away to lick the spoon.' },
   ],
   build(s) {
+    const camp=patchedShelter(-1.82,-10.82,.30,(x,z)=>s.at(x,z).y,1);
+    s.add(camp.group);hungerCamp.set(s,camp);
     s.actor('chief', GORRIK, -1.35, -8.4, 0.9).group.scale.setScalar(0.8);
     const clay = new THREE.MeshStandardMaterial({color: '#895a46', roughness: 1, side: THREE.DoubleSide});
     for (let i = 0; i < 3; i++) {
@@ -279,6 +283,7 @@ const emptyBowls: Script = {
     }
   },
   tick(s,t) {
+    hungerCamp.get(s)?.update(t);
     s.act('chief','idle');
     const give = bump(4.2,9.1,t), taste = smooth(9.6,11.7,t);
     s.actors.get('chief')!.input.extra = ({rig}) => rig.rot('spine',0.41 + give * 0.26)
