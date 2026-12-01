@@ -1087,13 +1087,34 @@ export function buildRegal(b: Body, look: RegalLook): void {
       s.chain([[-0.55, 5.85, 0.95], [0, 5.75, 1.08], [0.55, 5.85, 0.95]], [0.03, 0.04, 0.03], { ...root, blend: 0.06 });
 
     }
+    if(living){
+      // Under the mask, two old sapwood tendons pull from the breastbone to
+      // the mastoids. The wider nape takes the weight of the antlers.
+      const throat=new Sculpt();
+      const wood={color:'#716a5b',shade:'#3e3833',surface:'bark' as const,relief:0,blend:.08,bones:['chest','neck','head']};
+      throat.blob([0,7.17,.16],[.49,.27,.34],wood);
+      throat.chain([[0,7.18,.19],[0,7.44,.25],[0,7.69,.30],[0,8.06,.33]],
+        [.34,.246,.204,.233],wood);
+      for(const side of [-1,1]){
+        throat.chain([[side*.63,7.19,-.07],[side*.34,7.38,-.01],[side*.19,7.66,.08],[side*.18,7.99,.19]],
+          [.11,.13,.105,.095],{...wood,color:'#625e55',blend:.12});
+        throat.chain([[side*.17,7.18,.49],[side*.13,7.40,.49],[side*.16,7.60,.46],[side*.23,7.85,.40]],
+          [.068,.066,.062,.059],{...wood,color:'#9d9078',blend:.052});
+      }
+      b.sculpted(throat,.024,(p,col)=>{
+        const fold=Math.exp(-Math.pow((p.y-7.41+.42*Math.abs(p.x))/.102,2));
+        const tendon=Math.exp(-Math.pow((Math.abs(p.x)-.16-.09*(p.y-7.4))/.045,2));
+        const plane=THREE.MathUtils.smoothstep(p.z,.27,.48);
+        col.multiplyScalar(.96-.23*fold+.30*tendon*plane);
+      });
+    }
     // ── The face: a long mask of bark, carved in planes, the stolen light leaking from its cracks. ──
     const h = new Sculpt();
     const bark = { color: KING_BARK, shade: '#2a2019', surface: 'bark' as const, relief: 0.007, reliefFreq: 26, stretch: 0.28, bones: ['head'] as string[] };
     // Long and gaunt, like the skull of a deer: a narrow face, ridges for brow, cheekbone and jaw
     // that sweep back toward where ears would be, the flesh between them sunken.
-    h.blob([0, 8.16, 0.36], [0.27, 0.38, 0.3], { ...bark, blend: 0 });
-    h.blob([0, 7.92, 0.6], [0.2, 0.5, 0.2], { ...bark, blend: 0.12 });
+    h.blob([0, 8.16, 0.36], living ? [.322,.423,.322] : [0.27, 0.38, 0.3], { ...bark, blend: 0 });
+    h.blob([0, 7.92, 0.6], living ? [.226,.52,.21] : [0.2, 0.5, 0.2], { ...bark, blend: 0.12 });
     h.blob([0, 8.3, 0.62], [0.22, 0.16, 0.16], { ...bark, blend: 0.1 });
     for (const x of [1, -1]) {
       h.cone([x * 0.02, 8.17, 0.82], [x * 0.25, 8.25, 0.64], 0.044, 0.026, { ...bark, blend: 0.085 });
@@ -1127,8 +1148,8 @@ export function buildRegal(b: Body, look: RegalLook): void {
       b.part(tube(deep, deep.map((_p, i) => c.r * 0.45 * (1 - i / deep.length * 0.6)), { radial: 5, segments: deep.length * 4 }), { color: '#ffd27a', surface: 'glow', glow: 0.45, bones: ['head'] });
     }
     for (const x of [1, -1]) {
-      b.part(ellipsoid([x * 0.1, 8.078, 0.75], [0.05, 0.034, 0.03]), { color: '#050304', surface: 'dark', bones: ['head'] });
-      b.part(ellipsoid([x * 0.1, 8.075, 0.775], [0.022, 0.017, 0.014]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes'] });
+      b.part(ellipsoid([x * 0.1, 8.078, living?.807:.75], [0.05, 0.034, 0.03]), { color: '#050304', surface: 'dark', bones: ['head'] });
+      b.part(ellipsoid([x * 0.1, 8.075, living?.835:.775], [0.022, 0.017, 0.014]), { color: '#ffffff', surface: 'glow', glow: 1, bones: ['eyes'] });
     }
     // A beard of rootlets hangs from the jaw onto the chest.
     for (let i = 0; living && i < 11; i++) {
