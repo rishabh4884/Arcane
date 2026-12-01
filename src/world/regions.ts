@@ -1,4 +1,4 @@
-import { patchedShelter } from './goblinCamp.ts';
+import { cookyard, patchedShelter } from './goblinCamp.ts';
 import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
@@ -632,25 +632,18 @@ export class Regions {
         break;
       }
       case 'warcamp': {
-        const stakes: THREE.BufferGeometry[] = [];
-        for (let i = 0; i < 40; i++) {
-          const a = -Math.PI * 0.85 + (i / 39) * Math.PI * 0.7, r = 22;
-          const x = Math.cos(a) * r, z = -12 + Math.sin(a) * r, y = ground(x, z);
-          stakes.push(plain(new THREE.ConeGeometry(0.16, 2.6 + rng() * 0.8, 6).translate(0, 1.2, 0).rotateZ((rng() - 0.5) * 0.3).rotateX(-0.35).translate(x, y, z)));
-        }
-        this.merged(stakes, wood);
-        [[-3.9,-23.7,.64],[4.2,-24,-.86],[-.9,-29,.15]].forEach(([x,z,yaw],i)=>{
+        this.add(cookyard(ground,rng));
+        [[-4.7,-23.4,.91],[4.65,-26.4,-1.04],[-2.4,-31.0,.20]].forEach(([x,z,yaw],i)=>{
           const shelter=patchedShelter(x,z,yaw,ground,i+1);
           this.add(shelter.group);this.animated.push(shelter.update);
         });
         // A bonfire throwing sparks.
         const fx = 0, fz = -22, fy = ground(fx, fz);
-        this.merged(Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI; return tube([[fx + Math.cos(a) * 1, fy + 0.1, fz + Math.sin(a) * 1], [fx - Math.cos(a) * 1, fy + 0.25, fz - Math.sin(a) * 1]], [0.12, 0.1], { radial: 6 }); }), std('#2a1d14'));
         const flames=new THREE.Group();
         for(let i=0;i<4;i++){
           const a=i*2.37,dx=Math.cos(a)*.28,dz=Math.sin(a)*.24;
           const f=new THREE.Mesh(tube([[dx,-.04,dz],[dx*.65,.20,dz*.48],[dx+.06,.40,dz-.04],[dx-.04,.53+i*.05,dz+.05]],
-            [.12,.125,.064,.004],{segments:10,radial:7}),new THREE.MeshBasicMaterial({color:i%2?'#e79452':'#b96136'}));
+            [.12,.125,.064,.004],{segments:10,radial:7}),new THREE.MeshStandardMaterial({color:i%2?'#d97739':'#ac4623',emissive:i%2?'#ffbd69':'#ef742c',emissiveIntensity:.84,roughness:1}));
           flames.add(f);
         }
         flames.position.set(fx,fy+.20,fz);this.add(flames);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
-import { trailFrame } from './journeyFrame.ts';
+import { trailFrame, cookingFire, yardRadius } from './journeyFrame.ts';
 import { soilSurface } from './woodlandLayout.ts';
 import { INK } from './render/InkPaint.ts';
 import { CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
@@ -92,7 +92,16 @@ export function trailPlants() {
     const p=(i+rng()*.8)/950, level=LEVELS[Math.round(p*(LEVELS.length-1))];
     const frame=trailFrame(p), side=rng()<.5?-1:1;
     const bank=(1.6+Math.pow(rng(),1.5)*4.8)*side;
-    const x=frame.x+Math.cos(frame.heading)*bank,z=frame.z+Math.sin(frame.heading)*bank,y=ground(x,z)-.013;
+    let x=frame.x+Math.cos(frame.heading)*bank,z=frame.z+Math.sin(frame.heading)*bank;
+    const radius=yardRadius(x,z);
+    if(radius<1.18){
+      // Cold, sheltered banks collect the growth pushed out of the gathering space.
+      const dx=x-cookingFire.x,dz=z-cookingFire.z, bearing=Math.atan2(dz,dx);
+      const bankAngle=bearing+.27*Math.sin(bearing*4);
+      x=cookingFire.x+Math.cos(bankAngle)*(4.85+.45*Math.sin(i));
+      z=cookingFire.z+Math.sin(bankAngle)*(4.63+.44*Math.cos(i));
+    }
+    const y=ground(x,z)-.013;
     const key=Math.floor(x/16)+','+Math.floor(z/16);
     let patch=patches.get(key);
     if(!patch){patch={vertices:[],colors:[]};patches.set(key,patch);}

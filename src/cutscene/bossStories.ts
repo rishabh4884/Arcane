@@ -299,21 +299,21 @@ const fenwyrmFall: Script = {
 const hungerCamp=new WeakMap<Shot,ReturnType<typeof patchedShelter>>();
 const emptyBowls: Script = {
   id: 'empty-bowls', region: 'edge', mood: 'edge', memory: true, duration: 13,
-  camera: [{ t: 0, p: G(2.6, 1.2, -4.2), l: G(0, 0.68, -8), fov: 52 },
-    { t: 7, p: G(1.6, 1.05, -4.8), l: G(-0.4, 0.76, -8), fov: 48 },
-    { t: 13, p: G(1.1, 1.2, -4.5), l: G(-0.9, 1.4, -8), fov: 52 }],
+  camera: [{ t: 0, p: G(4.25, 1.2, -4.2), l: G(1.65, 0.68, -8), fov: 52 },
+    { t: 7, p: G(3.25, 1.05, -4.8), l: G(1.25, 0.76, -8), fov: 48 },
+    { t: 13, p: G(2.75, 1.2, -4.5), l: G(.75, 1.4, -8), fov: 52 }],
   lines: [
     { at: 1.4, until: 4.6, speaker: 'Bramble child', kind: 'whisper', text: 'If I sleep now, will it be breakfast when I wake up?' },
     { at: 5.4, until: 9.2, speaker: 'Gorrik', kind: 'whisper', text: 'Here. Scrape round the edge. I left you the thick bit.' },
     { at: 9.8, until: 12.8, kind: 'caption', text: 'He waits until they turn away to lick the spoon.' },
   ],
   build(s) {
-    const camp=patchedShelter(-1.82,-10.82,.30,(x,z)=>s.at(x,z).y,1);
+    const camp=patchedShelter(-1.4,-11.7,-.33,(x,z)=>s.at(x,z).y,1);
     s.add(camp.group);hungerCamp.set(s,camp);
-    s.actor('chief', GORRIK, -1.35, -8.4, 0.9).group.scale.setScalar(0.8);
+    s.actor('chief', GORRIK, .30, -8.4, 0.9).group.scale.setScalar(0.8);
     const clay = new THREE.MeshStandardMaterial({color: '#895a46', roughness: 1, side: THREE.DoubleSide});
     for (let i = 0; i < 3; i++) {
-      const x = -0.45 + i * 0.87;
+      const x = 1.20 + i * 0.87;
       s.actor('child' + i, BRAMBLE_GOBLIN, x, -8.1 - 0.28 * i, -0.34 - i * 0.23).group.scale.setScalar(0.65 + i * 0.04);
       const bowl = new THREE.Mesh(new THREE.LatheGeometry([[0.02,0],[0.12,0.01],[0.26,0.14],[0.27,0.17],[0.24,0.16],[0.11,0.04],[0.02,0.03]].map(([r,y]) => new THREE.Vector2(r,y)), 28), clay);
       bowl.position.copy(s.at(x,-7.74 - 0.28 * i)); s.add(bowl);
