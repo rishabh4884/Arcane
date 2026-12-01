@@ -355,7 +355,11 @@ const gorrikFall: Script = {
   },
   tick(s, t) {
     s.get('gorrik').overrides.dissolve = smooth(9,12,t);
-    s.act('gorrik', 'dead', 0.3 + smooth(0, 6, t) * 0.64);
+    s.act('gorrik', 'dead', .39+.11*smooth(0,1.9,t)+.44*smooth(6.3,8.65,t));
+    const speaking=bump(1.85,6.75,t);
+    s.actors.get('gorrik')!.input.extra=({rig})=>rig.rot('head',-.17*speaking,.14*speaking)
+      .rot('jaw',(.12+.085*Math.sin(t*10.5))*speaking)
+      .rot('wristR',-.22*speaking,.29*speaking);
     s.act('hands', 'strike', smooth(6, 9, t));
     s.afterPose=()=>{
       for (const [i, light] of lumens.get(s)!.entries()) {

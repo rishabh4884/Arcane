@@ -4,6 +4,7 @@ import { WispHunt } from '../spells/wispHunt.ts';
 import { WAKE_REACH, WAKE_LOFT, WakeStrip, wakeLift, type WakeDriver } from '../spells/blackthorn.ts';
 import type { LevelDef, WaveGroup } from '../game/campaign.ts';
 import { actBossDialogue, BOSS_DIALOGUE } from '../game/bossDialogue.ts';
+import type { ArrivalSightline } from './arrivalSightline.ts';
 import { soilSurface } from './woodlandLayout.ts';
 import { PAINTED_WORLD } from './authored.ts';
 import { heraldSeatHeight, sitOnAlder } from './characters/heraldSeat.ts';
@@ -45,6 +46,9 @@ interface Actor extends Foe {
   phase: number;
   strafe: number;
   strafeTimer: number;
+  coverCheck:number;
+  inClear:boolean;
+  opening?:THREE.Vector3;
   lastPose: string;
   spikeTarget?: THREE.Vector3;
   warning: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
@@ -190,6 +194,7 @@ export class Encounter {
     private readonly obstacles: readonly Obstacle[],
     private readonly intersectEnvironment: (ray: THREE.Ray, range: number) => number | null,
     private readonly fx: EncounterFx = {},
+    private readonly sight?:ArrivalSightline,
   ) {
     this.group.name = 'Creatures of the Hushwood';
     scene.add(this.group);
@@ -522,8 +527,11 @@ export class Encounter {
     const scaling = kind === 'egg' ? { health: 1, damage: 1, speed: 1 } : elder ? { health: base.health * 1.9, damage: base.damage * 1.3, speed: base.speed * 1.05 } : base;
     const figure = new Character(DESIGNS[kind], Math.random());
     if (elder) { figure.group.scale.setScalar(1.18); figure.overrides.eyes = 2.4; }
-    const position = at?.clone() ?? this.spawnPoint(from, slot, spec.radius, boss);
+    let position = at?.clone() ?? this.spawnPoint(from, slot, spec.radius, boss);
     if (kind === 'herald' && boss && !level?.trial) position.set(-0.66, 0, -10).applyMatrix4(this.placement);
+    if(this.sight && !at && !level?.trial && !(boss && (kind==='herald' || kind==='widow'))){
+      position=this.sight.arrival(position,this.heading,spec.height*figure.group.scale.y,spec.radius,spec.hover??0,boss,this.actors);
+    }
     figure.group.position.copy(position);
     figure.setYaw(Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z));
     figure.awaken(kind === 'herald' && !level?.trial ? 0.12 : boss ? 2.6 : 1.4);
@@ -535,7 +543,7 @@ export class Encounter {
     const actor: Actor = {
       id: this.nextId++, kind, spec, figure, state: new CreatureState(kind, scaling, this.nextId * 7919 + this.generation), boss: spec.rank !== 'normal',
       velocity: new THREE.Vector3(), phase: Math.random() * 10, strafe: Math.random() < 0.5 ? -1 : 1, strafeTimer: 1 + Math.random() * 2,
-      lastPose: 'idle', warning, rush: null, altitude: spec.hover ?? 0, bossPhase: 0, haste: 1, blink: null, removeAt: -1,
+      coverCheck:0,inClear:true,lastPose: 'idle', warning, rush: null, altitude: spec.hover ?? 0, bossPhase: 0, haste: 1, blink: null, removeAt: -1,
       elder, knock: null, anger: 0, stormDrop: 0, wakeTime: 0, wakeHeight: 0, dazzled: 0,
     };
     if ((boss && level?.trial) || kind === 'egg') actor.state.passive = true;
@@ -1037,6 +1045,8 @@ export class Encounter {
       // The King's darkness drains the caster slowly until it lifts or light breaks it.
       this.player.health = Math.max(1, this.player.health - 2.2 * dt);
     }
+    const fallen=this.storyBody?.figure;
+    fallen?.holdFall(dt);
     const club=this.boss?.figure.club;
     if(club?.update(dt,!!this.storyBody))this.fx.events?.emit({type:'club-ground',pan:this.pan(club.root.position)});
     this.updateFlow(dt);
@@ -1154,7 +1164,7 @@ export class Encounter {
       else a.rush = null;
     }
     else if (fighting && a.state.alive && a.state.mobile && a.state.pose === 'walk' && !emerging && !this.level?.trial) {
-      this.steer(a, distance, dx, dz, motionDt, inView);
+      this.steer(a, distance, dx, dz, motionDt, inView,los);
       const speed = Math.hypot(a.velocity.x, a.velocity.z);
       // At a distance, a creature faces where it is going, so its flanking and side-stepping read
       // as movement across the wood; close in, it squares up to the caster and steps sideways.
@@ -1256,6 +1266,14 @@ export class Encounter {
 
   private lineOfSight(a: Actor): boolean {
     const from = this.centre(a, this.scratch2);
+    if(this.sight && this.level && !this.level.trial){
+      if(this.time>=a.coverCheck){
+        a.coverCheck=this.time+.21+.012*(a.id%7);
+        a.inClear=this.sight.clear(from);
+        if(a.inClear)a.opening=undefined;
+      }
+      return a.inClear;
+    }
     this.scratch.copy(this.camera.position).sub(from);
     const distance = this.scratch.length();
     this.ray.set(from, this.scratch.normalize());
@@ -1264,7 +1282,7 @@ export class Encounter {
   }
 
   /** Movement intent for one creature by its role. */
-  private steer(a: Actor, distance: number, dx: number, dz: number, dt: number, inView: boolean): void {
+  private steer(a: Actor, distance: number, dx: number, dz: number, dt: number, inView: boolean,clear:boolean): void {
     const spec = a.spec, p = a.figure.group.position;
     a.strafeTimer -= dt;
     if (a.strafeTimer <= 0) { a.strafe = -a.strafe; a.strafeTimer = 1.4 + Math.random() * 2.4; }
@@ -1298,7 +1316,14 @@ export class Encounter {
       }
     }
     let vx = dx * forward + sideX * lateral, vz = dz * forward + sideZ * lateral;
-    if (!inView) {
+    if(!clear && this.sight && !this.level?.trial && distance<22){
+      if(!a.opening || a.opening.distanceToSquared(p)<1){
+        const mark=this.camera.position.clone().addScaledVector(this.viewForward,9);
+        a.opening=this.sight.arrival(mark,this.heading,spec.height,spec.radius,spec.hover??0,true,[]);
+      }
+      vx=a.opening.x-p.x;vz=a.opening.z-p.z;
+      const toOpening=Math.hypot(vx,vz)||1;vx/=toOpening;vz/=toOpening;
+    }else if (!inView) {
       // Route around the caster, toward a point ahead of the camera. Ranged foes also rejoin
       // the view instead of hovering just outside it at their preferred throwing distance.
       vx = dx * distance + this.viewForward.x * 8;

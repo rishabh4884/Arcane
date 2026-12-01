@@ -25,8 +25,9 @@ import { loadJSON, saveJSON } from '../storage.ts';
 import { CasterView, worldInputBlocked } from './CasterView.ts';
 import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from './spatial.ts';
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
-import { SPELL_LIGHT_COUNT } from './LanternLighting.ts';
+import { hearth,SPELL_LIGHT_COUNT } from './LanternLighting.ts';
 import type { CameraKey } from '../cutscene/Cutscene.ts';
+import { ArrivalSightline } from './arrivalSightline.ts';
 import { nearbyScenery, sceneryDistance } from '../cutscene/scenerySightline.ts';
 import { fieldStage } from '../cutscene/fieldStage.ts';
 import { trailPlants } from './trailPlants.ts';
@@ -310,9 +311,10 @@ export class World {
       this.paintSources.push(paint);
     }
 
+    this.arrivals=new ArrivalSightline(this.camera,()=>this.solidScenery(),this.environment.obstacles,(ray,range)=>this.environment.intersect(ray,range));
     this.encounter = new Encounter(this.scene, this.camera, this.environment.obstacles,
       (ray, range) => this.environment.intersect(ray, range),
-      { particles: this.particles, mist: this.mist, events: this.events });
+      { particles: this.particles, mist: this.mist, events: this.events },this.arrivals);
     this.renderer.domElement.dataset.world = 'ready';
     // The near frame rides with the eye.
     this.scene.add(this.camera);
@@ -672,6 +674,7 @@ export class World {
     this.roadNow=this.roadGoal=progress;
     this.roadEnd=Math.min(1,progress+0.65/(LEVELS.length-1));
     this.stageRoad(level,progress);
+    this.arrivals.invalidate();
     const frame=trailFrame(progress);
     this.controls.anchor(frame.x,frame.z,frame.heading);
     this.controls.update(0,[],true,0);
@@ -721,6 +724,8 @@ export class World {
   private meteorStone?:ReturnType<typeof prepareMeteorStone>;
   private readonly secrets = new Map<'rishabh'|'darshil', ForestSecret>();
   private immunity = 0;
+
+  private readonly arrivals:ArrivalSightline;
 
   private solidScenery():THREE.Object3D[] {
     const scenery:THREE.Object3D[] = [...this.landmarks.values()].filter(l => l.group.visible).map(l => l.group);
@@ -868,6 +873,7 @@ export class World {
       const near=along<alongLimit && Math.hypot(centre.x-camera.x,centre.z-camera.z)<(localSilk?46:30);
       const landmark=near?this.placeTrailLandmark(site):this.landmarks.get(stop.id);
       if(landmark){
+        if(landmark.group.visible!==near)this.arrivals.invalidate();
         landmark.group.visible=near;
         if(near && !landmark.group.parent)this.scene.add(landmark.group);
         else if(!near)landmark.group.removeFromParent();
@@ -1416,6 +1422,7 @@ export class World {
     if(this.tread.visible&&this.environment.hasPaintedGround)this.tread.visible=false;
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
     if(this.understory.visible&&!this.reducedMotion.matches)this.understory.advance(dt*stillness);
+    hearth.value.w=0;
     this.regions.update(dt * stillness);
     for(const landmark of this.landmarks.values()) if(landmark.group.visible) landmark.update(dt*stillness);
     fracture.value.z=0;

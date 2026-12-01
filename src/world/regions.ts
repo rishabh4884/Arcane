@@ -1,4 +1,5 @@
 import { patchedShelter } from './goblinCamp.ts';
+import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { drownedChapel, heraldPerch } from './landmarkArt.ts';
@@ -656,6 +657,11 @@ export class Regions {
         const fire = glowSprite('#ff9a4a', 1.4, undefined, 0.25);
         fire.position.set(fx,fy+.45,fz);
         this.add(fire);
+        const coal=new THREE.Vector3();
+        this.animated.push(t=>{
+          fire.getWorldPosition(coal);
+          hearth.value.set(coal.x,coal.y,coal.z,1.54+.08*Math.sin(t*4.8)+.04*Math.sin(t*9.1));
+        });
         this.animated.push((t) => { fire.material.opacity=.21+.036*Math.sin(t*8);flames.children.forEach((f,i)=>{f.scale.y=.86+.14*Math.sin(t*7+i);f.rotation.z=.08*Math.sin(t*4+i);}); });
         this.emitter(30, (r) => this.landmarkParticle({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
         break;

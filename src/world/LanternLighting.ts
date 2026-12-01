@@ -18,7 +18,10 @@ export const groveLamps=createLanternUniform();
  *   uSpellLights[i]: xyz position, w intensity   uSpellColors[i]: rgb colour, w radius
  */
 export const SPELL_LIGHT_COUNT = 4;
+/** Centre and strength of the visible goblin hearth. It stays independent of cast slots. */
+export const hearth={value:new THREE.Vector4(0,0,0,0)};
 export const SPELL_LIGHTS = {
+  uHearth:hearth,
   uSpellLights: { value: Array.from({ length: SPELL_LIGHT_COUNT }, () => new THREE.Vector4()) },
   uSpellColors: { value: Array.from({ length: SPELL_LIGHT_COUNT }, () => new THREE.Vector4(1, 1, 1, 1)) },
 };
@@ -40,13 +43,15 @@ export const SPELL_LIGHT_GLSL = `
 
 /** Attach the shared spell-light uniforms to a compiled shader. */
 export function bindSpellLights(uniforms: Record<string, THREE.IUniform>): void {
+  uniforms.uHearth = hearth;
   uniforms.uSpellLights = SPELL_LIGHTS.uSpellLights;
   uniforms.uSpellColors = SPELL_LIGHTS.uSpellColors;
 }
 
 export const LANTERN_GLSL = SPELL_LIGHT_GLSL + `
   uniform vec4 uLanterns[6];
-  float lanternIllumination(vec3 surface) {
+  uniform vec4 uHearth;
+  float lanternIllumination(vec3 surface, vec3 normal) {
     float amount = 0.0;
     for (int i = 0; i < 6; i++) {
       vec4 lamp = uLanterns[i];
@@ -56,7 +61,17 @@ export const LANTERN_GLSL = SPELL_LIGHT_GLSL + `
       float hood = 1.0 - smoothstep(-0.2, 1.5, fromLamp.y);
       amount += reach * reach * hood * lamp.w;
     }
-    return min(amount, 1.25);
+    if(uHearth.w>0.){
+      vec3 toFire=uHearth.xyz-surface;
+      float d=length(toFire), reach=1.-smoothstep(.7,9.,d);
+      float facing=dot(normal,toFire/max(.001,d));
+      float plane=mix(.23,1.,smoothstep(-.32,.64,facing));
+      amount+=uHearth.w*reach*reach*plane;
+    }
+    return min(amount, 1.4);
+  }
+  float lanternIllumination(vec3 surface){
+    return lanternIllumination(surface,vec3(0.));
   }
 `;
 

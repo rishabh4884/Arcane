@@ -42,6 +42,7 @@ export class BrambleClub {
   private hit=false;
   private readonly openPose: Array<{bone:THREE.Bone;start:THREE.Quaternion}>=[];
   private readonly ownedGeometry:THREE.BufferGeometry[]=[];
+  private mistFloor?:{value:number};
   private readonly materials=new Set<THREE.Material>();
   settled=false;
 
@@ -50,7 +51,10 @@ export class BrambleClub {
     const source=authored ? model('gorrik').gltf.scene.getObjectByName('BrambleClub') as THREE.Mesh|undefined : undefined;
     if(source){
       const maps=inkMapsFrom(source.material as THREE.Material,model('gorrik').fx);
-      const paint=DRAWN_LOOK ? inkPaintMaterial(maps,figureUniforms(new THREE.Color('#ffb066'))) : (source.material as THREE.Material).clone();
+      const pigment=figureUniforms(new THREE.Color('#ffb066'));
+      pigment.uMist.value=.16;
+      this.mistFloor=pigment.uGroundY;
+      const paint=DRAWN_LOOK ? inkPaintMaterial(maps,pigment) : (source.material as THREE.Material).clone();
       this.root.add(new THREE.Mesh(source.geometry,paint));
       this.root.position.set(.063,-.085,.04);
     } else {
@@ -84,6 +88,10 @@ export class BrambleClub {
       const bone=bones[key+i+'R'];
       if(bone)this.openPose.push({bone,start:new THREE.Quaternion()});
     }
+  }
+
+  setGround(y:number):void{
+    if(this.mistFloor)this.mistFloor.value=y-.16;
   }
 
   get falling():boolean {return !!this.field && !this.settled;}
@@ -138,6 +146,7 @@ export class BrambleClub {
     this.along.subVectors(this.head,this.heel).normalize();
     this.root.quaternion.setFromUnitVectors(this.initialAxis,this.along).multiply(this.rotation);
     this.root.position.copy(this.heel).addScaledVector(this.along,.18*this.scale);
+    this.setGround(this.ground!(this.root.position.x,this.root.position.z));
     if(this.age>4 && this.hit)this.settled=true;
     if(this.settled){
       // Settle on the lowest painted thorn or burl, including the cross-slope under it.

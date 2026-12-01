@@ -159,7 +159,7 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
         col = mix(col, base * 0.35 + uRimColor * 0.62, rim * 0.8);
         float moon=moonThroughWood(vWorld+n*.12);
         col*=mix(vec3(.69,.74,.85),vec3(1.0),moon);
-        float lamp=lanternIllumination(vWorld);
+        float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld) * 1.2;
         // Eyes and captive light: pure-white emission takes the creature's living eye colour.

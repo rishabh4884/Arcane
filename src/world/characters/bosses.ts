@@ -54,7 +54,8 @@ export const GORRIK: Design = {
   animate(a: Anim) {
     const r = a.rig;
     BRAMBLE_GOBLIN.animate(calm(a));
-    gripBrambleClub(a,a.pose==='dead'?0:1);
+    if(a.pose==='dead')return;
+    gripBrambleClub(a,1);
     r.rot('shoulderR', -0.25).rot('elbowR', -0.45);
     const p = a.progress, c = smooth(0, 0.7, p), hit = smooth(0, 0.35, p);
     if(a.attack==='club' && (a.pose==='windup'||a.pose==='strike'||a.pose==='recover')){
@@ -78,11 +79,23 @@ export const GORRIK: Design = {
       else if (a.attack === 'rush') { r.rot('spine', 0.5 * c).rotPair('thigh', -0.6 * c).rotPair('knee', 0.9 * c).rot('shoulderR', -1.4 * c).pos('hips', 0, -0.25 * c, 0); }
       else { r.rotPair('shoulder', -1.2 * c, 0, 1.6 * c).rot('head', -0.55 * c).rot('jaw', 0.6 * c).rot('chest', -0.25 * c).scl('chest', 0.06 * c); }
     } else if (a.pose === 'strike') {
-
       if (a.attack === 'stomp') { r.rot('thighR', -1.3 + 1.4 * hit).rot('kneeR', 1.6 - 1.3 * hit).rotPair('knee', 0.5 * hit).pos('hips', 0, -0.22 * hit, 0).rotPair('shoulder', 0, 0, 1.0 - 0.6 * hit); }
       else if (a.attack === 'rush') { r.rot('spine', 0.6).rot('shoulderR', -1.5).rot('head', -0.3); }
       else { r.rotPair('shoulder', -1.2, 0, 1.6).rot('head', -0.55 + Math.sin(a.t * 40) * 0.05).rot('jaw', 0.7); }
     }
+  },
+  fall({rig,progress}){
+    const kneel=smooth(.04,.42,progress),last=smooth(.55,.95,progress);
+    rig.pos('hips',-.09*kneel,-.60*kneel-.055*last,-.07*kneel)
+      .rot('thighL',-.13*kneel,.16*kneel,.12*kneel).rot('kneeL',1.37*kneel).rot('ankleL',-.77*kneel)
+      .rot('thighR',-1.10*kneel+.36*last,-.12*kneel).rot('kneeR',1.23*kneel)
+      .rot('ankleR',-.16*kneel-.24*last)
+      .rot('spine',.25*kneel+.38*last,.13*kneel,-.12*kneel)
+      .rot('chest',.16*kneel+.17*last,-.18*last)
+      .rot('shoulderL',-.49*kneel-.25*last).rot('elbowL',.34*kneel)
+      .rot('wristL',-.42*kneel).rot('shoulderR',-.54*kneel+.17*last)
+      .rot('elbowR',-.60*kneel+.53*last).rot('handR',.34*kneel)
+      .rot('neck',-.31*kneel+.24*last).rot('head',-.11*kneel+.48*last);
   },
 };
 

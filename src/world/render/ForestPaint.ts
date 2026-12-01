@@ -134,7 +134,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         col = mix(col, base * uLitColor + uRimColor * 0.055, rim * 0.35);
         float moon=moonThroughWood(vWorld+n*.12);
         col*=mix(vec3(.52,.61,.74),vec3(1.0),moon);
-        float lamp=lanternIllumination(vWorld);
+        float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld) * 1.2;
         #if LUMINOUS

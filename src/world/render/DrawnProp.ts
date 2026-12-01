@@ -98,7 +98,7 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
         col = mix(col, base * 0.35 + uRimColor * 0.62, rim * uRimStrength);
         float shade=moonThroughWood(vWorld+n*.09);
         col*=mix(vec3(.61,.70,.81),vec3(1.),shade);
-        col+=base*lanternIllumination(vWorld)*vec3(1.42,.69,.25);
+        col+=base*lanternIllumination(vWorld,n)*vec3(1.42,.69,.25);
         col += base * spellIllumination(vWorld) * 1.2;
         col += uEmissive;
         float dist = length(vWorld - cameraPosition);

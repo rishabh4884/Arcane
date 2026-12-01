@@ -12,7 +12,7 @@ export function spellFlashLevel(age: number, duration: number, peak: number): nu
 
 /** Publish the strongest live sources without allocating GPU lights or changing shader programs.
  * Stable source order breaks ties; unused slots are explicitly cleared so old flashes cannot stick. */
-export function publishPaintedLights(sources: readonly PaintedLight[], uniforms = SPELL_LIGHTS): void {
+export function publishPaintedLights(sources: readonly PaintedLight[], uniforms:Pick<typeof SPELL_LIGHTS,'uSpellLights'|'uSpellColors'> = SPELL_LIGHTS): void {
   const selected: number[] = [];
   for (let slot = 0; slot < uniforms.uSpellLights.value.length; slot++) {
     let best = -1, level = 0.005;

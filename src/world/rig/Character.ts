@@ -244,6 +244,13 @@ export class Character {
     this.recoil.kick(-3.5 * power);
   }
 
+  /** Keep the impact tint on game time while the farewell holds this exact pose. */
+  holdFall(dt:number):void {
+    this.t+=dt;
+    this.u.uTime.value=this.t;
+    this.u.uFlash.value=Math.exp(-9*(this.t-this.hitAt));
+  }
+
   /** Hold utterly still and stare for a few seconds (the hush). */
   still(seconds: number): void { this.stillFor = Math.max(this.stillFor, seconds); }
 
@@ -353,7 +360,10 @@ export class Character {
     if (this.overrides.eyes !== undefined) u.uEyes.value = this.overrides.eyes;
     if (d.cloth) u.uCloth.value.w = clamp(speed / d.pace) * (d.cloth[3] ?? 0.15) * Math.max(0, fwd);
     this.group.visible = !(dead && input.progress >= 1) && (this.overrides.dissolve ?? 0) < 0.999;
-    if(this.club && this.club.root.parent===this.bones.handR)this.club.root.visible=u.uDissolve.value<.76;
+    if(this.club && this.club.root.parent===this.bones.handR){
+      this.club.setGround(u.uGroundY.value);
+      this.club.root.visible=u.uDissolve.value<.76;
+    }
     if(this.bellStaff && this.bellStaff.staff.parent===this.bones.staff){
       this.bellStaff.carry(dt,this.t,this.bones.bell.rotation.x);
       this.bellStaff.staff.visible=u.uDissolve.value<.76;
