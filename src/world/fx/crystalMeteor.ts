@@ -45,20 +45,20 @@ function meteorPaint(mineral=false){
         rest=position;p=modelMatrix*p;pointW=p.xyz;normalW=normalize(mat3(modelMatrix)*n);pigment=color;
         gl_Position=projectionMatrix*viewMatrix*p;
       }`,fragmentShader:`
-      uniform vec3 uFillDir,uMoonDir,uShadeColor,uLitColor,uMidColor,uAir;uniform float mineral;
+      uniform vec3 uFillDir,uMoonDir,uShadeColor,uLitColor,uMidColor,uRimColor,uAir,uInk;uniform float mineral;
       varying vec3 pointW;varying vec3 normalW;varying vec3 pigment;varying vec3 rest;
       ${SPELL_LIGHT_GLSL}
       ${INK_NOISE}
       void main(){
         vec3 n=normalize(normalW);float d=dot(n,uFillDir);
-        vec3 shade=mix(vec3(.37,.40,.46),uShadeColor,.25);
-        vec3 mid=mix(vec3(.78,.78,.81),uMidColor,.33);
-        vec3 lit=mix(vec3(.96,.95,1.),uLitColor,.31);
+        vec3 shade=mix(uShadeColor,vec3(.14,.16,.18),.15);
+        vec3 mid=uMidColor;
+        vec3 lit=uLitColor;
         vec3 paint=pigment;
         if(mineral<.5){
           vec3 p=rest;
           float broad=ipFbm(p*2.4+vec3(11.,3.,7.));
-          float chip=ipNoise(p*14.+vec3(2.,8.6,5.3));
+          float brush=ipNoise(p*vec3(2.5,4.5,1.9)+vec3(2.,8.6,5.3));
           // Three branching cooling cracks, partly sealed with glass. Their broad dark interiors
           // and narrow upturned lips follow the same rest surface through flight and impact.
           float crest=.49*p.x+p.y-.28*p.z+(broad-.45)*.48;
@@ -67,11 +67,11 @@ function meteorPaint(mineral=false){
           float aa=max(.002,fwidth(line)*.65);
           float fissure=1.-smoothstep(.008-aa,.018+aa,line);
           float lip=(1.-smoothstep(.018,.047+aa,line))*(1.-fissure);
-          float fleck=smoothstep(.68,.77,chip)*smoothstep(.48,.58,broad);
+          float dryBrush=smoothstep(.51,.56,brush)*smoothstep(.49,.55,broad);
           float lower=1.-smoothstep(-.52,.12,p.y+(broad-.45)*.38);
-          paint*=.75+.45*broad-.25*lower;
+          paint*=.84+.17*smoothstep(.43,.48,broad)-.32*lower;
           paint=mix(paint,vec3(.028,.031,.039),fissure*.88);
-          paint+=pigment*(.29*lip+.39*fleck);
+          paint+=pigment*(.34*lip+.18*dryBrush);
         }
         if(mineral>.5){
           float zone=.6*rest.x+rest.y+.18*rest.z+.04*ipNoise(rest*6.);
@@ -80,14 +80,38 @@ function meteorPaint(mineral=false){
           paint=mix(paint,vec3(.19,.078,.28),.21*veil);
           paint+=vec3(.081,.044,.094)*band;
         }
-        vec3 c=paint*mix(mix(shade,mid,smoothstep(-.24,.02,d)),lit,smoothstep(.48,.70,d));
+        float edge=max(.015,1.4*fwidth(d));
+        float stroke=ipNoise(rest*2.1+vec3(1.,14.,2.))*.07;
+        float litBand=smoothstep(.02-edge,.02+edge,d+stroke);
+        float topBand=smoothstep(.63-edge,.63+edge,d+stroke);
+        vec3 c=paint*mix(shade,mix(mid,lit,topBand),litBand);
         float sky=clamp(dot(n,uMoonDir),0.,1.)*pow(1.-abs(dot(normalize(cameraPosition-pointW),n)),2.);
-        c+=pigment*sky*(.43+mineral*.29)+vec3(.075,.041,.12)*mineral*.44;
+        float edgeLight=smoothstep(.36,.46,sky)*(.22+.16*mineral);
+        c=mix(c,paint*.56+uRimColor*.22,edgeLight);
+        c+=vec3(.041,.016,.079)*mineral*.34;
         c+=pigment*spellIllumination(pointW)*.85;
         float air=(1.-exp(-max(0.,distance(cameraPosition,pointW)-7.)/65.))*.82;
         gl_FragColor=vec4(mix(c,uAir,air),1.);
         #include <colorspace_fragment>
       }`});
+}
+// An opaque ink shell respects the depth of trees and passing creatures. Keep the line
+// thinner than a character's on broad rock and thinner again around the mineral blades.
+function oreContour(geometry:THREE.BufferGeometry,width:number){
+  const ink=new THREE.ShaderMaterial({side:THREE.BackSide,uniforms:{uInk:INK.uInk,
+    uResolution:INK.uResolution,uWidth:{value:width}},vertexShader:`
+      uniform vec2 uResolution;uniform float uWidth;
+      void main(){
+        vec4 view=modelViewMatrix*vec4(position,1.),clip=projectionMatrix*view;
+        vec3 n=normalize(normalMatrix*normal); vec2 wind=n.xy;
+        clip.xy+=wind*clip.w*uWidth*2./max(vec2(1.),uResolution);
+        gl_Position=clip;
+      }`,fragmentShader:`
+      uniform vec3 uInk;
+      void main(){gl_FragColor=vec4(uInk*.77+vec3(.012,.012,.016),1.);
+        #include <colorspace_fragment>
+      }`});
+  return new THREE.Mesh(geometry,ink);
 }
 function shearRelief(y:number,z:number){
   return .125*Math.sin(3.4*y+z*3.8)+.052*Math.sin(y*7.6-z*4)+.024*Math.sin(z*13-y*6);
@@ -344,6 +368,8 @@ export function crystalMeteor(site:THREE.Vector3,yaw:number,asset:ReturnType<typ
   const shift=new THREE.Vector3(),tilt=new THREE.Quaternion(),identity=new THREE.Quaternion();
   slip.decompose(shift,tilt,new THREE.Vector3());
   root.name='The star that split open';root.add(stone,wedge,crystals);
+  stone.add(oreContour(asset.shell,1.05));wedge.add(oreContour(asset.shard,1.05));
+  crystals.add(oreContour(asset.mineral,.60));
   return {root,tips:asset.tips,vapour,chips,bed:impactBed(site,yaw),settle(seconds:number){
     const split=smooth(seconds,0,.29);
     wedge.position.copy(shift).multiplyScalar(split);wedge.quaternion.slerpQuaternions(identity,tilt,split);
