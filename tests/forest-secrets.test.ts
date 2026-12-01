@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { UnderwoodHunt } from '../src/world/fx/underwoodHunt.ts';
 import { ForestSecret } from '../src/world/fx/forestSecrets.ts';
 import { prepareMeteorStone } from '../src/world/fx/crystalMeteor.ts';
 import { ParticleSystem } from '../src/world/particles.ts';
@@ -24,5 +25,24 @@ describe('forest secrets',()=>{
     }
     expect(fx.sound.mock.calls.flat()).toEqual(['descent','impact','descent','impact']);
     stone.dispose();expect(released).toHaveBeenCalledTimes(1);fx.particles.dispose();
+  });
+  it('takes each quarry once at the closing jaw, even after a long frame',()=>{
+    const voice=vi.fn(),taken=[vi.fn(),vi.fn()];
+    const prey=taken.map((take,i)=>({take,position:()=>new THREE.Vector3(i*2,0,4),release:vi.fn()}));
+    const hunt=new UnderwoodHunt(new THREE.Vector3(),new THREE.Vector3(0,2,10),prey,voice);
+    hunt.update(5.75);expect(taken[0]).not.toHaveBeenCalled();
+    hunt.update(5.82);expect(taken[0]).toHaveBeenCalledTimes(1);
+    hunt.update(45);hunt.update(46);
+    expect(taken[1]).toHaveBeenCalledTimes(1);
+    expect(voice.mock.calls.flat()).toEqual(['scrabble','howl','snap','snap']);
+    expect(hunt.root.visible).toBe(false);
+    for(const q of prey)expect(q.release).toHaveBeenCalledTimes(1);
+    hunt.dispose();
+  });
+  it('releases frightened creatures when a hunt is replaced',()=>{
+    const q={take:vi.fn(),position:()=>new THREE.Vector3(),release:vi.fn()};
+    const hunt=new UnderwoodHunt(new THREE.Vector3(),new THREE.Vector3(1,2,7),[q],vi.fn());
+    hunt.update(1.8);hunt.dispose();
+    expect(q.release).toHaveBeenCalledTimes(1);expect(q.take).not.toHaveBeenCalled();
   });
 });

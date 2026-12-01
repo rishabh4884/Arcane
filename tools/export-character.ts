@@ -6,10 +6,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { Body } from '../src/world/rig/Body.ts';
 import { heraldStaff } from '../src/world/characters/heraldStaff.ts';
-import { DESIGNS } from '../src/world/characters/index.ts';
+import { DESIGN_REGISTRY } from '../src/world/characters/registry.ts';
 
 const kind = process.argv[2] ?? 'stag';
-const design = DESIGNS[kind as keyof typeof DESIGNS];
+const design = DESIGN_REGISTRY[kind];
 if (!design) throw new Error(`Unknown character: ${kind}`);
 const body = new Body(); design.build(body);
 const baked = body.bake(); baked.root.updateMatrixWorld(true);

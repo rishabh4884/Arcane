@@ -61,6 +61,7 @@ interface Actor extends Foe {
   wakeTime: number;
   wakeHeight: number;
   dazzled: number;
+  fleeing?:{to:THREE.Vector3;breach:THREE.Vector3};
   /** 0..1 lasting rage (the Widow, for every egg of hers broken). */
   anger: number;
 }
@@ -198,18 +199,29 @@ export class Encounter {
   get currentLevel(): LevelDef | null { return this.level; }
   get active(): boolean { return this.mode !== 'idle' && this.mode !== 'won' && this.mode !== 'lost'; }
 
-  secretQuarry(frighten: boolean) {
+  secretQuarry(frighten:boolean, banks:THREE.Vector3[]=[], breach?:THREE.Vector3) {
     if (this.mode !== 'wave' && this.mode !== 'boss') return [];
+    const places=banks.slice();
     return this.actors.filter(a => a.state.alive && this.inView(a)).map(a => {
+      let refuge:Actor['fleeing'];
       if (frighten) {
-        a.dazzled = 4.4;
-        a.rush = null;
-        a.knock = {dir:a.figure.group.position.clone().sub(this.camera.position).setY(0).normalize(),speed:3.8};
+        a.dazzled = 1.1;a.rush = null;a.blink = null;a.knock=null;
+        if(breach){
+          // Bolting creatures choose separate patches of open ground. Lame and rooted
+          // creatures still have a reaction when they cannot physically run.
+          const p=a.figure.group.position;
+          places.sort((l,r)=>l.distanceTo(p)-r.distanceTo(p));
+          const to=places.shift()??p.clone();
+          refuge={to,breach};a.fleeing=refuge;
+        }
       }
       return {
         position: () => a.figure.group.position,
+        bitePoint: (out:THREE.Vector3) => this.centre(a,out),
+        release:()=>{if(a.fleeing===refuge)a.fleeing=undefined;},
         take: () => {
           if (!a.state.alive || !this.actors.includes(a)) return;
+          a.fleeing=undefined;
           a.state.hit('quake', Number.MAX_SAFE_INTEGER);
           this.release(a);
         },
@@ -1061,6 +1073,7 @@ export class Encounter {
     a.wakeTime = Math.max(0, a.wakeTime - dt);
     a.wakeHeight = a.wakeTime ? wakeLift(a.wakeTime, spec.height, a.boss) : 0;
     a.dazzled = Math.max(0, a.dazzled - dt);
+    if(a.fleeing)fighting=false;
     const los = this.lineOfSight(a);
     const inView = this.inView(a);
     const frozen = a.state.freeze > 0;
@@ -1120,7 +1133,15 @@ export class Encounter {
     }
     if (bound) { a.knock = null; a.blink = null; a.rush = null; faceYaw = null; }
     if (a.knock) this.updateKnock(a, dt);
-    if (a.blink) this.updateBlink(a, dt);
+    if(a.fleeing && a.state.alive){
+      const to=a.fleeing.to,dist=Math.hypot(to.x-p.x,to.z-p.z);
+      if(a.state.mobile && !emerging && a.spec.speed>0 && dist>.28){
+        const speed=Math.min(dist/Math.max(.001,dt),1.85+spec.speed*1.70);
+        a.velocity.set((to.x-p.x)/dist*speed,0,(to.z-p.z)/dist*speed);
+        moveOnGround(p,a.velocity.x*dt,a.velocity.z*dt,this.obstacles);p.y-=EYE_HEIGHT;
+        faceYaw=Math.atan2(a.velocity.x,a.velocity.z);
+      }else faceYaw=Math.atan2(a.fleeing.breach.x-p.x,a.fleeing.breach.z-p.z);
+    }else if (a.blink) this.updateBlink(a, dt);
     else if (a.knock) faceYaw = null;
     else if (a.rush && a.state.pose === 'strike') {
       if (inView) this.updateRush(a, motionDt, distance);
@@ -1161,6 +1182,7 @@ export class Encounter {
       a.velocity.set((p.x - previousX) / motionDt, 0, (p.z - previousZ) / motionDt);
     }
     let pose: CharacterInput['pose'] = entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose;
+    if(a.fleeing && a.state.alive && !frozen)pose=a.velocity.lengthSq()>.03?'walk':'idle';
     let progress = a.state.progress;
     // Swing into the last part of the tell. The encounter still resolves its
     // damage at the original instant, with its live range and ward checks.

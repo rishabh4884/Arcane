@@ -8,6 +8,13 @@ export function plantHand(figure:Character, side:'L'|'R', target:THREE.Vector3, 
   // from the held drawing every time, or partial constraints creep at high fps.
   if(!fromEvaluated){figure.rig.restoreBone(shoulder.name);figure.rig.restoreBone(elbow.name);}
   if(weight<=0) return;
+  placeLimb(shoulder,elbow,hand,target,pole,weight,grip);
+}
+
+/** Aim a two-joint limb at a contact, with the bend kept on the pole's side. The
+ * contact can be offset from its end joint (a palm on bark, or a fang in a moving target). */
+export function placeLimb(shoulder:THREE.Object3D,elbow:THREE.Object3D,hand:THREE.Object3D,
+  target:THREE.Vector3,pole:THREE.Vector3,weight:number,grip:THREE.Vector3){
   const point=(joint:THREE.Object3D)=>joint.getWorldPosition(new THREE.Vector3());
   const start=point(shoulder), hinge=point(elbow), end=hand.localToWorld(grip.clone());
   const goal=end.clone().lerp(target,Math.min(weight,1));

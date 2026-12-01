@@ -236,6 +236,9 @@ export class AudioEngine {
         } else if(event.voice==='split'){
           this.noise({filter:'lowpass',freq:480,freqEnd:90,brown:true,attack:.15,decay:1.7,gain:.32});
           [-.72,-.22,.4,.76].forEach((pan,i)=>this.noise({filter:'bandpass',freq:480+i*135,q:1.3,when:i*.135,decay:.16,gain:.20,pan,reverb:.6}));
+        } else if(event.voice==='scrabble'){
+          [.0,.14,.31].forEach((when,i)=>this.noise({filter:'bandpass',brown:true,freq:1100-i*220,freqEnd:210,when,decay:.16,gain:.11+i*.019,pan:i*.22-.2}));
+          this.tone({type:'sine',freq:84,freqEnd:42,when:.25,decay:.24,gain:.14});
         } else if(event.voice==='snap'){
           this.noise({filter:'bandpass',freq:650,freqEnd:180,decay:.16,gain:.21,reverb:.28});
         }

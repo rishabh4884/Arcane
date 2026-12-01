@@ -325,8 +325,15 @@ export class Body {
    * Add a sculpted body (see Sculpt.ts): one smooth, blended surface meshed at `cell` metres, whose
    * colour, material and bone influence vary across it. Detail parts can be added around it as usual.
    */
-  sculpted(form: import("./Sculpt.ts").Sculpt, cell: number): this {
+  sculpted(form: import("./Sculpt.ts").Sculpt, cell: number, paint?: (p:THREE.Vector3, color:THREE.Color)=>void): this {
     const m = form.mesh(cell * this.scale);
+    if(paint){
+      const p=new THREE.Vector3(),color=new THREE.Color(),vertices=m.geometry.attributes.position;
+      for(let i=0;i<vertices.count;i++){
+        p.fromBufferAttribute(vertices,i);color.fromArray(m.colors,i*3);
+        paint(p,color);color.toArray(m.colors,i*3);
+      }
+    }
     this.parts.push({ geometry: m.geometry, o: { color: '#ffffff', bones: ['root'], relief: 0 }, perVertex: m });
     return this;
   }

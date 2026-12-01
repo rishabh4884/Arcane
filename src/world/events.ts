@@ -46,7 +46,7 @@ export type GameEvent =
   | { type: 'egg-break'; position: THREE.Vector3; pan: number; anger: number }
   | { type: 'quake'; position: THREE.Vector3; amount: number }
   /** The whole wood falls still for `duration` seconds. */
-  | { type: 'forest-voice'; voice: 'impact' | 'howl' | 'descent' | 'split' | 'snap' }
+  | { type: 'forest-voice'; voice: 'impact' | 'howl' | 'descent' | 'split' | 'snap' | 'scrabble' }
   | { type: 'hush'; duration: number };
 
 type Listener = (event: GameEvent) => void;

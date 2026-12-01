@@ -62,7 +62,7 @@ export async function prepareBodies(onProgress: (fraction: number, label: string
   const keys = Object.keys(DESIGN_REGISTRY).filter((k) => !isBaked(DESIGN_REGISTRY[k]) && !(DESIGN_REGISTRY[k].model && loaded.has(DESIGN_REGISTRY[k].model!)));
   if (!keys.length) return;
   let done = 0;
-  const finished = (key: string) => { done++; onProgress(done / keys.length, `Waking ${DESIGN_REGISTRY[key].name}…`); };
+  const finished = (key: string) => { done++; onProgress(done / keys.length, key === 'cerberus' ? 'Waking the deep wood…' : `Waking ${DESIGN_REGISTRY[key].name}…`); };
   const db = USE_CACHE ? await openDb() : null;
   const missing: string[] = [];
   if (db) {

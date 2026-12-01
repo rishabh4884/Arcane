@@ -1,6 +1,7 @@
 import { BLOOMKIN_COATS, bloomkin, KINDLER_HANDS, WARDEN } from '../../cutscene/cast.ts';
 import { GNOME_DESIGNS } from '../GnomeSummons.ts';
 import type { Design } from '../rig/Character.ts';
+import { CERBERUS } from './cerberus.ts';
 import { DESIGNS } from './index.ts';
 
 /**
@@ -9,6 +10,7 @@ import { DESIGNS } from './index.ts';
  */
 export const DESIGN_REGISTRY: Record<string, Design> = {
   ...DESIGNS,
+  cerberus:CERBERUS,
   'gnome-ember': GNOME_DESIGNS.ember,
   'gnome-moss': GNOME_DESIGNS.moss,
   hands: KINDLER_HANDS,

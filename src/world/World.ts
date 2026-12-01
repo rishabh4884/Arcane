@@ -727,7 +727,7 @@ export class World {
   awakenSecret(kind: 'rishabh'|'darshil'): boolean {
     const mode = this.encounter.snapshot().mode;
     if (mode !== 'wave' && mode !== 'boss') return false;
-    const targets = this.encounter.secretQuarry(kind === 'darshil');
+    const clearGround:THREE.Vector3[]=[];
     // Pick a patch the player can see beside the trees, including on inside bends.
     const forward=this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const sight=new THREE.Ray(this.camera.position.clone(),new THREE.Vector3());
@@ -735,7 +735,7 @@ export class World {
     const other = this.secrets.get(kind === 'darshil' ? 'rishabh' : 'darshil');
     const solids = nearbyScenery(this.solidScenery(),this.camera.position,28);
     const otherDirection = other?.site.clone().sub(this.camera.position).setY(0).normalize();
-    const distances = kind === 'darshil' ? [8,6,4.5] : [12,9,6];
+    const distances = kind === 'darshil' ? [10.5,8.5,7,13.5,6.0] : [12,9,6];
     if (other) distances.push(16,20,25);
     for(const distance of distances){
       for(const angle of [0,-0.22,0.22,-0.38,0.38,-.56,.56]){
@@ -755,12 +755,16 @@ export class World {
         const gap = other ? Math.hypot(Math.max(0,Math.abs(candidate.x-other.site.x)-8),
           Math.max(0,Math.abs(candidate.z-other.site.z)-2)) : Infinity;
         const overlap = Math.max(0,2.8-gap);
-        const score=(visible>=length-.05?10:visible/length)+(faceVisible>=headRange-.05?9:0)+clearance-overlap*80-Math.max(0,.42-separation)*24-Math.abs(angle)*5-Math.abs(distance-(kind==='darshil'?8:12))*.2;
+        const score=(visible>=length-.05?10:visible/length)+(faceVisible>=headRange-.05?9:0)+clearance-overlap*80-Math.max(0,.42-separation)*24-Math.abs(angle)*5-Math.abs(distance-(kind==='darshil'?10.5:12))*.2;
+        if(kind==='darshil' && visible>=length-.05 && faceVisible>=headRange-.05 && clearance>1.15
+          && (!other || other.site.distanceTo(candidate)>3.3))clearGround.push(candidate);
         if(score>best){best=score;site=candidate;}
       }
     }
     if (kind === 'rishabh') this.immunity = 180;
     this.secrets.get(kind)?.dispose();
+    const banks=clearGround.filter(p=>Math.abs(p.z-site.z)>2.25 || Math.abs(p.x-site.x)>8.5);
+    const targets=this.encounter.secretQuarry(kind==='darshil',banks,site);
     const secret = new ForestSecret(kind,site,targets,{
       eye:this.camera.position.clone(),mist:this.mist, particles:this.particles, shake:n=>this.shake(n),
       light:(p,c,n,t,r)=>this.flashLight(p,c,n,t,r),
