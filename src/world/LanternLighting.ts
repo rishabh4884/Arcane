@@ -9,6 +9,8 @@ export function createLanternUniform(): LanternUniform {
   return { value: Array.from({ length: LANTERN_COUNT }, () => new THREE.Vector4()) };
 }
 
+export const groveLamps=createLanternUniform();
+
 /**
  * Four short-lived world lights (travelling magic and impact flashes) that every illustrated surface,
  * grass blade, fog bank and creature responds to. Most of the forest is unlit artwork, so real

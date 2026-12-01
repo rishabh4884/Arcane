@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ArtResources, sweptShape, vectors } from './storybook.ts';
 import { glowSprite } from './vfx.ts';
 import { pathX, seededRandom, terrainHeight } from './spatial.ts';
-import { createLanternUniform, type LanternUniform, LANTERN_COUNT } from './LanternLighting.ts';
+import { groveLamps, type LanternUniform, LANTERN_COUNT } from './LanternLighting.ts';
 
 interface Lamp { root: THREE.Group; light: THREE.PointLight | null; halo: THREE.Sprite; x:number; z:number; height:number; strength:number; phase:number }
 
@@ -28,7 +28,7 @@ export function lanternSites(): LanternSite[] {
  */
 export class LanternGrove {
   readonly group = new THREE.Group();
-  readonly lanterns: LanternUniform = createLanternUniform();
+  readonly lanterns: LanternUniform = groveLamps;
   private readonly art = new ArtResources();
   private readonly motes: THREE.Points<THREE.BufferGeometry,THREE.ShaderMaterial>;
   private readonly lamps: Lamp[]=[];
@@ -54,7 +54,7 @@ export class LanternGrove {
     const material=this.art.material(new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{time:this.time,motion:{value:1}},
       vertexShader:`uniform float time;uniform float motion;attribute vec4 fireflySeed;varying float alpha;varying float nearLamp;
         void main(){vec3 p=position;float turn=time*.12+fireflySeed.x;p.x+=sin(turn+fireflySeed.x)*.6*motion+cos(turn*.7+fireflySeed.x)*.2*motion;p.y+=sin(turn*1.2+fireflySeed.x)*.24*motion;p.z+=cos(turn*.8+fireflySeed.x)*.36*motion;
-          float breathe=.22+.78*(.5+.5*sin(time*fireflySeed.y+fireflySeed.x*2.));vec4 mv=modelViewMatrix*vec4(p,1.);nearLamp=fireflySeed.w;alpha=breathe*(1.-smoothstep(26.,72.,-mv.z));gl_PointSize=clamp(fireflySeed.z*75./max(1.,-mv.z),1.,7.);gl_Position=projectionMatrix*mv;}`,
+          float breathe=.03+.97*smoothstep(.48,.96,.5+.5*sin(time*fireflySeed.y*.68+fireflySeed.x*2.));vec4 mv=modelViewMatrix*vec4(p,1.);nearLamp=fireflySeed.w;alpha=breathe*(1.-smoothstep(26.,72.,-mv.z));gl_PointSize=clamp(fireflySeed.z*75./max(1.,-mv.z),1.,7.);gl_Position=projectionMatrix*mv;}`,
       fragmentShader:`varying float alpha;varying float nearLamp;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float core=exp(-r*r*10.);vec3 tint=mix(vec3(.75,.82,.57),vec3(.98,.61,.23),nearLamp*.85);gl_FragColor=vec4(tint,core*alpha*.79);}`,
     }));
     this.motes=new THREE.Points(geometry,material);this.motes.frustumCulled=false;this.group.add(this.motes);

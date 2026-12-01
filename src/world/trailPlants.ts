@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
 import { trailFrame } from './journeyFrame.ts';
+import { soilSurface } from './woodlandLayout.ts';
+import { INK } from './render/InkPaint.ts';
+import { CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
+import { LANTERN_GLSL,groveLamps,SPELL_LIGHTS } from './LanternLighting.ts';
+import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
+import { PAINTED_WORLD } from './authored.ts';
 import { seededRandom, terrainHeight } from './spatial.ts';
 import { wakeWind, wakeWindGLSL } from './fx/wakeWind.ts';
 
@@ -9,62 +15,124 @@ type Point = readonly [number,number,number];
 /** Understory follows the banks of the walk, so looking back shows the plants just passed. */
 export function trailPlants() {
   const group=new THREE.Group();
-  const material=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
-  material.onBeforeCompile = shader => {
-    shader.uniforms.uWakeWind = wakeWind;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute float shootHeight;\n${wakeWindGLSL}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvec2 shove=rootShock(position.xz); transformed.xz+=shove*shootHeight*0.84; transformed.y-=min(1.0,length(shove))*shootHeight*0.44;`);
-  };
+  const time={value:0},ground=PAINTED_WORLD?soilSurface:terrainHeight;
+  const material=new THREE.ShaderMaterial({vertexColors:true,side:THREE.DoubleSide,
+    uniforms:{...INK,...canopyLight,...SPELL_LIGHTS,uLanterns:groveLamps,uWakeWind:wakeWind,
+      time,uAir:FIGURE_LIGHT.uAir},
+    vertexShader:`
+      attribute float shootHeight;
+      uniform float time;
+      varying vec3 pigment,world,n;
+      varying float blade;
+      ${wakeWindGLSL}
+      void main(){
+        vec2 field=position.xz;
+        float phase=dot(field,vec2(.25,.19));
+        float gust=.57*sin(time*.71-phase)+.28*sin(time*1.15-phase*1.79);
+        float tip=shootHeight*shootHeight/(.55+shootHeight);
+        float sway=(gust+.23*sin(time*2.12-phase*1.43-shootHeight*2.4))*tip;
+        vec2 shove=rootShock(field);
+        world=position+vec3(.125*sway,0.,.071*sway);
+        world.xz+=shove*shootHeight*.84;world.y-=length(shove)*shootHeight*.44;
+        n=normalize(normal+vec3(.07*sway,0.,.04*sway));
+        pigment=color;blade=shootHeight;
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 pigment,world,n;varying float blade;
+      uniform vec3 uFillDir,uMoonDir,uAir;
+      ${LANTERN_GLSL}
+      ${CANOPY_LIGHT_GLSL}
+      void main(){
+        vec3 normal=normalize(n);if(!gl_FrontFacing)normal=-normal;
+        float openness=moonThroughWood(world+vec3(0.,.08,0.));
+        float tip=smoothstep(.03,.55,blade);
+        float lit=smoothstep(-.08,.26,dot(normal,uFillDir));
+        vec3 c=pigment*mix(vec3(.30,.34,.36),vec3(.74,.80,.71),.23+lit*.48+tip*.29);
+        float catchLight=openness*smoothstep(.24,.69,abs(dot(normal,uMoonDir)));
+        c*=mix(vec3(.66,.73,.82),vec3(1.20,1.19,1.10),openness);
+        c+=pigment*catchLight*tip*vec3(.37,.41,.45);
+        c+=pigment*(spellIllumination(world)+vec3(1.55,.85,.27)*lanternIllumination(world));
+        float air=.85*(1.-exp(-max(length(world-cameraPosition)-7.,0.)/59.));
+        gl_FragColor=vec4(mix(c,uAir,air),1.);
+        #include <colorspace_fragment>
+      }`});
   const patches=new Map<string,{vertices:number[],colors:number[]}>();
   let vertices:number[]=[],colors:number[]=[];
   const paint=new THREE.Color(), rng=seededRandom(834629);
   const tri=(a:Point,b:Point,c:Point,color:string,light:number)=>{
     vertices.push(...a,...b,...c);
-    paint.set(color).multiplyScalar(light*.48);
+    paint.set(color).multiplyScalar(light*.86);
     for(let i=0;i<3;i++)colors.push(paint.r,paint.g,paint.b);
   };
   // A folded leaf with a raised midrib and two planes of painted light.
   const leaf=(x:number,y:number,z:number,angle:number,length:number,height:number,width:number,color:string)=>{
     const dx=Math.cos(angle),dz=Math.sin(angle);
-    const root:Point=[x,y,z], tip:Point=[x+dx*length,y+height,z+dz*length];
-    const cx=x+dx*length*.57,cz=z+dz*length*.57;
-    const mid:Point=[cx,y+height*.74+width*.35,cz];
-    const left:Point=[cx-dz*width,y+height*.64,cz+dx*width],right:Point=[cx+dz*width,y+height*.64,cz-dx*width];
-    tri(root,left,mid,color,.72);tri(left,tip,mid,color,.78);tri(root,mid,right,color,1);tri(mid,tip,right,color,.94);
+    const sections=width>.034&&height>.30?4:2;
+    // The centreline bends out of the sheath. Each cross-section folds toward
+    // the rib and rolls as the tip turns away from the light.
+    const row=(t:number):Point[]=>{
+      const travel=length*t*(.50+.50*t),lift=height*t*(1.38-.38*t);
+      const w=width*(.23*(1-t)+Math.sin(t*Math.PI)**.7);
+      const cx=x+dx*travel,cz=z+dz*travel,cy=y+lift;
+      return [[cx-dz*w,cy-w*(.45+.30*t),cz+dx*w],[cx,cy,cz],[cx+dz*w,cy-w*(.29-.33*t),cz-dx*w]];
+    };
+    let base=row(0);
+    for(let j=1;j<=sections;j++){
+      const t=j/sections,next=row(t),tone=.65+.40*t;
+      for(let k=0;k<2;k++){
+        const value=tone*(k?.97:.76);
+        tri(base[k],next[k],base[k+1],color,value);
+        if(j!==sections)tri(base[k+1],next[k],next[k+1],color,value);
+      }
+      base=next;
+    }
   };
   for(let i=0;i<950;i++){
     const p=(i+rng()*.8)/950, level=LEVELS[Math.round(p*(LEVELS.length-1))];
     const frame=trailFrame(p), side=rng()<.5?-1:1;
     const bank=(1.6+Math.pow(rng(),1.5)*4.8)*side;
-    const x=frame.x+Math.cos(frame.heading)*bank,z=frame.z+Math.sin(frame.heading)*bank,y=terrainHeight(x,z)+.025;
+    const x=frame.x+Math.cos(frame.heading)*bank,z=frame.z+Math.sin(frame.heading)*bank,y=ground(x,z)-.013;
     const key=Math.floor(x/16)+','+Math.floor(z/16);
     let patch=patches.get(key);
     if(!patch){patch={vertices:[],colors:[]};patches.set(key,patch);}
     vertices=patch.vertices;colors=patch.colors;
-    const turn=rng()*Math.PI*2,scale=.48+rng()*.72;
+    const turn=rng()*Math.PI*2,scale=(.46+rng()*.67)*(.73+.27*Math.min(1,Math.abs(bank)/3.5));
+    if(level.chapter===1||level.chapter===2){
+      const tufts=2+Math.floor(rng()*4);
+      for(let tuft=0;tuft<tufts;tuft++){
+        const u=turn+tuft*2.4,len=.12+rng()*.65,sx=x+Math.cos(u)*len,sz=z+Math.sin(u)*len;
+        const h=(.14+rng()*.29)*scale,paint=rng()<.4?'#839255':'#586942';
+        for(let j=0;j<7;j++){
+          const a=u+j*.83+rng()*.4,rx=sx+.04*Math.cos(a),rz=sz+.04*Math.sin(a);
+          leaf(rx,ground(rx,rz)-.018,rz,a,h*(.42+rng()*.95),h*(.69+rng()*.86),.013+rng()*.021,paint);
+        }
+      }
+    }
     if(level.chapter===1){
-      for(let j=0;j<5;j++){
-        const a=turn+j*1.26,dx=Math.cos(a),dz=Math.sin(a);
+      for(let j=0;j<(i%3===0?4:2);j++){
+        const a=turn+j*1.61,dx=Math.cos(a),dz=Math.sin(a);
         const len=scale*(.53+rng()*.54);
         leaf(x,y,z,a,len,.46*scale,.023,'#687747');
         for(let k=1;k<6;k++){
           const u=k/7, rib=(1-u)*len*.48;
-          for(const s of [-1,1])leaf(x+dx*len*u,y+.46*scale*u,z+dz*len*u,a+s*.87,rib,.10*scale,rib*.21,'#51633e');
+          for(const s of [-1,1])leaf(x+dx*len*u*(.5+.5*u),y+.46*scale*u*(1.38-.38*u),z+dz*len*u*(.5+.5*u),a+s*.87,rib,.10*scale,rib*.21,'#51633e');
         }
       }
     }else if(level.chapter===2){
       for(let j=0;j<8;j++){
         const a=turn+j*2.4,h=scale*(.51+rng()*1.16);
-        leaf(x+rng()*.21,y,z+rng()*.21,a,.18+rng()*.27,h,.036,'#647356');
+        const rx=x+rng()*.21,rz=z+rng()*.21,ry=ground(rx,rz)-.012,reach=.18+rng()*.27;
+        leaf(rx,ry,rz,a,reach,h,.036,'#647356');
         if(j%3===0){
-          const tx=x+Math.cos(a)*.23,tz=z+Math.sin(a)*.23;
-          leaf(tx,y+h*.69,tz,a,.07,h*.24,.055,'#765b45');
+          const tx=rx+Math.cos(a)*reach*.64*.82,tz=rz+Math.sin(a)*reach*.64*.82;
+          leaf(tx,ry+h*.64*(1.38-.38*.64),tz,a,.07,h*.24,.055,'#765b45');
         }
       }
     }else if(level.chapter===3){
       for(let j=0;j<5;j++){
         const a=turn+j*2.4,tx=x+Math.cos(a)*rng()*.43,tz=z+Math.sin(a)*rng()*.43;
-        const h=scale*(.14+rng()*.27),r=h*(.72+rng()*.48),base=terrainHeight(tx,tz);
+        const h=scale*(.14+rng()*.27),r=h*(.72+rng()*.48),base=ground(tx,tz);
         const lean=r*.15, crown:Point=[tx+lean,base+h+r*.50,tz];
         const ring=(ang:number,span:number,lift:number):Point=>[
           tx+lean+Math.cos(ang)*r*span,base+h+r*(lift+.09*Math.sin(ang*3+turn)*span),tz+Math.sin(ang)*r*span];
@@ -98,11 +166,12 @@ export function trailPlants() {
     const geom=new THREE.BufferGeometry();
     geom.setAttribute('position',new THREE.Float32BufferAttribute(patch.vertices,3));
     const heights = new Float32Array(patch.vertices.length / 3);
-    for (let i=0;i<heights.length;i++) heights[i]=Math.max(0,patch.vertices[i*3+1]-terrainHeight(patch.vertices[i*3],patch.vertices[i*3+2])-.024);
+    for (let i=0;i<heights.length;i++) heights[i]=Math.max(0,patch.vertices[i*3+1]-ground(patch.vertices[i*3],patch.vertices[i*3+2]));
     geom.setAttribute('shootHeight',new THREE.BufferAttribute(heights,1));
     geom.setAttribute('color',new THREE.Float32BufferAttribute(patch.colors,3));
+    geom.computeVertexNormals();geom.computeBoundingSphere();geom.boundingSphere!.radius+=.27;
     group.add(new THREE.Mesh(geom,material));
   }
   group.name='Trail understory';group.visible=false;
-  return group;
+  return Object.assign(group,{advance:(dt:number)=>{time.value+=dt;}});
 }

@@ -1,10 +1,13 @@
+import {crownSprays} from './render/CrownSprays.ts';
+import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight} from './render/CanopyLight.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from './LanternLighting.ts';
+import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from './LanternLighting.ts';
 import { type PaintCamera, viewLogScore } from './paintedShots.ts';
 import { forestLayout } from './spatial.ts';
-import { groundData, rockPlacements, treePlacements } from './woodlandLayout.ts';
+import { trailMask } from './journeyFrame.ts';
+import { paintedGround, rockPlacements, treePlacements } from './woodlandLayout.ts';
 import { ForestTreeDetail } from './render/ForestTreeDetail.ts';
 import { forestPaint } from './render/ForestPaint.ts';
 import { INK } from './render/InkPaint.ts';
@@ -39,6 +42,7 @@ function slotUniforms() {
   return {
     tPaintA: { value: null as THREE.Texture | null }, tDepthA: { value: null as THREE.Texture | null }, uPaintVPA: { value: new THREE.Matrix4() }, uPaintCamA: { value: new THREE.Vector3() },
     tPaintB: { value: null as THREE.Texture | null }, tDepthB: { value: null as THREE.Texture | null }, uPaintVPB: { value: new THREE.Matrix4() }, uPaintCamB: { value: new THREE.Vector3() },
+    tTread:{value:null as THREE.Texture|null},uRoad:{value:0},uTrailSpan:{value:1},
     uMix: { value: 0 }, uDepthMax: { value: 400 }, uShotGround: { value: 0 },
   };
 }
@@ -49,7 +53,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
     defines: { SKY: surface === 'sky' ? 1 : 0, SWAY: surface === 'tree' ? 1 : 0, GROUND: surface === 'ground' ? 1 : 0 },
     side: surface === 'sky' ? THREE.BackSide : THREE.FrontSide,
     depthWrite: surface !== 'sky', vertexColors: true,
-    uniforms: { uFracture:fracture,...slots, uFallback: { value: fallback }, uTint: tint, uTime: time, ...SPELL_LIGHTS, ...INK, uAir: FIGURE_LIGHT.uAir },
+    uniforms: { uFracture:fracture,...slots, uFallback: { value: fallback }, uTint: tint, uTime: time, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, ...INK, uAir: FIGURE_LIGHT.uAir },
     vertexShader: /* glsl */`
       uniform float uTime;
       varying vec3 vRestWorld;
@@ -77,13 +81,15 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
     fragmentShader: /* glsl */`
       uniform sampler2D tPaintA; uniform sampler2D tDepthA; uniform mat4 uPaintVPA; uniform vec3 uPaintCamA;
       uniform sampler2D tPaintB; uniform sampler2D tDepthB; uniform mat4 uPaintVPB; uniform vec3 uPaintCamB;
+      uniform sampler2D tTread; uniform float uRoad,uTrailSpan;
       uniform float uMix; uniform float uDepthMax; uniform float uShotGround; uniform vec3 uFallback; uniform vec3 uTint; uniform float uTime;
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
       uniform vec3 uFillDir; uniform vec3 uMidColor; uniform vec3 uLitColor; uniform vec3 uShadeColor; uniform vec3 uAir;
       ${fractureMask}
-      ${SPELL_LIGHT_GLSL}
+      ${LANTERN_GLSL}
+      ${CANOPY_LIGHT_GLSL}
       float psHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float psNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -143,13 +149,30 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           float light = dot(normalize(vNormalW), uFillDir) * 0.5 + 0.5;
           vec3 local = vColor * mix(uShadeColor, mix(uMidColor, uLitColor, smoothstep(0.72, 0.82, light)), smoothstep(0.4, 0.5, light));
           #if GROUND
-            vec2 brush = vRestWorld.xz;
-            brush.x += brush.y * 0.21;
-            float patches = psNoise(brush * vec2(0.84, 0.58));
-            float marks = psNoise(brush * vec2(3.1, 0.96));
-            float detail = smoothstep(0.24, 0.76, patches) * 0.24 + smoothstep(0.66, 0.87, marks) * 0.11;
-            local = mix(local, vColor * (0.59 + detail + light * 0.27) + uAir * 0.19, 0.82);
+            vec2 soil=vRestWorld.xz;
+            vec2 trail=texture2D(tTread,soil/uTrailSpan+.5).rg;
+            float hollow=psNoise(soil*.24+vec2(2.,13.))*.55+.45*(1.-smoothstep(-2.,2.,vRestWorld.y));
+            float mould=psNoise(soil*vec2(.92,.68)+.5*psNoise(soil*.27));
+            float sleeve=smoothstep(.055,.67,trail.r+(mould-.5)*.13)*uRoad;
+            vec3 earth=mix(vec3(.054,.034,.021),vec3(.081,.055,.033),mould);
+            earth=mix(earth,vec3(.042,.048,.035),hollow*.44+trail.g*.15);
+            local=mix(vColor*(.71+.23*mould),earth,sleeve);
+            // Folded leaves gather at the edges of worn earth. Scatter around the cell
+            // centre and rotate each one, leaving uninterrupted pockets of damp soil.
+            vec2 grid=soil*3.2,cell=floor(grid);
+            float seed=psHash(cell+3.),angle=6.28*psHash(cell+7.);
+            vec2 q=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*
+              (fract(grid)-.5-.31*(vec2(psHash(cell+11.),psHash(cell+21.))-.5));
+            float form=abs(q.y+.21*q.x*q.x)*2.4+abs(q.x)*(.86+.38*q.x);
+            float aa=max(.011,fwidth(form));
+            float leaf=(1.-smoothstep(.26-aa,.26+aa,form))*smoothstep(.67,.82,seed)
+              *(1.-smoothstep(.14,.48,length(fwidth(grid))))*(1.-sleeve*.70);
+            vec3 litter=mix(vec3(.073,.052,.033),vec3(.119,.09,.05),smoothstep(-aa,aa,q.y));
+            local=mix(local,litter,leaf*(.56+.34*mould));
+            local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));
           #endif
+          float moon=moonThroughWood(vRestWorld+vec3(0.,.075,0.));
+          local*=mix(vec3(.51,.59,.74),vec3(1.34,1.36,1.39),moon);
           float air = (1.0 - exp(-max(length(vRestWorld - cameraPosition) - 8.0, 0.0) / 62.0)) * 0.92;
           local = mix(local, uAir, min(air, 0.88));
           float coverage = clamp(w * 8.0, 0.0, 1.0);
@@ -157,6 +180,8 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             coverage *= uShotGround;
           #endif
           vec3 col = mix(local, projected, coverage) * uTint * cloudShade(vRestWorld);
+          float lamp=lanternIllumination(vRestWorld);
+          col+=lamp*(vColor*vec3(1.90,.92,.28)+vec3(.053,.021,.005))*(1.-coverage*.6);
           col += col * spellIllumination(vRestWorld) * 1.2;
         #endif
         gl_FragColor = vec4(col, 1.0);
@@ -218,12 +243,13 @@ export class PaintedSet {
   private readonly regionPaints = new Map<string, THREE.Texture>();
   private readonly regionLoads = new Map<string, Promise<THREE.Texture | null>>();
   private region = '';
+  private releaseCanopy?:()=>void;
   private disposed = false;
 
   private constructor(private readonly name: string, private readonly gameplay: Painting) { this.group.name = 'Painted set'; }
 
   /** Load a painted set by name, or null if it has not been built. */
-  static async load(name: string): Promise<PaintedSet | null> {
+  static async load(name: string, renderer:THREE.WebGLRenderer): Promise<PaintedSet | null> {
     try {
       const [painting, proxies, manifest] = await Promise.all([
         loadPainting(`${BASE}${name}`, name),
@@ -233,6 +259,7 @@ export class PaintedSet {
       const set = new PaintedSet(name, painting);
       set.manifest = Array.isArray(manifest) ? manifest : [];
       set.build(proxies.scene);
+      set.releaseCanopy=paintCanopyLight(renderer,set.group);
       set.assign(painting, painting, 0);
       return set;
     } catch (error) {
@@ -240,6 +267,8 @@ export class PaintedSet {
       return null;
     }
   }
+
+  setTrailVisible(visible:boolean) {this.slots.uRoad.value=visible?1:0;}
 
   private build(proxies: THREE.Object3D): void {
     const make = (surface: Surface, fallback: string) => {
@@ -249,7 +278,9 @@ export class PaintedSet {
     };
     const sites = forestLayout();
     // The ground: the very terrain the creatures walk on.
-    const gd = groundData(sites);
+    const mask=trailMask();
+    this.slots.tTread.value=mask.texture;this.slots.uTrailSpan.value=mask.span;
+    const gd = paintedGround();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(gd.positions, 3));
     g.setAttribute('color', new THREE.BufferAttribute(gd.colors, 3));
@@ -278,13 +309,25 @@ export class PaintedSet {
       if (!byKind.has(t.kind)) byKind.set(t.kind, []);
       byKind.get(t.kind)!.push(t);
     }
-    const treeMaterial = forestPaint(this.time, this.tint, 'tree');
+    const woods=new Map<string,THREE.ShaderMaterial>();
     const stoneMaterial = forestPaint(this.time, this.tint, 'stone');
     const propMaterial = forestPaint(this.time, this.tint, 'prop');
     const glowMaterial = forestPaint(this.time, this.tint, 'glow');
-    this.materials.push(treeMaterial, stoneMaterial, propMaterial, glowMaterial);
+    this.materials.push(stoneMaterial, propMaterial, glowMaterial);
     for (const [kind, list] of byKind) {
-      const geometries = [kind, kind+'-lod1', kind+'-lod2'].flatMap(key => kinds.get(key) ?? []);
+      const family=kind.split('_')[0];
+      let treeMaterial=woods.get(family);
+      if(!treeMaterial){
+        treeMaterial=forestPaint(this.time,this.tint,'tree',family);
+        woods.set(family,treeMaterial);this.materials.push(treeMaterial);
+      }
+      const geometries=[kind,kind+'-lod1',kind+'-lod2'].flatMap((key,tier)=>{
+        const base=kinds.get(key);
+        if(!base)return [];
+        const crown=crownSprays(base,kind,tier);
+        if(crown!==base)this.geometries.push(crown);
+        return [crown];
+      });
       if (geometries.length) this.treeDetail.push(new ForestTreeDetail(this.group, geometries, treeMaterial, list));
     }
     const rockGeo = kinds.get('rock_edge_a');
@@ -409,6 +452,8 @@ export class PaintedSet {
     if (this.disposed) return;
     this.disposed = true;
     this.releaseShots();
+    this.releaseCanopy?.();
+    this.slots.tTread.value?.dispose();
     for (const trees of this.treeDetail) trees.dispose();
     for (const m of this.materials) m.dispose();
     for (const g of this.geometries) g.dispose();

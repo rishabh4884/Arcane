@@ -63,13 +63,34 @@ def build(d: TreeDesign) -> AssetSpec:
         a = i / d.roots * 2 * np.pi + rng.random() * 0.5
         reach = d.root_reach[0] + rng.random() * (d.root_reach[1] - d.root_reach[0])
         dv = np.array([np.cos(a), 0, np.sin(a)])
-        h0 = 0.9 + rng.random() * 0.6
+        h0 = d.base * (1.45 + rng.random() * 1.1)
         side = np.array([-dv[2], 0, dv[0]]) * (rng.random() - 0.5) * 0.7
         rp = [dv * d.base * 0.4 + np.array([0, h0, 0]), dv * d.base * 1.15 + np.array([0, h0 * 0.4, 0]),
               dv * reach * 0.6 + np.array([0, 0.04, 0]) + side * 0.4, dv * reach + np.array([0, -0.35, 0]) + side]
         w = d.base * (0.26 + rng.random() * 0.1)
         s.limb(rp, radii=[(0, w, w * 2.0), (0.35, w * 0.72, w * 1.2), (0.75, w * 0.42, w * 0.5), (1, w * 0.2, w * 0.2)],
-               square=[(0, 2.6), (1, 2.2)], up=(0, 1, 0), attr=bark, k=d.base * 0.22, relief=d.plates)
+               square=[(0, 2.6), (1, 2.2)], up=(0, 1, 0), attr=bark, k=d.base * 0.43, relief=d.plates)
+    if d.paint == 'oak':
+        # A torn bough leaves a hollow cup with two raised lips of callus. Sweep
+        # the lips back into the root fibres instead of gluing a knot onto the face.
+        angle = 3.32 if d.seed == 11 else .84
+        out = np.array([np.cos(angle), 0, np.sin(angle)])
+        across = np.array([-out[2], 0, out[0]])
+        up = np.array([0., 1., 0.])
+        centre = pts[1] + (pts[2]-pts[1])*.11
+        centre += out*d.base*.60
+        wound = Attr('storm_wood', hexcol('#876851'), 'wound')
+        frame = np.column_stack([across, up, -out])
+        s.sub(Ellipsoid(centre+out*.13, (.28*d.base,.42*d.base,.31*d.base), frame), k=.045)
+        s.add(Ellipsoid(centre-out*.057,(.235*d.base,.34*d.base,.125*d.base),frame),wound,k=.038)
+        for sign in [-1,1]:
+            path = [centre-out*.18-up*.98+across*.09*sign,
+                    centre-up*.43+across*.19*sign,
+                    centre+across*.29*sign+up*.05+out*.045,
+                    centre+across*.19*sign+up*.38,
+                    centre+across*.06*sign+up*.65-out*.15]
+            s.limb(path,radii=[(0,.060,.058),(.35,.103,.102),(.67,.123,.095),(1,.035,.033)],
+                   attr=bark,up=out,k=.089)
     # Limbs reaching out, each with two branches; one may be snapped short.
     for (y, a, ln, rise, r) in d.limbs:
         dv = np.array([np.cos(a), 0, np.sin(a)])
@@ -78,6 +99,12 @@ def build(d: TreeDesign) -> AssetSpec:
         p1 = base + dv * ln * 0.45 + np.array([0, rise * 0.55, 0])
         p2 = base + dv * ln + np.array([0, rise, 0]) + np.array([-dv[2], 0, dv[0]]) * ln * 0.12
         s.limb([base, p1, p2], radii=[(0, r, r * 0.9), (0.5, r * 0.62, r * 0.58), (1, r * 0.22, r * 0.22)], up=(0, 1, 0), attr=bark, k=r * 0.7, relief=d.plates)
+        # The raised grain runs down from the compression side of the joint.
+        collar = base - np.array([0, r * 2.2, 0]) - dv * r * .47
+        shoulder = base + dv * r * 1.42 + np.array([0, r * .26, 0])
+        s.limb([collar, shoulder, base + (p1 - base) * .78],
+               radii=[(0, r * .57, r * .50), (.44, r * 1.12, r * 1.27), (1, r * .52, r * .55)],
+               up=(0, 1, 0), attr=bark, k=r * .77)
         for j in range(2):
             q0 = p1 + (p2 - p1) * (0.3 + j * 0.35)
             side = np.array([-dv[2], 0, dv[0]]) * (1 if j else -1)
@@ -114,14 +141,26 @@ def build(d: TreeDesign) -> AssetSpec:
         crown = Sculpt('crown')
         leaf = Attr('leaf', hexcol(d.leaf), 'leaf')
         for ci, (c, r) in enumerate(d.crown):
-            crown.ellipsoid(c, r, leaf, k=min(r) * 0.48, relief=Relief(min(r) * 0.11, 1.4 / max(min(r), 0.4), 1.0, 'cells', int(c[1] * 13)))
-            # Uneven shelves of leaf clusters break the balloon outline. Each overlaps its parent
-            # mass generously; they read as a branching canopy rather than glued-on balls.
-            for j in range(4):
-                a = j * np.pi * 0.5 + ci * 1.7 + d.seed * 0.13
-                cc = np.array(c) + np.array([np.cos(a) * r[0] * 0.73, (-0.24 + j * 0.1) * r[1], np.sin(a) * r[2] * 0.73])
-                rr = np.array(r) * np.array([0.48, 0.29 + (j % 2) * 0.07, 0.46])
-                crown.ellipsoid(cc, rr, leaf, k=min(rr) * 0.6)
+            c, r = np.array(c), np.array(r)
+            # A raised inner crown, with fans of foliage borne on the reaching bough.
+            # Vary the depth and stagger the fans; the sky shows between their lower tips.
+            crown.ellipsoid(c + [0, .19*r[1], 0], r * [.71, .74, .69], leaf, k=min(r)*.18)
+            direction = np.arctan2(c[2], c[0]) if ci else d.seed * .42
+            for j, (angle, reach, height, width) in enumerate([
+                    (-1.29,.59,-.18,.55),(-.57,.85,-.40,.46),(.09,.97,-.26,.52),
+                    (.86,.74,.01,.52),(2.15,.54,.31,.52),(3.26,.65,.13,.46)]):
+                a = direction + angle + .16*np.sin(ci*1.7 + j)
+                axis = np.array([np.cos(a), 0, np.sin(a)])
+                side = np.array([-axis[2], 0, axis[0]])
+                tip = c + r*(axis*reach + [0,height,0])
+                fan = r * [width, .29 + .08*np.cos(ci+j), width*.86]
+                crown.ellipsoid(tip, fan, leaf, k=min(fan)*.36)
+                small = tip + r*(axis*.27 + side*(.19 if j%2 else -.19) + [0,-.12,0])
+                crown.ellipsoid(small, fan*[.52,.58,.54], leaf, k=min(fan)*.18)
+            # A fork of open sky cuts in from an edge, below the light-bearing crown.
+            gap = direction + 1.63
+            opening = c + r*[.78*np.cos(gap), -.59, .78*np.sin(gap)]
+            crown.sub(Ellipsoid(opening, r*[.38,.28,.42]), k=min(r)*.09)
         # The edge breaks into clusters: deeper cells, then fine leafiness.
         crown.displace(Relief(0.12, 1.1, 1.0, 'cells', 7))
         crown.displace(Relief(0.04, 4.5, 1.0, 'cells', 13))
@@ -163,6 +202,8 @@ def paint(m: Surface, d: TreeDesign) -> Painted:
     if d.hollow is not None:
         hol = np.linalg.norm((P - np.array(d.hollow)) / (np.array([0.24, 0.4, 0.3]) * d.base * 1.25), axis=1) < 1.05
         c = np.where((hol & (m.ao < 0.8))[:, None], srgb_to_linear(np.array([0.04, 0.03, 0.025])), c)
+    # Form shadow remains attached when the view swings round the tree.
+    c *= (.53 + .47*m.ao[:,None])
     col = np.where(barkz[:, None], c, col)
     leafz = m.zone == 'leaf'
     lc = col * (0.65 + 0.7 * noise(P, 1.7, 3, 11)[:, None])

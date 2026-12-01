@@ -1,6 +1,7 @@
+import { CANOPY_LIGHT_GLSL, canopyLight } from './CanopyLight.ts';
 import * as THREE from 'three';
 import { BRAND_GLSL } from '../rig/emberBrand.ts';
-import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
+import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from '../LanternLighting.ts';
 import { FIGURE_LIGHT, type FigureUniforms } from '../rig/figureMaterial.ts';
 
 /**
@@ -61,7 +62,7 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
   const textured = !!maps?.map;
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      ...u, ...INK, uAir: FIGURE_LIGHT.uAir, ...SPELL_LIGHTS,
+      ...u, ...INK, uAir: FIGURE_LIGHT.uAir, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps,
       map: { value: maps?.map ?? null }, ormMap: { value: maps?.orm ?? null }, emitMap: { value: maps?.emissiveMap ?? null }, fxMap: { value: maps?.fx ?? null },
     },
     defines: textured ? { INK_TEXTURED: '' } : {},
@@ -107,7 +108,8 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
       uniform float uFrost; uniform float uGroundY; uniform float uMist; uniform float uHeight; uniform vec3 uEyeColor; uniform float uEyes;
       uniform float uOpacity; uniform float uExposure;
       varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorld; varying vec3 vRest; varying vec3 vCol; varying float vAOv; varying vec2 vSurf;
-      ${SPELL_LIGHT_GLSL}
+      ${LANTERN_GLSL}
+      ${CANOPY_LIGHT_GLSL}
       ${INK_NOISE}
       ${BRAND_GLSL}
       void main() {
@@ -155,6 +157,10 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
         float rimAmt = (1.0 - facing) * clamp(dot(n, uMoonDir) * 0.8 + 0.45, 0.0, 1.0);
         float rim = smoothstep(0.47, 0.6, rimAmt + brush * 0.03);
         col = mix(col, base * 0.35 + uRimColor * 0.62, rim * 0.8);
+        float moon=moonThroughWood(vWorld+n*.12);
+        col*=mix(vec3(.69,.74,.85),vec3(1.0),moon);
+        float lamp=lanternIllumination(vWorld);
+        col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld) * 1.2;
         // Eyes and captive light: pure-white emission takes the creature's living eye colour.
         float eyeK = min(emit.r, min(emit.g, emit.b));

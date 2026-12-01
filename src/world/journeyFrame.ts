@@ -22,6 +22,34 @@ export function encounterMatrix(progress:number) {
   return m.setPosition(origin);
 }
 
+/** Distance to the walked centreline and progress along it. The texture is sampled
+ * on the soil itself, including the raised earth between buttress roots. */
+export function trailMask() {
+  const size=768,span=160,unit=span/size;
+  const data=new Uint8Array(size*size*2);
+  let previous=trailFrame(0);
+  for(let row=1;row<=960;row++){
+    const t=row/960,frame=trailFrame(t);
+    const ax=previous.x,az=previous.z,dx=frame.x-ax,dz=frame.z-az;
+    const width=1.35+.12*Math.sin(t*91)+.09*Math.sin(t*217);
+    const pixel=(v:number)=>Math.max(0,Math.min(size-1,Math.floor(v/unit+size*.5)));
+    for(let z=pixel(Math.min(az,frame.z)-width);z<=pixel(Math.max(az,frame.z)+width);z++){
+      for(let x=pixel(Math.min(ax,frame.x)-width);x<=pixel(Math.max(ax,frame.x)+width);x++){
+        const wx=(x+.5-size*.5)*unit-ax,wz=(z+.5-size*.5)*unit-az;
+        const u=THREE.MathUtils.clamp((wx*dx+wz*dz)/Math.max(.000001,dx*dx+dz*dz),0,1);
+        const coverage=Math.round(255*(1-Math.hypot(wx-dx*u,wz-dz*u)/width));
+        const off=2*(z*size+x);
+        if(coverage>data[off]){data[off]=coverage;data[off+1]=Math.round(t*255);}
+      }
+    }
+    previous=frame;
+  }
+  const texture=new THREE.DataTexture(data,size,size,THREE.RGFormat);
+  texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearFilter;
+  texture.needsUpdate=true;
+  return {texture,span};
+}
+
 // A single terrain-following strip. Its feathered shoulders let moss and the painted
 // forest floor show through, including where the path narrows between two trunks.
 export function trailTread() {

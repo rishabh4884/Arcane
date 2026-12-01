@@ -1,5 +1,6 @@
+import { CANOPY_LIGHT_GLSL,canopyLight } from './CanopyLight.ts';
 import * as THREE from 'three';
-import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
+import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from '../LanternLighting.ts';
 import { FIGURE_LIGHT } from '../rig/figureMaterial.ts';
 import { INK, INK_NOISE } from './InkPaint.ts';
 import { INK_LAYER } from './InkEdgePass.ts';
@@ -37,13 +38,14 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
     depthWrite: s.depthWrite,
     side: s.side,
     uniforms: {
+      uRimStrength:{value:s.userData.paintedRim??.60},
       uColor: { value: s.color ? s.color.clone() : new THREE.Color(1, 1, 1) },
       tMap: { value: s.map ?? null },
       uEmissive: { value: emissive },
       uOpacity: { value: s.opacity ?? 1 },
       ...INK,
       uAir: FIGURE_LIGHT.uAir,
-      ...SPELL_LIGHTS,
+      ...SPELL_LIGHTS,...canopyLight,uLanterns:groveLamps,
     },
     vertexShader: /* glsl */`
       varying vec3 vNormalW; varying vec3 vWorld; varying vec2 vUv; varying vec3 vTint;
@@ -70,9 +72,10 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
     fragmentShader: /* glsl */`
       uniform vec3 uColor; uniform sampler2D tMap; uniform vec3 uEmissive; uniform float uOpacity;
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uLitColor; uniform vec3 uMidColor; uniform vec3 uShadeColor; uniform vec3 uRimColor;
-      uniform float uDrawing; uniform vec3 uAir; uniform float uPaintedAir;
+      uniform float uRimStrength; uniform float uDrawing; uniform vec3 uAir; uniform float uPaintedAir;
       varying vec3 vNormalW; varying vec3 vWorld; varying vec2 vUv; varying vec3 vTint;
-      ${SPELL_LIGHT_GLSL}
+      ${LANTERN_GLSL}
+      ${CANOPY_LIGHT_GLSL}
       ${INK_NOISE}
       void main() {
         vec3 base = uColor * vTint;
@@ -92,7 +95,10 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
         vec3 col = mix(base * uShadeColor, mix(base * uMidColor, base * uLitColor, top), lit);
         float facing = clamp(dot(n, V), 0.0, 1.0);
         float rim = smoothstep(0.5, 0.56, (1.0 - facing) * clamp(dot(n, uMoonDir) * 0.8 + 0.45, 0.0, 1.0));
-        col = mix(col, base * 0.35 + uRimColor * 0.62, rim * 0.6);
+        col = mix(col, base * 0.35 + uRimColor * 0.62, rim * uRimStrength);
+        float shade=moonThroughWood(vWorld+n*.09);
+        col*=mix(vec3(.61,.70,.81),vec3(1.),shade);
+        col+=base*lanternIllumination(vWorld)*vec3(1.42,.69,.25);
         col += base * spellIllumination(vWorld) * 1.2;
         col += uEmissive;
         float dist = length(vWorld - cameraPosition);

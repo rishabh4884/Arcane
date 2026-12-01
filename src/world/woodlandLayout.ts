@@ -69,6 +69,20 @@ export function groundData(sites: readonly TreeSite[] = forestLayout()): GroundD
   return { positions, colors, index };
 }
 
+let soil:GroundData|undefined;
+export const paintedGround=()=>soil??=groundData();
+
+/** Sample the same two triangles per metre as the painted floor; near a rising
+ * buttress this can differ from the navigation height by several inches. */
+export function soilSurface(x:number,z:number):number {
+  const {size,seg}=GROUND,ix=x+size*.5,iz=z+size*.5;
+  if(ix<0||iz<0||ix>=seg||iz>=seg)return terrainHeight(x,z);
+  const i=Math.floor(ix),j=Math.floor(iz),u=ix-i,v=iz-j;
+  const pos=paintedGround().positions,stride=seg+1,k=(j*stride+i)*3+1;
+  const a=pos[k],b=pos[k+3],d=pos[k+stride*3];
+  return u+v<=1?a+u*(b-a)+v*(d-a):b*(1-v)+d*(1-u)+pos[k+(stride+1)*3]*(u+v-1);
+}
+
 export interface TreePlacement { kind: string; x: number; y: number; z: number; scale: number; yaw: number; lod: 0 | 1 | 2; sector: number }
 
 export const TREE_KINDS = ['oak_edge_a', 'oak_edge_b', 'birch_edge_a', 'snag_edge_a'];

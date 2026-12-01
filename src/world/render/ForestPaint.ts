@@ -1,16 +1,17 @@
+import { CANOPY_LIGHT_GLSL, canopyLight } from './CanopyLight.ts';
 import * as THREE from 'three';
 import { INK, INK_NOISE } from './InkPaint.ts';
 import { FIGURE_LIGHT } from '../rig/figureMaterial.ts';
-import { SPELL_LIGHT_GLSL, SPELL_LIGHTS } from '../LanternLighting.ts';
+import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from '../LanternLighting.ts';
 import { wakeWind, wakeWindGLSL } from '../fx/wakeWind.ts';
 
 /** Paint belongs to the wood, not to a camera. Broad cool shadows, warm lit planes and restrained
  * leaf marks share the cast's light while keeping the background's softer edge hierarchy. */
-export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, surface: 'tree' | 'stone' | 'prop' | 'glow'): THREE.ShaderMaterial {
+export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, surface: 'tree' | 'stone' | 'prop' | 'glow',family='oak'): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'Surface-painted forest', vertexColors: true,
-    defines: { TREE: surface === 'tree' ? 1 : 0, STONE: surface === 'stone' ? 1 : 0, LUMINOUS: surface === 'glow' ? 1 : 0 },
-    uniforms: {...INK, ...SPELL_LIGHTS, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
+    defines: { BIRCH:family==='birch'?1:0, SNAG:family==='snag'?1:0, TREE: surface === 'tree' ? 1 : 0, STONE: surface === 'stone' ? 1 : 0, LUMINOUS: surface === 'glow' ? 1 : 0 },
+    uniforms: {...INK, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
     vertexShader: /* glsl */`
       ${wakeWindGLSL}
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW;
@@ -47,6 +48,8 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float h = max(position.y - 3.0, 0.0);
           float phase = world.x * 0.09 + world.z * 0.07;
           float gust = sin(uTime * 0.67 + phase) * 0.7 + sin(uTime * 1.11 + phase * 1.8) * 0.3;
+          float twig=sin(uTime*1.09+phase*.9-h*.69+position.x*.85);
+          world.xz+=vec2(.029,.016)*vLeaf*(gust*.48+twig*.52)*smoothstep(3.,8.,position.y);
           world.xz += vec2(gust, sin(uTime * 0.51 + phase)) * h * h * 0.0009;
         #endif
         vWorld = world.xyz;
@@ -58,7 +61,8 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       uniform vec3 uShadeColor; uniform vec3 uRimColor; uniform vec3 uAir; uniform vec3 uTint;
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW; varying float vLeaf;
       ${INK_NOISE}
-      ${SPELL_LIGHT_GLSL}
+      ${LANTERN_GLSL}
+      ${CANOPY_LIGHT_GLSL}
       void main() {
         vec3 n = normalize(vNormalW);
         float leaf = smoothstep(0.25, 0.75, vLeaf);
@@ -79,8 +83,31 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float cleft = 1.0-smoothstep(.26-aaSeam,.26+aaSeam,seam);
           float lip = smoothstep(.26-aaSeam,.28+aaSeam,seam)*(1.0-smoothstep(.31,.38,seam));
           float wood = readable*(1.0-leaf);
-          base *= 1.0-wood*cleft*.36;
-          base += wood*lip*vec3(.029,.019,.012);
+          // A turning ridge follows the trunk in angle and tapers out along its length.
+          float angle=atan(vModel.z,vModel.x);
+          float split=sin(angle*6.+vModel.y*.46+.46*sin(vModel.y*1.2+angle));
+          float taper=smoothstep(-.23,.65,sin(vModel.y*1.19-angle*2.));
+          float gouge=(1.-smoothstep(.02,.12+fwidth(split),abs(split)))*taper;
+          #if BIRCH
+            // Papery bark peels sideways. Lenticels collect on the sheltered end of a
+            // curl and stop before they become stripes around the whole bole.
+            float paper=vModel.y*2.65+.11*sin(angle*2.+vModel.y*.26);
+            float peel=abs(fract(paper)-.52);
+            float broken=smoothstep(.08,.69,sin(2.*angle+floor(paper)*2.39)+.27*cos(3.*angle));
+            float nick=(1.-smoothstep(.027,.095+fwidth(paper),peel))*broken;
+            base*=1.-wood*.56*nick;
+            base+=wood*.048*broken*smoothstep(.04,.085,peel)*(1.-smoothstep(.10,.14,peel));
+          #elif SNAG
+            // Standing deadwood bleaches along its high grain. Its few deep
+            // longitudinal checks taper before they meet the broken crown.
+            base=mix(base,base*.85+vec3(.067,.06,.046),wood*smoothstep(-.1,.66,n.y+.6*n.z)*.64);
+            base*=1.-wood*.59*gouge;
+          #else
+            base*=1.-wood*(gouge*.50+cleft*.16);
+            base+=wood*(.017*lip+.043*smoothstep(.03,.11,split)*(1.-smoothstep(.12,.28,split))*taper)*vec3(1.,.68,.43);
+            float rounded=smoothstep(-.46,.55,dot(n,uMoonDir));
+            base=mix(base,base*vec3(1.10,1.05,.99),wood*rounded);
+          #endif
           float damp = (1.0-smoothstep(.35,1.9,vModel.y+brush*.85))*smoothstep(-.17,.56,n.y+.6*brush);
           base = mix(base,base*vec3(.80,1.12,.67), .70*wood*damp);
         #elif STONE
@@ -105,6 +132,10 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         col = mix(col, col * 1.16 + base * uLitColor * 0.035, leafStroke * leaf * (0.18 + up * 0.42));
         float rim = smoothstep(0.58, 0.78, dot(n, uMoonDir));
         col = mix(col, base * uLitColor + uRimColor * 0.055, rim * 0.35);
+        float moon=moonThroughWood(vWorld+n*.12);
+        col*=mix(vec3(.52,.61,.74),vec3(1.0),moon);
+        float lamp=lanternIllumination(vWorld);
+        col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld) * 1.2;
         #if LUMINOUS
           col = base * 1.4;

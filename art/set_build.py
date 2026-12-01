@@ -51,7 +51,7 @@ def compose(layout: dict, width: int, height: int) -> dict:
         return ob
     makers['rock_edge_a'] = make_rock
     sources = [os.path.join(HERE, 'assets', f'{k}.py') for k in makers] + [os.path.join(HERE, 'assets', '_trees.py')]
-    sources += [os.path.join(HERE, 'arcane_art', f) for f in ('sdf.py', 'paint.py', 'mesh.py')]
+    sources += [os.path.join(HERE, 'arcane_art', f) for f in ('sdf.py', 'paint.py', 'mesh.py', 'setscene.py')]
     protos = setscene.cached_prototypes(makers, os.path.join(ROOT, 'art', 'build', 'sets', 'prototypes.blend'), sources)
     for ob in protos.values():
         ob.hide_render = True

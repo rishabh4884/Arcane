@@ -1,10 +1,11 @@
+import {CANOPY_LIGHT_GLSL,canopyLight,woodlandMoon} from './render/CanopyLight.ts';
 import * as THREE from 'three';
 import { AUTHORED_WORLD, PAINTED_WORLD } from './authored.ts';
 import { LANTERN_GLSL, SPELL_LIGHTS, type LanternUniform, MIST_TINT } from './LanternLighting.ts';
 import { SPAWN, seededRandom, terrainHeight } from './spatial.ts';
 
 /** Where the moon hangs: up and to the left of the casting view, above the canopy gap. */
-export const MOON_DIRECTION = new THREE.Vector3(-0.34, 0.33, -0.88).normalize();
+export const MOON_DIRECTION = woodlandMoon;
 
 const NOISE_GLSL = `
   float aHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
@@ -177,13 +178,15 @@ export class MoonShafts {
 
     this.material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
-      uniforms: { uTime: time, uMotion: motion, uSeed: { value: 0 } },
+      uniforms: { ...canopyLight, uTime: time, uMotion: motion, uSeed: { value: 0 } },
       vertexShader: `varying vec3 local; varying vec3 eyeLocal; varying float depth;
         void main(){ local=position; eyeLocal=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;
           vec4 mv=modelViewMatrix*vec4(position,1.);depth=-mv.z;gl_Position=projectionMatrix*mv; }`,
       fragmentShader: `
         uniform float uTime; uniform float uMotion; uniform float uSeed;
         varying vec3 local; varying vec3 eyeLocal; varying float depth;
+        uniform mat4 modelMatrix;
+        ${CANOPY_LIGHT_GLSL}
         ${NOISE_GLSL}
         void main(){
           vec3 ray=normalize(local-eyeLocal);
@@ -194,14 +197,16 @@ export class MoonShafts {
           vec2 dustCoord=mid.xz*3.+vec2(mid.y*uSeed,uTime*.075*uMotion);
           float streak=.36+.64*aNoise(dustCoord);
           float alpha=edge*streak*.052*smoothstep(2.,10.,depth);
+          alpha*=moonThroughWood((modelMatrix*vec4(mid,1.)).xyz);
           gl_FragColor=vec4(vec3(.62,.74,.86),alpha);
         }`,
     });
     const random = seededRandom(0x700d);
     // In the authored world light comes down only where the canopy opens over the clearing.
-    const sites = AUTHORED_WORLD || PAINTED_WORLD ? [[2.5, -11], [-4, -19]] : [[-7, -6], [2.5, -10], [9, -17], [-3, -20], [-12, -25]];
+    const sites = AUTHORED_WORLD || PAINTED_WORLD ? [[2.5,-11],[-4,-19],[-32,25],[22,-34],[-17,42],[27,9]] : [[-7, -6], [2.5, -10], [9, -17], [-3, -20], [-12, -25]];
     for (const [x, z] of sites) {
       const material = this.material.clone();
+      Object.assign(material.uniforms,canopyLight);
       material.uniforms.uTime = time;
       material.uniforms.uMotion = motion;
       material.uniforms.uSeed.value = random() * 50;

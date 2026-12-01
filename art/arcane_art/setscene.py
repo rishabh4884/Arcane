@@ -75,6 +75,28 @@ def ground_object(layout: dict) -> bpy.types.Object:
     return ob
 
 
+def shelter_in_sculpt(ob, vertices, normals, reach):
+    """Hemispherical visibility inside the sculpt. Bark beneath a collar and
+    the inside of a root fork receive less ambient paint than exposed ridges."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons(vertices.tolist(), [f.vertices[:] for f in ob.data.polygons])
+    directions = np.array([(1,.32,.42),(-1,.28,-.28),(.48,.44,-1),(-.44,.50,1),
+                           (.13,1,.24),(-.34,-.76,.53),(.51,-.58,-.59),(-.97,-.23,-.62)], float)
+    directions /= np.linalg.norm(directions,axis=1)[:,None]
+    occluded = np.zeros(len(vertices)); total = np.zeros(len(vertices))
+    origins = vertices + normals*.022
+    for direction in directions:
+        weights = np.maximum(0.,normals @ direction)
+        total += weights
+        ray = Vector(direction)
+        for index in np.flatnonzero(weights>.035):
+            hit = tree.ray_cast(Vector(origins[index]),ray,reach)[3]
+            if hit is not None:
+                occluded[index] += weights[index]*(1.-(hit/reach)**.75)
+    return 1.-np.clip(occluded/np.maximum(.12,total),0.,.88)
+
+
 def sculpt_object(name: str, spec, cell_scale: float, paint) -> bpy.types.Object:
     """Mesh an asset's sculpt parts coarsely and paint them (a layout for painting, not a game asset)."""
     from .pipeline import Surface
@@ -86,8 +108,11 @@ def sculpt_object(name: str, spec, cell_scale: float, paint) -> bpy.types.Object
         bl.shade_smooth(ob)
         Vg = bl.verts_game(ob)
         attrs = part.sculpt.attributes(Vg)
-        s = Surface(V=Vg, N=bl.normals_game(ob), color=attrs['color'], mat=attrs['mat'], zone=attrs['zone'], bones=attrs['bones'],
-                    curv=bl.curvature(ob), ao=np.ones(len(Vg)))
+        normals = bl.normals_game(ob)
+        reach = .95 if part.sculpt.name == 'trunk' else .62
+        ao = shelter_in_sculpt(ob,Vg,normals,reach)
+        s = Surface(V=Vg, N=normals, color=attrs['color'], mat=attrs['mat'], zone=attrs['zone'], bones=attrs['bones'],
+                    curv=bl.curvature(ob), ao=ao)
         p = paint(s)
         bl.set_vertex_colors(ob, 'albedo', np.clip(p.albedo, 0, 1))
         leaf = (attrs['zone'] == 'leaf').astype(float)

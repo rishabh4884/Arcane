@@ -1,3 +1,5 @@
+import { soilSurface } from './woodlandLayout.ts';
+import { MOON_DIRECTION } from './Atmosphere.ts';
 import * as THREE from 'three';
 import { drawPower } from '../spells/draw.ts';
 import type { SpellDef } from '../config/spells.ts';
@@ -59,7 +61,7 @@ function createMoonShadows(): THREE.Object3D[] {
   // In the authored world the moon is the real key light behind the treeline; the painted world kept
   // it as a shadow-only light over a catcher.
   const moon = new THREE.DirectionalLight('#c3d6e6', AUTHORED_WORLD ? 2.4 : 0);
-  moon.position.copy(target.position).addScaledVector(new THREE.Vector3(-0.34, 0.5, -0.8).normalize(), 60);
+  moon.position.copy(target.position).addScaledVector(MOON_DIRECTION, 60);
   moon.target = target;
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
@@ -68,12 +70,12 @@ function createMoonShadows(): THREE.Object3D[] {
   moon.shadow.bias = -0.0006;
   moon.shadow.normalBias = 0.03;
   moon.shadow.radius = 4;
-  const cols = 74, rows = 80;
-  const geometry = new THREE.PlaneGeometry(74, 80, cols, rows).rotateX(-Math.PI / 2).translate(0, 0, -14);
+  const cols = 168, rows = 168;
+  const geometry = new THREE.PlaneGeometry(cols, rows, cols, rows).rotateX(-Math.PI / 2);
   const p = geometry.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i++) p.setY(i, terrainHeight(p.getX(i), p.getZ(i)) + 0.28);
+  for (let i = 0; i < p.count; i++) p.setY(i, (PAINTED_WORLD?soilSurface:terrainHeight)(p.getX(i),p.getZ(i))+.012);
   geometry.computeVertexNormals();
-  const catcher = new THREE.Mesh(geometry, new THREE.ShadowMaterial({ color: "#040709", opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const catcher = new THREE.Mesh(geometry, new THREE.ShadowMaterial({ color: "#16182a", opacity: 0.54, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   catcher.receiveShadow = true;
   catcher.renderOrder = 1;
   catcher.name = 'Moon shadow catcher';
@@ -161,6 +163,7 @@ export class World {
   private fpsAverage = 60;
   /** True while the loading screen compiles and builds: those frames say nothing about play. */
   private warming = false;
+  private readonly moonKey:THREE.DirectionalLight;
   private moonCatcher: THREE.Object3D | null = null;
   private readonly postAllowed = new URLSearchParams(window.location.search).get('post') !== '0';
   private readonly particles: ParticleSystem;
@@ -281,7 +284,7 @@ export class World {
       this.shake(shock.shake);
       this.screenFx.storm(THREE.MathUtils.clamp(50 + x * 50, 0, 100), THREE.MathUtils.clamp(50 - y * 50, 0, 100), color, shock);
     };
-    this.environment = new ForestEnvironment(this.scene);
+    this.environment = new ForestEnvironment(this.scene,this.renderer);
     this.controls = new CasterView(this.camera, this.renderer.domElement);
 
     this.particles = new ParticleSystem(5000, pixelRatio);
@@ -293,6 +296,7 @@ export class World {
     document.addEventListener('visibilitychange', this.hiddenSoil);
     this.scene.add(this.particles.points, this.mist.points);
     const moon = createMoonShadows();
+    this.moonKey=moon.find((o):o is THREE.DirectionalLight=>o instanceof THREE.DirectionalLight)!;
     this.moonCatcher = moon.find((o) => o.name === 'Moon shadow catcher') ?? null;
     this.scene.add(...moon);
     this.regions = new Regions(this.environment, this.particles, this.mist);
@@ -774,6 +778,11 @@ export class World {
     return true;
   }
 
+  private setTrailVisible(visible:boolean) {
+    this.environment.setTrailVisible(visible);
+    this.understory.visible=visible;
+    this.tread.visible=visible&&!this.environment.hasPaintedGround;
+  }
   private readonly tread=trailTread();
   private readonly understory=trailPlants();
   private roadNow=0;
@@ -786,7 +795,7 @@ export class World {
 
   private hideJourney():void {
     if(this.remains)this.remains.group.visible=false;
-    this.roadLevel=undefined; this.tread.visible=this.understory.visible=false;
+    this.roadLevel=undefined; this.setTrailVisible(false);
     for(const landmark of this.landmarks.values()) landmark.group.visible=false;
   }
 
@@ -794,7 +803,7 @@ export class World {
     this.selectSoil(this.campaignSoil);
     this.regions.apply(this.chapterSpec(level),this.prepareChapter(level));
     if(this.roadLevel?.chapter!==level.chapter) this.setMood(chapterOf(level).mood,1.6);
-    this.roadLevel=level; this.tread.visible=this.understory.visible=true;
+    this.roadLevel=level; this.setTrailVisible(true);
     this.refreshLandmarks(progress,true);
   }
 
@@ -943,7 +952,7 @@ export class World {
     this.cinematicCamera = {position:this.camera.position.clone(), rotation:this.camera.quaternion.clone(), fov:this.camera.fov};
     if(!onTrail){
       if(this.remains)this.remains.group.visible=false;
-      this.tread.visible=this.understory.visible=false;
+      this.setTrailVisible(false);
       for(const landmark of this.landmarks.values()) landmark.group.visible=false;
     }
     this.encounter.group.visible = false;
@@ -1386,6 +1395,11 @@ export class World {
     INK.uDrawing.value = Math.floor(this.drawingClock * 12);
     const paused = worldInputBlocked() && !this.cinematic;
     this.updateMood(dt);
+    const moonTarget=this.moonKey.target.position;
+    if(Math.hypot(this.camera.position.x-moonTarget.x,this.camera.position.z-moonTarget.z)>15){
+      moonTarget.set(Math.round(this.camera.position.x/4)*4,0,Math.round(this.camera.position.z/4)*4);
+      this.moonKey.position.copy(moonTarget).addScaledVector(MOON_DIRECTION,60);
+    }
     if (this.ambient && !this.cinematic) this.driftCamera(dt);
     if (!paused && !this.cinematic && !this.ambient && this.encounter.active && !this.encounter.currentLevel?.trial) {
       this.roadNow=THREE.MathUtils.damp(this.roadNow,this.roadGoal,1.6,dt);
@@ -1399,7 +1413,9 @@ export class World {
     this.updateHush(paused ? 0 : dt);
     // In a hush the wood slows almost to a stop rather than freezing: the stillness feels held.
     const stillness = 1 - this.hush * 0.93;
+    if(this.tread.visible&&this.environment.hasPaintedGround)this.tread.visible=false;
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
+    if(this.understory.visible&&!this.reducedMotion.matches)this.understory.advance(dt*stillness);
     this.regions.update(dt * stillness);
     for(const landmark of this.landmarks.values()) if(landmark.group.visible) landmark.update(dt*stillness);
     fracture.value.z=0;
