@@ -32,19 +32,49 @@ const slip=new THREE.Matrix4().compose(new THREE.Vector3(.16,-.26,.12),
 
 // Iron and quartz take the wood's light. The rough crust only catches a little sky at
 // grazing angles. The thinner mineral edges carry the last cool light of the fall.
-function meteorPaint(mineral=false){
+const rockPlanes=planes.map(([normal,d])=>{
+  const n=new THREE.Vector3(...normal).normalize();
+  return new THREE.Vector4(n.x,n.y,n.z,d);
+});
+function meteorPaint(mineral=false,otherHalf=0){
   return new THREE.ShaderMaterial({vertexColors:true,side:mineral?THREE.DoubleSide:THREE.FrontSide,
-    uniforms:{...INK,...SPELL_LIGHTS,uAir:FIGURE_LIGHT.uAir,mineral:{value:mineral?1:0}},
+    defines:otherHalf?{PAIR_SHADOW:1}:{},
+    uniforms:{...INK,...SPELL_LIGHTS,uAir:FIGURE_LIGHT.uAir,mineral:{value:mineral?1:0},
+      otherFromWorld:{value:new THREE.Matrix4()},limits:{value:rockPlanes},cut:{value:new THREE.Vector4(
+        fault.x*otherHalf,fault.y*otherHalf,fault.z*otherHalf,faultD*otherHalf)}},
+
     vertexShader:`
       varying vec3 pointW;varying vec3 normalW;varying vec3 pigment;varying vec3 rest;
+      varying float shelter;
+      #ifdef PAIR_SHADOW
+        uniform mat4 otherFromWorld;
+        uniform vec4 limits[14],cut;
+        uniform vec3 uFillDir;
+        void clipRay(vec4 plane,vec3 origin,vec3 dir,inout float enter,inout float leave){
+          float den=dot(plane.xyz,dir),distance=plane.w-dot(plane.xyz,origin);
+          if(abs(den)<.0001){if(distance<0.)leave=-1.;}
+          else if(den>0.)leave=min(leave,distance/den);
+          else enter=max(enter,distance/den);
+        }
+      #endif
       void main(){
         vec4 p=vec4(position,1.);vec3 n=normal;
         #ifdef USE_INSTANCING
           p=instanceMatrix*p;n=mat3(instanceMatrix)*n;
         #endif
         rest=position;p=modelMatrix*p;pointW=p.xyz;normalW=normalize(mat3(modelMatrix)*n);pigment=color;
+        shelter=0.;
+        #ifdef PAIR_SHADOW
+          vec3 origin=(otherFromWorld*vec4(pointW+normalW*.042,1.)).xyz;
+          vec3 dir=mat3(otherFromWorld)*uFillDir;
+          float enter=.02,leave=4.;
+          for(int i=0;i<14;i++)clipRay(limits[i],origin,dir,enter,leave);
+          clipRay(cut,origin,dir,enter,leave);
+          shelter=smoothstep(0.,.13,leave-enter)*(1.-smoothstep(.2,2.8,enter));
+        #endif
         gl_Position=projectionMatrix*viewMatrix*p;
       }`,fragmentShader:`
+      varying float shelter;
       uniform vec3 uFillDir,uMoonDir,uShadeColor,uLitColor,uMidColor,uRimColor,uAir,uInk;uniform float mineral;
       varying vec3 pointW;varying vec3 normalW;varying vec3 pigment;varying vec3 rest;
       ${SPELL_LIGHT_GLSL}
@@ -88,6 +118,7 @@ function meteorPaint(mineral=false){
         float sky=clamp(dot(n,uMoonDir),0.,1.)*pow(1.-abs(dot(normalize(cameraPosition-pointW),n)),2.);
         float edgeLight=smoothstep(.36,.46,sky)*(.22+.16*mineral);
         c=mix(c,paint*.56+uRimColor*.22,edgeLight);
+        c=mix(c,paint*shade,.53*shelter);
         c+=vec3(.041,.016,.079)*mineral*.34;
         c+=pigment*spellIllumination(pointW)*.85;
         float air=(1.-exp(-max(0.,distance(cameraPosition,pointW)-7.)/65.))*.82;
@@ -231,10 +262,11 @@ function crystalVein(){
 /** Ground-hugging billows with translucent interiors. Density is integrated through the length
  * of each puff so a player standing in the passing front sees the vapour thin around them. */
 function groundVapour() {
-  const count=54,random=seededRandom(15891);
+  const front=33,wake=17,count=64,random=seededRandom(15891);
   const billows=Array.from({length:count},(_,i)=>({
-    angle:tau*(i+.8*random())/count,lag:random()*.43,speed:6.9+random()*1.9,
-    width:1.1+random()*1.05,height:.5+random()*.9,drift:random()-.5,
+    angle:tau*(i*.618034+random()*.016),lag:random()*.27+(i<front?0:i<front+wake?.18:.45),
+    speed:i<front?5.3+random()*1.9:i<front+wake?2.1+random()*1.2:.85+random()*2.8,
+    width:.85+random()*1.05,height:.5+random()*.9,drift:random()-.5,
   }));
   const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
     uniforms:{age:{value:0}},
@@ -265,13 +297,22 @@ function groundVapour() {
         for(int i=0;i<7;i++){
           vec3 p=localEye+ray*(start+stepLen*(float(i)+.5));
           float n=field(p+vec3(.17*age,-.45*age,.08*age));
-          float sampleD=smoothstep(.0,.67,1.-dot(p,p)+n*.5-.22);
+          float roll=sin(3.8*p.x+2.4*p.z+seed+age*.7);
+          float shell=1.-dot(p,p)+n*.84-.32+.14*roll;
+          float sampleD=smoothstep(.04,.57,shell)*smoothstep(-.27,.18,p.y+.31);
+          // Each scroll has a shaded hollow on the lee side of its crest.
+          sampleD*=.28+.72*smoothstep(-.28,.20,roll+n+p.y*.73);
           weight+=sampleD;lit+=sampleD*clamp(.47+.45*p.y+.16*n,0.,1.);
         }
-        float fade=smoothstep(0.,.22,age)*(1.-smoothstep(1.65,4.1,age));
-        float alpha=(1.-exp(-weight*stepLen*.73))*fade;
+        float id=seed/.897;
+        float end=id<32.5?5.1:id<49.5?7.2:9.6+2.2*fract(seed);
+        float fade=smoothstep(0.,.24,age)*(1.-smoothstep(end*.39,end,age));
+
+        float alpha=(1.-exp(-weight*stepLen*(id<32.5?1.57:id<49.5?1.03:.91)))*fade;
         if(alpha<.005)discard;
-        vec3 c=mix(vec3(.15,.07,.22),vec3(.64,.43,.75),lit/max(weight,.001));
+        float turn=lit/max(weight,.001);
+        vec3 c=mix(vec3(.088,.032,.15),vec3(.35,.16,.48),smoothstep(.31,.44,turn));
+        c=mix(c,vec3(.68,.46,.74),smoothstep(.57,.67,turn)*.84);
         gl_FragColor=vec4(c,alpha);
         #include <colorspace_fragment>
       }`});
@@ -279,15 +320,19 @@ function groundVapour() {
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.renderOrder=6;
   const placement=new THREE.Object3D();
   return {group:mesh,update(t:number,site:THREE.Vector3){
-    mesh.visible=t>0&&t<4.1;if(!mesh.visible)return;
+    mesh.visible=t>0&&t<11.8;if(!mesh.visible)return;
     mat.uniforms.age.value=t;
     billows.forEach((b,i)=>{
       const life=Math.max(0,t-b.lag);
-      const r=.7+b.speed*life/(1+life*.095),a=b.angle+b.drift*life*.07;
-      const x=site.x+Math.cos(a)*r,z=site.z+Math.sin(a)*r,h=b.height*(.45+.48*life);
+      const pool=i>=front+wake,retained=pool?.59:.33;
+      const r=.36+b.speed*life/(1+life*retained),a=b.angle+b.drift*life*.042;
+      const x=site.x+Math.cos(a)*r,z=site.z+Math.sin(a)*r;
+      const h=b.height*(pool?.42+.36*Math.exp(-life*.42):.42+.85*(1-Math.exp(-life*1.8)));
+
       placement.position.set(x,terrainHeight(x,z)+h*.24,z);
       placement.rotation.y=-a;
-      placement.scale.set((.7+.57*life)*b.width,h,b.width*(.6+.57*life));
+      const breadth=.55+Math.min(life,4.3)*(pool?.19:.47);
+      placement.scale.set(breadth*b.width,h,b.width*breadth*(pool?1:.83));
       placement.updateMatrix();mesh.setMatrixAt(i,placement.matrix);
     });
     mesh.instanceMatrix.needsUpdate=true;
@@ -313,6 +358,8 @@ function impactBed(site:THREE.Vector3,yaw:number){
       const height=.036+arc*(.10+.23*nose+clod);
       pos.push(x,terrainHeight(x,z)+height,z);
       const c=shade.clone().lerp(loam,smooth(u,.15,.76)).lerp(clay,arc*(.24+.44*nose));
+      const under=Math.hypot((px-.06)/1.55,(pz+.14)/1.1);
+      c.multiplyScalar(.49+.51*smooth(under,.75,1.24));
       col.push(c.r,c.g,c.b,(1-smooth(u,.69,1))*.97);
       if(i&&j){const k=i*(rings+1)+j,b=k-rings-1;indices.push(k,b-1,b,k,k-1,b-1);}
     }
@@ -363,7 +410,7 @@ export function prepareMeteorStone(){
 
 export function crystalMeteor(site:THREE.Vector3,yaw:number,asset:ReturnType<typeof prepareMeteorStone>) {
   const root=new THREE.Group(),vapour=groundVapour(),chips=ejecta();
-  const material=meteorPaint(),stone=new THREE.Mesh(asset.shell,material),wedge=new THREE.Mesh(asset.shard,material);
+  const stone=new THREE.Mesh(asset.shell,meteorPaint(false,-1)),wedge=new THREE.Mesh(asset.shard,meteorPaint(false,1));
   const crystals=new THREE.Mesh(asset.mineral,meteorPaint(true));
   const shift=new THREE.Vector3(),tilt=new THREE.Quaternion(),identity=new THREE.Quaternion();
   slip.decompose(shift,tilt,new THREE.Vector3());
@@ -373,5 +420,8 @@ export function crystalMeteor(site:THREE.Vector3,yaw:number,asset:ReturnType<typ
   return {root,tips:asset.tips,vapour,chips,bed:impactBed(site,yaw),settle(seconds:number){
     const split=smooth(seconds,0,.29);
     wedge.position.copy(shift).multiplyScalar(split);wedge.quaternion.slerpQuaternions(identity,tilt,split);
+    root.updateWorldMatrix(true,true);
+    stone.material.uniforms.otherFromWorld.value.copy(wedge.matrixWorld).invert();
+    wedge.material.uniforms.otherFromWorld.value.copy(stone.matrixWorld).invert();
   }};
 }
