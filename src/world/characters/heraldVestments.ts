@@ -19,18 +19,19 @@ export function heraldVestments(b:Body):void {
   b.part(lathe([[.241,3.623],[.227,3.625],[.160,3.690],[.090,3.741],[.004,3.749]],
     {segments:28,center:[0,0,.04],closeBottom:true}),
     {color:'#15141a',shade:'#201f24',surface:'dark',bones:head,relief:0});
-  // One continuous, tapered underside. Only its last plane clears the brim.
-  // It comes forward as it narrows, catching a trace of reflected light at the tip.
-  const chin=lathe([[.150,3.755],[.146,3.675],[.116,3.624],[.073,3.596],[.031,3.562],[.003,3.546]],
-    {segments:30,scaleZ:.73,closeBottom:true,center:[0,0,.110],
-      deform:(p,_a,u)=>{p.z+=.115*u; p.y+=.029*u*(1-Math.max(0,p.z-.115*u)/.11)*(1-u);}});
+  // A shallow jaw turns back under the brim. The reflected sky sits across the
+  // lower plane, with the rest of the face left in the shadow of the lining.
+  const chin=lathe([[.150,3.745],[.144,3.67],[.115,3.623],[.092,3.607],[.065,3.597],[.032,3.591]],
+    {segments:30,scaleZ:.79,closeBottom:true,center:[0,0,.112],
+      deform:(p,_a,u)=>{p.z+=.064*u; p.y+=.012*u*(1-u);}});
   const pos=chin.attributes.position,colors:number[]=[];
-  pos.setXYZ(pos.count-1,0,3.546,.225);
+  pos.setXYZ(pos.count-1,0,3.591,.176);
   chin.computeVertexNormals();
-  const umber=new THREE.Color('#201e23'),ash=new THREE.Color('#7e756c'),tone=new THREE.Color();
+  const umber=new THREE.Color('#1e1c22'),ash=new THREE.Color('#6e655f'),tone=new THREE.Color();
   for(let i=0;i<pos.count;i++){
-    const depth=1-THREE.MathUtils.smoothstep(pos.getY(i),3.547,3.625);
-    tone.copy(umber).lerp(ash,.7*depth*THREE.MathUtils.smoothstep(pos.getZ(i),.158,.226));
+    const lower=1-THREE.MathUtils.smoothstep(pos.getY(i),3.597,3.628);
+    const front=THREE.MathUtils.smoothstep(pos.getZ(i),.135,.207);
+    tone.copy(umber).lerp(ash,.45*lower*front);
     colors.push(tone.r,tone.g,tone.b);
   }
   chin.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));

@@ -1,3 +1,4 @@
+import { heraldSeatHeight, sitOnAlder } from '../world/characters/heraldSeat.ts';
 import {patchedShelter} from '../world/goblinCamp.ts';
 import type { Character } from '../world/rig/Character.ts';
 import * as THREE from 'three';
@@ -335,11 +336,11 @@ const heraldMemory: Script = {
   camera: [
     { t: 0, p: G(-6, 2.3, 3), l: G(-5, 2.5, -10), fov: 51 },
     { t: 5.65, p: G(3, 3, 1), l: G(0, 3, -10), fov: 51 },
-    { t: 8.3, p: G(3.4,5.1,-3.2), l:G(-.55,7.67,-10), fov:46 },
-    { t: 9.1, p:G(.61,9.04,-11.43), l:G(-.43,7.70,-9.98), fov:42, ease:'cut' },
-    { t: 11.85, p:G(.54,9.08,-11.50), l:G(-.46,7.77,-9.93), fov:41 },
-    { t: 12, p:G(1.55,7.56,-6.9), l:G(-1.42,10.26,-15), fov:53, ease:'cut' },
-    { t: 17, p:G(1.75,7.73,-6.95), l:G(-1.88,12.1,-16.4), fov:53 },
+    { t: 8.3, p: G(3.4,5.1,-3.2), l:G(-.55,7.98,-10), fov:46 },
+    { t: 9.1, p:G(.61,9.53,-11.57), l:G(-.43,8.19,-10.09), fov:42, ease:'cut' },
+    { t: 11.85, p:G(.54,9.57,-11.64), l:G(-.46,8.26,-10.04), fov:41 },
+    { t: 12, p:G(1.55,7.93,-6.9), l:G(-1.42,10.26,-15), fov:53, ease:'cut' },
+    { t: 17, p:G(1.75,8.10,-6.95), l:G(-1.88,12.1,-16.4), fov:53 },
   ],
   sounds: [{ at: 2.5, kind: 'bell' }, { at: 5.4, kind: 'bell' }],
   lines: [
@@ -356,27 +357,24 @@ const heraldMemory: Script = {
     const ring = bump(1.4, 3.3, t) + bump(4.4, 6.3, t);
     s.act('herald', t < 6.8 && ring > 0.05 ? 'strike' : 'idle', ring, 'toll');
     if(t<5.65) s.travel('herald',[-8,-10],[-1.65,-10.55],0,5.65);
-    else if(t<8.1){
-      const u=smooth(5.65,8.1,t), arch=Math.sin(Math.PI*u);
-      s.get('herald').group.position.copy(s.at(-1.65+u+arch*.43,-10.55+u*.55,5.26*u+.52*arch));
-      s.actors.get('herald')!.input.velocity.set(0,0,0);
-      s.face('herald',2.6*u);
-      s.actors.get('herald')!.input.extra=({rig})=>rig.rot('spine',-.19*arch)
-        .rot('tail1',-.72*u+.26*arch).rot('tail2',.65*u+.24*arch)
-        .rot('shoulderL',-.42*arch,0,.64*arch).rot('head',-.31*arch);
-    }
     else {
-      s.get('herald').group.position.copy(s.at(-0.65, -10, 5.26));
-      s.face('herald', 2.6);
-      s.look('herald', s.at(-2, -28, 16));
-      s.actors.get('herald')!.input.velocity.set(0,0,0);
-      const sigh=bump(10.8,13.5,t);
-      s.actors.get('herald')!.input.extra = (a) => a.rig.pos('hips',0,-0.56,0.02)
-        .rot('hips',-.22,0,.13).rot('spine',.32+.13*sigh,-.18,-.11)
-        .rot('chest',.18*sigh,.26,.14).rot('neck',-.32).rot('head',-.21-.15*sigh)
-        .rot('tail1',-1.24,.09).rot('tail2',1.08)
-        .rot('shoulderL',.19,0,-.31).rot('elbowL',-.44).rot('wristL',.75)
-        .rot('shoulderR',-.38,0,.21).rot('elbowR',-.7);
+      const u=smooth(5.65,8.15,t), bend=Math.sin(Math.PI*u);
+      // Clear the near side on the ascent, fold the skirt over his knees,
+      // then settle back onto the fork from above.
+      const load=smooth(6.55,7.73,t), settle=smooth(7.3,8.15,t);
+      const rise=heraldSeatHeight(.75)*u+1.22*bend;
+      const at=s.at(-1.65+u-.18*bend,-10.55+.55*u-1.62*bend-.10*settle,rise);
+      const actor=s.actors.get('herald')!;
+      actor.figure.group.position.copy(at);
+      actor.input.velocity.set(0,0,0);
+      actor.input.continuous=true;
+      s.face('herald',1.3+1.30*u);
+      s.look('herald',s.at(-2,-28,16));
+      actor.input.extra=a=>{
+        sitOnAlder(a,load,bump(10.8,13.5,t));
+        a.rig.rot('spine',-.19*bend).rot('shoulderL',-.42*bend,0,.64*bend)
+          .rot('head',-.22*bend).rot('tail2',.34*bend);
+      };
     }
     lumens.get(s)!.forEach(({ sprite }, i) => { sprite.material.opacity = smooth(6.8, 7.5, t) * (0.81 + 0.08 * Math.sin(t * .77 + i)); });
   },

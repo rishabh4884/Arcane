@@ -423,7 +423,8 @@ export const PALE_HERALD: Design = {
       .bone('neck', 'chest', [0, 3.55, 0.05])
       .bone('head', 'neck', [0, 3.78, 0.08], [0, 4.0, 0.12])
       .bone('eyes', 'head', [0, 3.82, 0.24])
-      .bone('tail1', 'hips', [0, 1.1, -0.05])
+      .bone('lap', 'hips', [0, 1.94, 0], [0, 1.15, -.04])
+      .bone('tail1', 'lap', [0, 1.1, -0.05])
       .bone('tail2', 'tail1', [0, 0.4, -0.12], [0, 0.0, -0.2])
       .pairBone('shoulderL', 'chest', [0.32, 3.3, 0.02])
       .pairBone('elbowL', 'shoulderL', [0.5, 2.75, 0.12])
@@ -435,7 +436,7 @@ export const PALE_HERALD: Design = {
     b.part(lathe([[0.15, 3.62], [0.3, 3.48], [0.36, 3.2], [0.36, 2.8], [0.42, 2.2], [0.52, 1.5], [0.62, 0.8], [0.72, 0.2], [0.74, 0.08]], {
       segments: 32, scaleZ: 0.85,
       deform: (o, a, t) => { o.multiplyScalar(1 + Math.sin(a * 10 + t * 2) * 0.035); if (t > 0.75) o.y -= Math.max(0, Math.sin(a * 7)) ** 3 * 0.25 * (t - 0.75) / 0.25; },
-    }), { color: PALE, shade: PALE_DARK, surface: 'cloth', bones: ['chest', 'spine', 'hips', 'tail1', 'tail2'], falloff: 3 });
+    }), { color: PALE, shade: PALE_DARK, surface: 'cloth', bones: ['chest', 'spine', 'hips', 'lap', 'tail1', 'tail2'], falloff: 3 });
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * TAU + 0.3, x = Math.cos(a) * 0.32, z = Math.sin(a) * 0.28;
       b.part(tube([[x, 3.4, z], [x * 1.3, 2.6, z * 1.3], [x * 1.5, 1.7 + (i % 3) * 0.2, z * 1.5]], [0.03, 0.025, 0.004], { radial: 5, flatten: { axis: [x, 0, z], amount: 0.8 } }),

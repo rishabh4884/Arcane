@@ -4,6 +4,7 @@ import { Character } from '../src/world/rig/Character.ts';
 import { PALE_HERALD } from '../src/world/characters/bosses.ts';
 import { SURFACES } from '../src/world/rig/Body.ts';
 import { Shot } from '../src/cutscene/Cutscene.ts';
+import { heraldPerch } from '../src/world/landmarkArt.ts';
 import { heraldStaff } from '../src/world/characters/heraldStaff.ts';
 import { SCRIPTS } from '../src/cutscene/scripts.ts';
 import type { Stage } from '../src/world/World.ts';
@@ -21,8 +22,8 @@ describe('the Herald’s last toll',()=>{
       if(aSurf.getX(i)===SURFACES.cloth)brim=Math.min(brim,position.getY(i));
     }
     expect(emissive).toBe(false);
-    expect(brim-chin).toBeGreaterThan(.05);
-    expect(brim-chin).toBeLessThan(.10);
+    expect(brim-chin).toBeGreaterThan(.015);
+    expect(brim-chin).toBeLessThan(.045);
     for(const [id,t] of [['herald-memory',10.5],['herald-fall',8.25]] as const){
       const shot=new Shot({scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera(),mist:{emit:vi.fn()}} as unknown as Stage);
       const script=SCRIPTS[id];script.build(shot);shot.t=t;
@@ -31,6 +32,25 @@ describe('the Herald’s last toll',()=>{
       shot.dispose();
     }
     walker.dispose();
+  });
+
+  it('keeps the seated pelvis above its actual fork and the skirt over the free edge',()=>{
+    const shot=new Shot({scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera()} as Stage);
+    const script=SCRIPTS['herald-memory'];script.build(shot);
+    const alder=heraldPerch((x,z)=>shot.ground(x,z));
+    const origin=shot.at(-.65,-10,7.1);
+    const surface=new THREE.Raycaster(origin,new THREE.Vector3(0,-1,0)).intersectObject(alder)[0].point;
+    const actor=shot.get('herald'),hip=new THREE.Vector3(),hem=new THREE.Vector3();
+    for(let i=0;i<=15*24;i++){
+      const t=i/24;shot.t=t;script.tick(shot,t,1/24);shot.update(1/24);
+      if(t<8.5)continue;
+      actor.bones.hips.getWorldPosition(hip);actor.bones.tail2.getWorldPosition(hem);
+      expect(hip.y-surface.y).toBeGreaterThan(.20);
+      expect(hip.y-surface.y).toBeLessThan(.32);
+      expect(hem.z).toBeLessThan(surface.z-.45);
+      expect(hem.y).toBeLessThan(surface.y);
+    }
+    shot.dispose();alder.geometry.dispose();(alder.material as THREE.Material).dispose();
   });
 
   it('lets the suspended bell hang under a tilted moving crook',()=>{

@@ -4,6 +4,7 @@ import { WispHunt } from '../spells/wispHunt.ts';
 import { WAKE_REACH, WAKE_LOFT, WakeStrip, wakeLift, type WakeDriver } from '../spells/blackthorn.ts';
 import type { LevelDef, WaveGroup } from '../game/campaign.ts';
 import { actBossDialogue, BOSS_DIALOGUE } from '../game/bossDialogue.ts';
+import { heraldSeatHeight, sitOnAlder } from './characters/heraldSeat.ts';
 import { DESIGNS } from './characters/index.ts';
 import { COOLDOWNS, CREATURE_SPECS, CreatureState, PlayerState, SPELL_DAMAGE, type AttackSpec, type CreatureKind, type CreatureSpec } from './EncounterState.ts';
 import type { GameEvents } from './events.ts';
@@ -1169,8 +1170,8 @@ export class Encounter {
     const descending = speaking && a.kind === 'herald' && this.modeTime < 7.2;
     const drop = THREE.MathUtils.clamp((this.modeTime - 5.4) / 1.02, 0, 1);
     if (descending) {
-      p.set(-0.66,0,-10 + drop * 3.2).applyMatrix4(this.placement);
-      p.y = THREE.MathUtils.lerp(p.y,terrainHeight(p.x,p.z),drop) + 4.88 * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
+      p.set(-0.66,0,-9.85 + drop * 3.05).applyMatrix4(this.placement);
+      p.y = THREE.MathUtils.lerp(p.y,terrainHeight(p.x,p.z),drop) + heraldSeatHeight(a.figure.group.scale.y) * (1 - drop * drop) + Math.sin(Math.PI * drop) * 0.64;
       a.altitude = 0;
     }
     const pin = Math.min(1, wrap * 3.8);
@@ -1199,12 +1200,15 @@ export class Encounter {
     a.figure.update(motionDt, {
       pose, progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
       look: this.camera.position, groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
-      extra: descending ? ({rig}) => {
+      continuous: descending,
+      extra: descending ? anim => {
+        const rig=anim.rig;
         const crouch = drop === 0 ? 1 : Math.max(0,1-drop*3);
         const settle = Math.sin(Math.PI * THREE.MathUtils.clamp((this.modeTime - 6.42)/0.76,0,1));
-        rig.pos('hips',0,-0.48*crouch-0.32*settle,0).rot('tail1',-0.98*crouch+0.62*drop*(1-drop))
-          .rot('tail2',0.68*crouch-0.49*settle).rot('spine',0.22*crouch+0.4*settle)
-          .rotPair('shoulder',-0.24,0,Math.sin(Math.PI*drop)*0.92).rot('head',-0.25*crouch+0.28*settle);
+        sitOnAlder(anim,crouch);
+        rig.pos('hips',0,-0.32*settle,0).rot('lap',-.65*Math.sin(Math.PI*drop))
+          .rot('tail1',0.62*drop*(1-drop)).rot('tail2',-0.49*settle).rot('spine',0.4*settle)
+          .rotPair('shoulder',-0.24,0,Math.sin(Math.PI*drop)*0.92).rot('head',0.28*settle);
       } : line ? (pose) => actBossDialogue(a.kind, this.dialogueIndex, 1 - (this.dialogueUntil - this.modeTime) / line.seconds, pose)
         : a.state.alive && (pin > 0 || buckle > 0) ? ({rig}) => {
           rig.pos('hips', 0, -spec.height * (buckle * 0.12 + pin * 0.022 + crush * 0.074), 0)
