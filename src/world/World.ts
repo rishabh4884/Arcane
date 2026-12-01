@@ -31,7 +31,7 @@ import { ArrivalSightline } from './arrivalSightline.ts';
 import { nearbyScenery, sceneryDistance } from '../cutscene/scenerySightline.ts';
 import { fieldStage } from '../cutscene/fieldStage.ts';
 import { trailPlants } from './trailPlants.ts';
-import { checkpointProgress, encounterMatrix, trailFrame, trailTread } from './journeyFrame.ts';
+import { checkpointProgress, encounterMatrix, landmarkMatrix, trailFrame, trailTread } from './journeyFrame.ts';
 import { LEVELS, chapterOf, type LevelDef, type Mood } from '../game/campaign.ts';
 import type { EncounterSnapshot } from './Encounter.ts';
 import { lerpMood, MOODS, moodState, type MoodState } from './moods.ts';
@@ -831,17 +831,7 @@ export class World {
   private readonly landmarkSites=LEVELS.flatMap(stop=>{
     const key=regionFor(stop).set;
     if(!key)return [];
-    const matrix=encounterMatrix(checkpointProgress(stop.id));
-    if(stop.boss!=='herald') {
-      const frame=trailFrame(checkpointProgress(stop.id));
-      const scale=stop.kind==='final'?0.67:0.42;
-      matrix.scale(new THREE.Vector3(scale,scale,scale));
-      const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
-      matrix.elements[13]=terrainHeight(centre.x,centre.z);
-      // Small landmarks sit beside their reach, leaving the tread free.
-      matrix.elements[12]+=Math.cos(frame.heading)*3.8;
-      matrix.elements[14]+=Math.sin(frame.heading)*3.8;
-    }
+    const matrix=landmarkMatrix(stop);
     const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
     return [{stop,key,matrix,centre}];
   });

@@ -150,13 +150,15 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           vec3 local = vColor * mix(uShadeColor, mix(uMidColor, uLitColor, smoothstep(0.72, 0.82, light)), smoothstep(0.4, 0.5, light));
           #if GROUND
             vec2 soil=vRestWorld.xz;
-            vec2 trail=texture2D(tTread,soil/uTrailSpan+.5).rg;
+            vec3 trail=texture2D(tTread,soil/uTrailSpan+.5).rgb;
             float hollow=psNoise(soil*.24+vec2(2.,13.))*.55+.45*(1.-smoothstep(-2.,2.,vRestWorld.y));
             float mould=psNoise(soil*vec2(.92,.68)+.5*psNoise(soil*.27));
             float sleeve=smoothstep(.055,.67,trail.r+(mould-.5)*.13)*uRoad;
             vec3 earth=mix(vec3(.054,.034,.021),vec3(.081,.055,.033),mould);
             earth=mix(earth,vec3(.042,.048,.035),hollow*.44+trail.g*.15);
-            local=mix(vColor*(.71+.23*mould),earth,sleeve);
+            float yard=smoothstep(.04,.96,trail.b+(mould-.5)*.24)*uRoad;
+            local=mix(vColor*(.71+.23*mould),earth,max(sleeve,yard));
+            local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
             // Folded leaves gather at the edges of worn earth. Scatter around the cell
             // centre and rotate each one, leaving uninterrupted pockets of damp soil.
             vec2 grid=soil*3.2,cell=floor(grid);
@@ -166,7 +168,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             float form=abs(q.y+.21*q.x*q.x)*2.4+abs(q.x)*(.86+.38*q.x);
             float aa=max(.011,fwidth(form));
             float leaf=(1.-smoothstep(.26-aa,.26+aa,form))*smoothstep(.67,.82,seed)
-              *(1.-smoothstep(.14,.48,length(fwidth(grid))))*(1.-sleeve*.70);
+              *(1.-smoothstep(.14,.48,length(fwidth(grid))))*(1.-max(sleeve,yard)*.70);
             vec3 litter=mix(vec3(.073,.052,.033),vec3(.119,.09,.05),smoothstep(-aa,aa,q.y));
             local=mix(local,litter,leaf*(.56+.34*mould));
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));

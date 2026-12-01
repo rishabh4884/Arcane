@@ -24,10 +24,16 @@ export function patchedShelter(x:number,z:number,yaw:number,ground:(x:number,z:n
   const roof=(u:number,t:number,side:number):V3=>{
     const centre=1-u*u,depth=side===1?(style%2?1.36:1.63):1.88;
     const edge=side===1?(style%2?.68:1.31):.26;
-    const fold=Math.sin(4.8*u+.36*t+style)*.065*t+Math.sin(u*11-t*.85)*.027*t;
-    return at(u*width,h-.13*centre+t*(base+edge-h)-.26*Math.sin(Math.PI*t)*centre-.16*centre*t+fold,
+    // Two tension folds run back from the corner eyelets. Across the
+    // centre the broader belly hangs below the ridge rope.
+    const pleat=u*2.9+side*.38*t+style*.71;
+    const fold=(.090*Math.cos(pleat*2.1-t*.91)+.028*Math.sin(u*11-t*.85))*t
+      +.072*Math.sin(Math.PI*t)*Math.cos(pleat*1.8);
+    const droop=(style%2?.26:.39)*Math.sin(Math.PI*t)*centre;
+    return at(u*width,h-.13*centre+t*(base+edge-h)-droop-.16*centre*t+fold,
       side*(t*depth+.075*centre*Math.sin(Math.PI*t)));
   };
+  const seamSign=style%2?1:-1;
   const cloth=['#645646','#52645e','#9d7454','#756050','#76514a','#766947'][style%6];
   function panel(u0:number,u1:number,t0:number,t1:number,side:number,color:string,offset=0) {
     const cols=Math.ceil((u1-u0)*10),rows=Math.ceil((t1-t0)*9),first=xyz.length/3;
@@ -48,6 +54,9 @@ export function patchedShelter(x:number,z:number,yaw:number,ground:(x:number,z:n
     panel(-.89,.99,.935,.992,side,'#55473b',.010);
     if(side===1){
       panel(-.46,.12,.43,.77,side,style%2?'#977858':'#5a6962',.018);
+      if(style%3===0)panel(.19,.94,.07,.89,side,'#80604b',.013);
+      const seam=.36*seamSign;
+      panel(seam,seam+.023,.035,.929,side,'#a68d68',.018);
       for(let i=0;i<7;i++)panel(-.43+i*.08,-.40+i*.08,.445,.462,side,'#c0a885',.028);
     }
     for(const end of [-1,1]){
@@ -77,4 +86,67 @@ export function patchedShelter(x:number,z:number,yaw:number,ground:(x:number,z:n
     }
     positions.needsUpdate=true;
   }};
+}
+
+/** A poor camp winds pliant hazel through rough stakes. An opening at the
+ * hearth lets people pass firewood from the rear shelter without climbing it. */
+export function cookyard(ground:(x:number,z:number)=>number,random:()=>number) {
+  const paint=new Paint();
+  const wood=(points:V3[],radii:number[],tint:string)=>
+    paint.add(tube(points,radii,{segments:Math.max(8,points.length*3),radial:8}),tint);
+  for(const [cx,cz,bearing,length,count] of [
+    [-8,-26,-.38,6.2,7],[-3.0,-32,.23,5.6,6],[4.1,-30,.56,5.1,6],[9.1,-25,1.12,4.7,5],
+  ]){
+    const sideX=Math.cos(bearing),sideZ=Math.sin(bearing);
+    const seats:V3[]=[];
+    for(let i=0;i<count;i++){
+      const u=(i/(count-1)-.5)*length,x=cx+u*sideX,z=cz+u*sideZ;
+      const y=ground(x,z),lean=(random()-.5)*.25,height=.94+.32*random();
+      seats.push([x,y,z]);
+      wood([[x,y-.09,z],[x+.04,y+.54,z],[x+lean,y+height,z+.06]],
+        [.061,.060,.032],i%3?'#5b4632':'#786044');
+    }
+    for(let row=0;row<4;row++){
+      const switches=seats.map(([x,y,z],i):V3=>{
+        const dir=(i+row)%2?1:-1;
+        return [x-dir*sideZ*.094,y+.20+row*.155+.04*Math.sin(i*1.7+row),z+dir*sideX*.094];
+      });
+      wood(switches,switches.map((_,i)=>.040-i*.003),row%2?'#776047':'#65543b');
+    }
+  }
+  // The banked coals sit between heat-cracked stones. Leave one side open for a cook.
+  const x=0,z=-22;
+  for(let i=0;i<8;i++){
+    const a=-.28+i*.73,rx=x+Math.cos(a)*1.03,rz=z+Math.sin(a)*.82,y=ground(rx,rz);
+    const stone=new THREE.SphereGeometry(1,11,7);
+    const pos=stone.getAttribute('position');
+    for(let k=0;k<pos.count;k++){
+      const sx=pos.getX(k),sy=pos.getY(k),sz=pos.getZ(k);
+      const cap=Math.min(sy,.67+.14*sx-.09*sz);
+      pos.setXYZ(k,sx*(.27+.048*Math.cos(a))+.068*cap,cap*.24,sz*.21);
+    }
+    stone.computeVertexNormals();stone.rotateY(-a).translate(rx,y+.055,rz);
+    paint.add(stone,i%2?'#736756':'#675748');
+  }
+  const py=ground(1.46,z+.25);
+  const crock=new THREE.LatheGeometry([[.025,.02],[.22,.02],[.38,.19],[.39,.34],[.36,.43],[.38,.46],[.32,.46],[.30,.40],[.26,.20],[.12,.10],[.02,.10]]
+    .map(([r,h])=>new THREE.Vector2(r,h)),30);
+  paint.add(crock.translate(1.46,py,z+.25),'#975f42');
+  wood([[1.19,py+.46,z+.10],[1.42,py+.40,z+.25],[1.69,py+.48,z+.43],[1.96,py+.57,z+.60]],
+    [.059,.048,.038,.046],'#ad8859');
+  // The cook feeds the long pieces through the opening in the stone ring.
+  // Their far ends rest on soil while the inner ends bridge the banked coals.
+  for(const [ax,az,bx,bz,rise,radius] of [
+    [-.82,-.40,.57,-.18,.13,.13],[-.91,.36,.55,.28,.11,.115],
+    [-.46,-.51,.20,.58,.27,.095],[-.14,.76,.40,-.38,.26,.082],
+  ]){
+    const start:V3=[ax,ground(ax,z+az)+radius*.64,z+az];
+    const end:V3=[bx,ground(bx,z+bz)+rise,z+bz];
+    const middle:V3=[(ax+bx)*.5,(start[1]+end[1])*.5+.025,z+(az+bz)*.5];
+    wood([start,middle,end],[radius,radius*.88,radius*.66],'#563f30');
+    wood([middle,end],[radius*.91,radius*.69],'#382d29');
+  }
+  const mesh=paint.mesh('Woven windbreaks and the cook’s hearth');
+  (mesh.material as THREE.MeshStandardMaterial).userData.paintedRim=.14;
+  return mesh;
 }

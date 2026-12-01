@@ -1,6 +1,6 @@
 import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
-import { LEVELS, trailPoint, TRAIL_SCALE } from '../game/campaign.ts';
+import { LEVELS, trailPoint, TRAIL_SCALE, type LevelDef } from '../game/campaign.ts';
 import { terrainHeight } from './spatial.ts';
 
 export const checkpointProgress = (id:number) => (id-1)/(LEVELS.length-1);
@@ -22,11 +22,39 @@ export function encounterMatrix(progress:number) {
   return m.setPosition(origin);
 }
 
+/** The same planted transform locates a landmark, the wear on its floor,
+ * and the vegetation growing up to its walls. */
+export function landmarkMatrix(stop:LevelDef):THREE.Matrix4 {
+  const progress=checkpointProgress(stop.id),matrix=encounterMatrix(progress);
+  if(stop.boss==='herald')return matrix;
+  const frame=trailFrame(progress), scale=stop.kind==='final'?.67:.42;
+  matrix.scale(new THREE.Vector3(scale,scale,scale));
+  const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
+  matrix.elements[13]=terrainHeight(centre.x,centre.z);
+  matrix.elements[12]+=Math.cos(frame.heading)*3.8;
+  matrix.elements[14]+=Math.sin(frame.heading)*3.8;
+  return matrix;
+}
+
+const camp=LEVELS.find(stop=>stop.boss==='gorrik')!;
+const yard=landmarkMatrix(camp);
+export const cookingFire=new THREE.Vector3(0,0,-22).applyMatrix4(yard);
+const yardX=new THREE.Vector3().setFromMatrixColumn(yard,0).normalize();
+const yardZ=new THREE.Vector3().setFromMatrixColumn(yard,2).normalize();
+
+/** An uneven apron of trampled earth between the fire, shelters and entrance.
+ * Values below one are inside. All overlapping turns share this footprint. */
+export function yardRadius(x:number,z:number):number{
+  const dx=x-cookingFire.x,dz=z-cookingFire.z;
+  const u=dx*yardX.x+dz*yardX.z,v=dx*yardZ.x+dz*yardZ.z;
+  return Math.hypot((u+.21*Math.sin(v*1.35))/3.65,(v-.32)/(v>0?3.35:2.64));
+}
+
 /** Distance to the walked centreline and progress along it. The texture is sampled
  * on the soil itself, including the raised earth between buttress roots. */
 export function trailMask() {
   const size=768,span=160,unit=span/size;
-  const data=new Uint8Array(size*size*2);
+  const data=new Uint8Array(size*size*4);
   let previous=trailFrame(0);
   for(let row=1;row<=960;row++){
     const t=row/960,frame=trailFrame(t);
@@ -38,13 +66,21 @@ export function trailMask() {
         const wx=(x+.5-size*.5)*unit-ax,wz=(z+.5-size*.5)*unit-az;
         const u=THREE.MathUtils.clamp((wx*dx+wz*dz)/Math.max(.000001,dx*dx+dz*dz),0,1);
         const coverage=Math.round(255*(1-Math.hypot(wx-dx*u,wz-dz*u)/width));
-        const off=2*(z*size+x);
+        const off=4*(z*size+x);
         if(coverage>data[off]){data[off]=coverage;data[off+1]=Math.round(t*255);}
       }
     }
     previous=frame;
   }
-  const texture=new THREE.DataTexture(data,size,size,THREE.RGFormat);
+  const midX=Math.round(cookingFire.x/unit+size*.5),midZ=Math.round(cookingFire.z/unit+size*.5);
+  const margin=Math.ceil(5/unit);
+  for(let z=Math.max(0,midZ-margin);z<=Math.min(size-1,midZ+margin);z++){
+    for(let x=Math.max(0,midX-margin);x<=Math.min(size-1,midX+margin);x++){
+      const wx=(x+.5-size*.5)*unit,wz=(z+.5-size*.5)*unit;
+      data[4*(z*size+x)+2]=Math.round(255*(1-THREE.MathUtils.smoothstep(yardRadius(wx,wz),.62,1.13)));
+    }
+  }
+  const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
   texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearFilter;
   texture.needsUpdate=true;
   return {texture,span};
