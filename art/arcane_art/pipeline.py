@@ -73,6 +73,7 @@ class AssetSpec:
     review_shots: list = field(default_factory=lambda: [('front', 0, 1.0), ('three-quarter', 35, 1.0), ('side', 90, 1.0), ('back', 180, 1.0)])
     closeups: list = field(default_factory=list)  # (name, yaw, look_y, dist, lens[, look_x, look_z]) in game coords
     extrusion: float = 0.007
+    finish_glb: Callable[[str], None] | None = None
     lods: tuple = ()               # extra lower-detail meshes (triangle counts), exported alongside as <name>-lod<i>
 
 
@@ -214,6 +215,8 @@ def build(spec: AssetSpec, review: bool = True) -> str:
     high.hide_render = True
     glb = os.path.join(MODELS, f'{spec.name}.glb')
     bl.export_glb(glb, objects, skins=armature is not None)
+    if spec.finish_glb:
+        spec.finish_glb(glb)
     meta = dict(name=spec.name, faces=len(low.data.polygons), verts=len(low.data.vertices), texture=spec.texture,
                 built=time.strftime('%Y-%m-%d %H:%M'))
     with open(os.path.join(MODELS, f'{spec.name}.json'), 'w') as f:

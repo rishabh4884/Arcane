@@ -4,6 +4,7 @@ import { figureMaterial, type FigureUniforms } from './figureMaterial.ts';
 import { canUseModel, modelBody } from '../render/modelRig.ts';
 import { figureUniforms, mapsFrom, stylizedMaterial } from '../render/StylizedMaterial.ts';
 import { inkLineMaterial, inkMapsFrom, inkPaintMaterial } from '../render/InkPaint.ts';
+import { BrambleClub } from '../characters/gorrikClub.ts';
 import { heraldStaff } from '../characters/heraldStaff.ts';
 import { INK_LAYER } from '../render/InkEdgePass.ts';
 import { DRAWN_LOOK } from '../authored.ts';
@@ -93,6 +94,7 @@ export class Character {
   readonly rig: Rig;
   readonly u: FigureUniforms;
   readonly bones: Record<string, THREE.Bone>;
+  readonly club?:BrambleClub;
   readonly bellStaff?:ReturnType<typeof heraldStaff>;
   yaw = 0;
   /** Scripted values that win over the figure's own (cutscenes, spells made of light). */
@@ -171,6 +173,7 @@ export class Character {
       this.mesh.layers.enable(INK_LAYER);
     }
     this.bones = built.bones;
+    if(design.kind==='gorrik')this.club=new BrambleClub(this.bones, canUseModel(design.model));
     if(design.kind==='herald' && this.bones.staff){
       this.bellStaff=heraldStaff();
       const gear=this.bellStaff.staff;
@@ -350,6 +353,7 @@ export class Character {
     if (this.overrides.eyes !== undefined) u.uEyes.value = this.overrides.eyes;
     if (d.cloth) u.uCloth.value.w = clamp(speed / d.pace) * (d.cloth[3] ?? 0.15) * Math.max(0, fwd);
     this.group.visible = !(dead && input.progress >= 1) && (this.overrides.dissolve ?? 0) < 0.999;
+    if(this.club && this.club.root.parent===this.bones.handR)this.club.root.visible=u.uDissolve.value<.76;
     if(this.bellStaff && this.bellStaff.staff.parent===this.bones.staff){
       this.bellStaff.carry(dt,this.t,this.bones.bell.rotation.x);
       this.bellStaff.staff.visible=u.uDissolve.value<.76;
@@ -377,6 +381,7 @@ export class Character {
     (this.line?.material as THREE.Material | undefined)?.dispose();
     this.blob?.material.dispose();
     this.bellStaff?.dispose();
+    this.club?.dispose();
     this.mesh.skeleton.dispose();
     this.group.removeFromParent();
   }

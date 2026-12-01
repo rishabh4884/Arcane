@@ -187,9 +187,13 @@ export class Shot {
     for (const t of this.trails) t.update(dt, this.camera.position);
   }
 
-  settleOnTrail():void {
+  settleOnTrail(skipped=false):void {
     const body=this.stage.fall?.figure, keep=this.stage.keep;
-    if(!body || !keep || (body.fade>=.97 && !body.bellStaff))return;
+    if(!body || !keep || (body.fade>=.97 && !body.bellStaff && !body.club))return;
+    if(skipped){
+      if(!body.club?.settled)return;
+      body.group.visible=false;
+    }
     const remains=new THREE.Group(),figures:Character[]=[];
     this.stage.scene.add(remains);
     for(const [key,a] of this.actors){
@@ -197,6 +201,7 @@ export class Shot {
       this.actors.delete(key);remains.attach(a.figure.group);figures.push(a.figure);
     }
     if(body.bellStaff)remains.attach(body.bellStaff.staff);
+    if(body.club)remains.attach(body.club.root);
     keep(remains,()=>{for(const f of figures)f.dispose();remains.removeFromParent();});
   }
 
@@ -299,7 +304,7 @@ export class CutscenePlayer {
         cancelAnimationFrame(raf);
         this.fade.style.opacity = natural && stage.fall?'0':'1';
         window.setTimeout(() => {
-          if(natural)shot.settleOnTrail();
+          shot.settleOnTrail(!natural);
           shot.dispose();
           this.world.releasePaintedShots();
           this.world.endCinematic();

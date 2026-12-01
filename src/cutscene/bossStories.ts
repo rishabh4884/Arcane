@@ -345,7 +345,11 @@ const gorrikFall: Script = {
     { at: 7.9, until: 11.8, text: 'His hand drops. The ground takes the weight of it, then sends it up through the soles of your feet.', kind: 'caption' },
   ],
   build(s) {
-    s.actor('gorrik', GORRIK, 0, -8, 0.7, 0, 0.5);
+    const gorrik=s.actor('gorrik', GORRIK, 0, -8, 0.7, 0, 0.5);
+    if(!s.stage.fall && gorrik.club){
+      gorrik.club.release(s.root,(x,z)=>s.ground(x,z));
+      while(gorrik.club.falling)gorrik.club.update(1/120,true);
+    }
     stageHands(s);
     lumens.set(s, Array.from({ length: 9 }, () => s.lumen('#efaa5e', 0.16)));
   },

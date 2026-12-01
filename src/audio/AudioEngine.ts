@@ -210,6 +210,11 @@ export class AudioEngine {
       case 'enemy-windup': this.windup(event.kind, event.pan); break;
       case 'enemy-strike': this.strike(event.kind, event.attack, event.pan, event.attackId); break;
       case 'enemy-hit': if (event.effect !== 'wisps' && event.effect !== 'blade') this.enemyHit(event.pan); break;
+      case 'club-ground':
+        this.wood(.63,.72,event.pan,.13);
+        this.noise({filter:'lowpass', brown:true, freq:620, freqEnd:120, decay:.16, gain:.22, pan:event.pan});
+        this.tone({type:'triangle',freq:730,freqEnd:655,when:.045,decay:.09,gain:.055,pan:event.pan});
+        break;
       case 'enemy-death': this.death(event.pan); break;
       case 'projectile-contact':
         if (event.style === 'venom') {

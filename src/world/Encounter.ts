@@ -4,6 +4,8 @@ import { WispHunt } from '../spells/wispHunt.ts';
 import { WAKE_REACH, WAKE_LOFT, WakeStrip, wakeLift, type WakeDriver } from '../spells/blackthorn.ts';
 import type { LevelDef, WaveGroup } from '../game/campaign.ts';
 import { actBossDialogue, BOSS_DIALOGUE } from '../game/bossDialogue.ts';
+import { soilSurface } from './woodlandLayout.ts';
+import { PAINTED_WORLD } from './authored.ts';
 import { heraldSeatHeight, sitOnAlder } from './characters/heraldSeat.ts';
 import { DESIGNS } from './characters/index.ts';
 import { COOLDOWNS, CREATURE_SPECS, CreatureState, PlayerState, SPELL_DAMAGE, type AttackSpec, type CreatureKind, type CreatureSpec } from './EncounterState.ts';
@@ -268,7 +270,7 @@ export class Encounter {
       actor.state.hit('quake', Number.MAX_SAFE_INTEGER);
       this.release(actor);
     }
-    this.win();
+    if(!this.boss?.figure.club?.falling)this.win();
     return true;
   }
 
@@ -294,7 +296,7 @@ export class Encounter {
   /** The film assumes ownership. Encounter cleanup still owns every other actor and attack. */
   takeFallenBoss():Character|undefined {
     const a=this.storyBody;
-    if(!a)return;
+    if(!a || a.figure.club?.falling)return;
     this.actors.splice(this.actors.indexOf(a),1);
     a.warning.removeFromParent();a.warning.material.dispose();
     this.boss=null;
@@ -449,11 +451,11 @@ export class Encounter {
         if (this.modeTime > 3.4) this.beginWave(this.waveIndex + 1);
         break;
       case 'boss-intro':
-        if(this.storyBody && !living){this.win();break;}
+        if(this.storyBody && !living){if(!this.storyBody.figure.club?.falling)this.win();break;}
         if (this.boss && this.modeTime > (level.boss === 'herald' && !level.trial ? 7.2 : 1)) this.updateBossIntroduction(this.boss);
         break;
       case 'boss':
-        if (this.boss && !this.boss.state.alive && (this.storyBody || this.boss.state.progress >= 0.6) && !living) this.win();
+        if (this.boss && !this.boss.state.alive && !this.boss.figure.club?.falling && (this.storyBody || this.boss.state.progress >= 0.6) && !living) this.win();
         break;
     }
   }
@@ -980,6 +982,7 @@ export class Encounter {
   private haste(a: Actor): number { return 1 + a.bossPhase * 0.14 + a.anger * 0.5; }
 
   private release(a: Actor): void {
+    a.figure.club?.release(this.scene,PAINTED_WORLD?soilSurface:terrainHeight);
     this.stats.released++;
     a.warning.visible = false;
     a.rush = null;
@@ -1034,6 +1037,8 @@ export class Encounter {
       // The King's darkness drains the caster slowly until it lifts or light breaks it.
       this.player.health = Math.max(1, this.player.health - 2.2 * dt);
     }
+    const club=this.boss?.figure.club;
+    if(club?.update(dt,!!this.storyBody))this.fx.events?.emit({type:'club-ground',pan:this.pan(club.root.position)});
     this.updateFlow(dt);
     this.camera.getWorldDirection(this.viewForward).setY(0).normalize();
     const fighting = this.active && this.player.alive && (this.mode !== 'boss-intro' || !!this.level?.trial);
@@ -1049,7 +1054,7 @@ export class Encounter {
     // Remove creatures that have finished dissolving.
     for (let i = this.actors.length - 1; i >= 0; i--) {
       const a = this.actors[i];
-      if (a!==this.storyBody && !a.state.alive && a.state.progress >= 1) {
+      if (a!==this.storyBody && !a.figure.club?.falling && !a.state.alive && a.state.progress >= 1) {
         if (a.removeAt < 0) a.removeAt = this.time + 0.3;
         else if (this.time > a.removeAt) { a.figure.dispose(); a.warning.removeFromParent(); (a.warning.material as THREE.Material).dispose(); this.actors.splice(i, 1); }
       }

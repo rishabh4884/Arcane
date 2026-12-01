@@ -1,3 +1,4 @@
+import { gripBrambleClub } from './gorrikClub.ts';
 import * as THREE from 'three';
 import { ellipsoid, fbm3, lathe, tube, type Body, type V3 } from '../rig/Body.ts';
 import type { Design } from '../rig/Character.ts';
@@ -32,7 +33,7 @@ export const GORRIK: Design = {
   model: 'gorrik',
   build(b: Body) {
     b.scale = 1.72;
-    BRAMBLE_GOBLIN.build(b);
+    BRAMBLE_GOBLIN.build(b,true);
     // A crown of thorns, set with one stolen light.
     b.part(lathe([[0.165, 1.645], [0.172, 1.61], [0.165, 1.585]], { center: [0, 0, 0.31], segments: 20 }), { color: '#2e2117', surface: 'bark', bones: ['head'] });
     for (let i = 0; i < 9; i++) {
@@ -42,15 +43,6 @@ export const GORRIK: Design = {
     b.part(ellipsoid([0, 1.64, 0.485], [0.026, 0.026, 0.016]), { color: '#ffd27a', surface: 'glow', glow: 0.9, bones: ['head'] });
     // War paint under the eyes.
     for (const s of [1, -1]) b.part(tube([[0.05 * s, 1.5, 0.47], [0.11 * s, 1.47, 0.44]], [0.008], { radial: 4 }), { color: '#ff5a3a', surface: 'glow', glow: 0.55, bones: ['head'] });
-    // A great bramble club in the right hand.
-    b.part(tube([[-0.44, 0.66, 0.26], [-0.47, 0.42, 0.52], [-0.5, 0.22, 0.85], [-0.52, 0.12, 1.08]], [0.035, 0.055, 0.085, 0.1], { radial: 10, wobble: 0.22, seed: 4 }),
-      { color: '#3b2b1e', shade: '#5c4532', surface: 'bark', bones: ['handR'] });
-    for (let i = 0; i < 10; i++) {
-      const u = 0.45 + (i / 9) * 0.5, a = i * 2.4;
-      const c = new THREE.Vector3(-0.47 - u * 0.05, 0.42 - u * 0.3, 0.52 + u * 0.56);
-      const o = new THREE.Vector3(Math.cos(a), Math.sin(a) * 0.6, 0.3).normalize().multiplyScalar(0.12);
-      b.part(tube([[c.x, c.y, c.z], [c.x + o.x, c.y + o.y, c.z + o.z]], [0.02, 0.002], { radial: 5 }), { color: '#2a1e15', shade: '#b39c75', surface: 'bark', bones: ['handR'] });
-    }
     // A cloak of matted fur over the back; skulls on the belt.
     b.part(lathe([[0.2, 1.36], [0.3, 1.28], [0.35, 1.0], [0.38, 0.72], [0.4, 0.55]], {
       segments: 26, center: [0, 0, 0.0],
@@ -62,16 +54,32 @@ export const GORRIK: Design = {
   animate(a: Anim) {
     const r = a.rig;
     BRAMBLE_GOBLIN.animate(calm(a));
+    gripBrambleClub(a,a.pose==='dead'?0:1);
     r.rot('shoulderR', -0.25).rot('elbowR', -0.45);
     const p = a.progress, c = smooth(0, 0.7, p), hit = smooth(0, 0.35, p);
+    if(a.attack==='club' && (a.pose==='windup'||a.pose==='strike'||a.pose==='recover')){
+      const wind=a.pose==='windup',release=a.pose==='recover'?1-smooth(0,.62,p):1;
+      const lift=wind?c:a.pose==='strike'?1-hit:0, fall=wind?0:release*(1-lift);
+      // The free hand sights the strike. The club rises outside his crown;
+      // its heavy end follows the wrist over the arc and down past the lead knee.
+      r.rot('spine',-.22*lift+.52*fall,.28*lift-.32*fall)
+        .rot('chest',-.08*lift+.12*fall,.13*lift-.18*fall)
+        .rot('shoulderR',-2.32*lift-.58*fall,-.18*lift,-.42*lift-.16*fall)
+        .rot('elbowR',-.09*lift+.26*fall,0,-.16*lift)
+        .rot('wristR',.93*lift+1.06*fall,.13*lift,-.14*lift)
+        .rot('shoulderL',-.78*lift+.16*fall,0,.38*lift+.33*fall)
+        .rot('elbowL',-.32*lift-.52*fall).rot('head',.12*lift-.16*fall)
+        .rot('thighL',-.16*lift-.38*fall).rot('kneeL',.24*lift+.56*fall)
+        .pos('hips',.06*lift-.1*fall,-.17*fall,.23*fall);
+      return;
+    }
     if (a.pose === 'windup') {
-      if (a.attack === 'club') { r.rot('shoulderR', -2.6 * c, 0, -0.2 * c).rot('elbowR', -0.9 * c).rot('shoulderL', -2.2 * c).rot('spine', -0.25 * c).rot('head', -0.2 * c); }
-      else if (a.attack === 'stomp') { r.rot('thighR', -1.3 * c).rot('kneeR', 1.6 * c).rotPair('shoulder', -0.4 * c, 0, 1.0 * c).rot('spine', -0.2 * c).pos('hips', 0, 0.1 * c, 0); }
+      if (a.attack === 'stomp') { r.rot('thighR', -1.3 * c).rot('kneeR', 1.6 * c).rotPair('shoulder', -0.4 * c, 0, 1.0 * c).rot('spine', -0.2 * c).pos('hips', 0, 0.1 * c, 0); }
       else if (a.attack === 'rush') { r.rot('spine', 0.5 * c).rotPair('thigh', -0.6 * c).rotPair('knee', 0.9 * c).rot('shoulderR', -1.4 * c).pos('hips', 0, -0.25 * c, 0); }
       else { r.rotPair('shoulder', -1.2 * c, 0, 1.6 * c).rot('head', -0.55 * c).rot('jaw', 0.6 * c).rot('chest', -0.25 * c).scl('chest', 0.06 * c); }
     } else if (a.pose === 'strike') {
-      if (a.attack === 'club') { r.rot('shoulderR', -2.6 + 2.5 * hit).rot('elbowR', -0.9 + 0.7 * hit).rot('shoulderL', -2.2 + 2.0 * hit).rot('spine', -0.25 + 0.85 * hit).pos('hips', 0, -0.25 * hit, 0.3 * hit); }
-      else if (a.attack === 'stomp') { r.rot('thighR', -1.3 + 1.4 * hit).rot('kneeR', 1.6 - 1.3 * hit).rotPair('knee', 0.5 * hit).pos('hips', 0, -0.22 * hit, 0).rotPair('shoulder', 0, 0, 1.0 - 0.6 * hit); }
+
+      if (a.attack === 'stomp') { r.rot('thighR', -1.3 + 1.4 * hit).rot('kneeR', 1.6 - 1.3 * hit).rotPair('knee', 0.5 * hit).pos('hips', 0, -0.22 * hit, 0).rotPair('shoulder', 0, 0, 1.0 - 0.6 * hit); }
       else if (a.attack === 'rush') { r.rot('spine', 0.6).rot('shoulderR', -1.5).rot('head', -0.3); }
       else { r.rotPair('shoulder', -1.2, 0, 1.6).rot('head', -0.55 + Math.sin(a.t * 40) * 0.05).rot('jaw', 0.7); }
     }

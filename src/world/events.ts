@@ -27,6 +27,7 @@ export type GameEvent =
   | { type: 'enemy-windup'; kind: CreatureKind; position: THREE.Vector3; pan: number; attack?: AttackType; boss?: boolean }
   | { type: 'enemy-strike'; kind: CreatureKind; position: THREE.Vector3; pan: number; attack?: AttackType; attackId?: string; boss?: boolean }
   | { type: 'enemy-hit'; kind: CreatureKind; position: THREE.Vector3; pan: number; effect: SpellEffect; amount?: number; critical?: boolean }
+  | { type: 'club-ground'; pan:number }
   | { type: 'enemy-death'; kind: CreatureKind; position: THREE.Vector3; pan: number; height: number; boss?: boolean }
   | { type: 'projectile'; position: THREE.Vector3; pan: number; style?: string }
   | { type: 'encounter'; mode: 'active' | 'won' | 'lost' }

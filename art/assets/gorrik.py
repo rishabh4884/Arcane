@@ -11,6 +11,7 @@ The skeleton keeps the goblin joint names his animation drives, at his own propo
 """
 import numpy as np
 
+from arcane_art.brambleclub import rig_club
 from arcane_art.paint import cell_spots, hue_shift_shadow, mix, noise, smoothstep, srgb_to_linear, response
 from arcane_art.pipeline import AssetSpec, Painted, Part, Surface
 from arcane_art.rig import mirror
@@ -277,7 +278,7 @@ def spec() -> AssetSpec:
         [Part(body, cell=0.0042, faces=30000, topology='tri', detail_zones=('head', 'jaw', 'nose', 'lip', 'lid', 'eyeL', 'eyeR', 'ear', 'hand', 'finger')),
          Part(armor, cell=0.0048, faces=12000, topology='tri'),
          Part(gear, cell=0.0022, faces=6000, topology='tri')],
-        paint, texture=2048, bake_size=2048, height=3.0, centre=1.5, skeleton=SKELETON, extrusion=0.014,
+        paint, finish_glb=rig_club, texture=2048, bake_size=2048, height=3.0, centre=1.5, skeleton=SKELETON, extrusion=0.014,
         closeups=[('face', 20, 2.42, 0.9, 85, 0.0, 0.6), ('face-side', 75, 2.42, 1.0, 85, 0.0, 0.55),
                   ('club', 30, 0.9, 1.8, 60, -0.9, 0.9), ('hump', 160, 2.15, 1.6, 60, 0.0, -0.2)],
     )

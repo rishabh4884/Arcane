@@ -21,13 +21,13 @@ const mirror = (p: V3): V3 => [-p[0], p[1], p[2]];
 
 const GOBLIN_SKIN = '#6f7a58', GOBLIN_SHADE = '#424a33', TUNIC = '#4d3c2b', MOSS = '#5a7238';
 
-export const BRAMBLE_GOBLIN: Design = {
+export const BRAMBLE_GOBLIN = {
   kind: 'goblin', name: 'Bramble Goblin', height: 1.8, radius: 0.5, turnRate: 6.5, stride: 1.05, pace: 1.6,
   eye: '#d8f27a', eyeAngry: '#ff6a3a', edge: '#ffb066', mist: 0.4,
   stiffness: { earL: 8, earR: 8, ear2L: 5, ear2R: 5, jaw: 20, hips: 22, handL: 14, handR: 14 },
   castBone: 'handR', coreBone: 'chest',
   model: 'goblin',
-  build(b: Body) {
+  build(b: Body, gripClub = false) {
     b.bone('hips', 'root', [0, 0.82, 0])
       .bone('spine', 'hips', [0, 0.98, 0.02])
       .bone('chest', 'spine', [0, 1.18, 0.1])
@@ -79,20 +79,27 @@ export const BRAMBLE_GOBLIN: Design = {
       const palm: V3 = add([x * 0.436, 0.722, 0.24], [D, 0.035]);
       s.cone([x * 0.428, 0.778, 0.214], add(palm, [D, -0.03]), 0.022, 0.019, { ...skin, bones: [`wrist${S}`, `hand${S}`], blend: 0.015 });
       s.box(palm, [0.013, 0.036, 0.034], 0.012, { ...skin, bones: [`hand${S}`, `wrist${S}`], blend: 0.02 }, frame(N, D));
-      for (const [off, k] of [[0.026, 1], [0.009, 1.1], [-0.009, 1.0], [-0.026, 0.8]] as const) {
+      for (const [i,[off,k]] of [[0.026, 1], [0.009, 1.1], [-0.009, 1.0], [-0.026, 0.8]].entries()) {
         const k0 = add(palm, [D, 0.034], [A, off]);
         const p1 = add(k0, [D, 0.044 * k], [N, 0.006]);
         const p2 = add(p1, [D, 0.03 * k], [N, 0.013 * k]);
         const p3 = add(p2, [D, 0.017 * k], [N, 0.018 * k]);
-        s.chain([k0, p1, p2, p3], [0.0105, 0.0088, 0.0075, 0.0062], { ...skin, bones: [`hand${S}`], blend: 0.008 });
-        for (const [kn, r] of [[k0, 0.0125], [p1, 0.0102], [p2, 0.0088]] as const) s.blob(kn, [r, r, r], { ...skin, bones: [`hand${S}`], blend: 0.006 });
-        s.cone(p3, add(p3, [D, 0.008], [N, 0.016]), 0.0055, 0.001, { ...claw, bones: [`hand${S}`], blend: 0.004 });
+        const bones=[`hand${S}`];
+        if(gripClub && S==='R'){
+          b.bone('grip'+i+'R','handR',k0,p1).bone('curl'+i+'R','grip'+i+'R',p1,p3);
+          bones.push('grip'+i+'R','curl'+i+'R');
+        }
+        s.chain([k0, p1, p2, p3], [0.0105, 0.0088, 0.0075, 0.0062], { ...skin, bones, blend: 0.008 });
+        for (const [kn, r] of [[k0, 0.0125], [p1, 0.0102], [p2, 0.0088]] as const) s.blob(kn, [r, r, r], { ...skin, bones, blend: 0.006 });
+        s.cone(p3, add(p3, [D, 0.008], [N, 0.016]), 0.0055, 0.001, { ...claw, bones: [bones[bones.length-1]], blend: 0.004 });
       }
       const t0 = add(palm, [A, 0.03], [N, 0.012], [D, -0.012]);
       const t1 = add(t0, [A, 0.022], [D, 0.022], [N, 0.012]);
       const t2 = add(t1, [A, 0.008], [D, 0.022], [N, 0.016]);
-      s.chain([t0, t1, t2], [0.013, 0.0095, 0.0075], { ...skin, bones: [`hand${S}`], blend: 0.01 });
-      s.cone(t2, add(t2, [D, 0.01], [N, 0.014]), 0.0065, 0.001, { ...claw, bones: [`hand${S}`], blend: 0.004 });
+      const thumbBones=[`hand${S}`];
+      if(gripClub && S==='R'){b.bone('thumbGripR','handR',t0,t2);thumbBones.push('thumbGripR');}
+      s.chain([t0, t1, t2], [0.013, 0.0095, 0.0075], { ...skin, bones:thumbBones, blend: 0.01 });
+      s.cone(t2, add(t2, [D, 0.01], [N, 0.014]), 0.0065, 0.001, { ...claw, bones: [thumbBones[thumbBones.length-1]], blend: 0.004 });
       // Legs: buttocks, a lean thigh, a bony knee, a hard calf, a long foot with three clawed toes.
       s.blob([x * 0.085, 0.84, -0.065], [0.068, 0.07, 0.058], { ...skin, bones: ['hips', `thigh${S}`], blend: 0.04 });
       s.cone([x * 0.13, 0.82, 0.0], [x * 0.15, 0.47, 0.1], 0.064, 0.04, { ...skin, bones: [`thigh${S}`], blend: 0.04 });
@@ -327,7 +334,7 @@ export const BRAMBLE_GOBLIN: Design = {
         break;
     }
   },
-};
+} satisfies Design;
 
 /* ═════════════════════════════════ ROOTBOUND ═════════════════════════════════ */
 

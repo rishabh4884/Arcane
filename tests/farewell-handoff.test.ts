@@ -6,9 +6,11 @@ import type { Stage } from '../src/world/World.ts';
 import { fieldStage } from '../src/cutscene/fieldStage.ts';
 import { Shot } from '../src/cutscene/Cutscene.ts';
 import { SCRIPTS } from '../src/cutscene/scripts.ts';
+import { GameEvents } from '../src/world/events.ts';
+import { soilSurface } from '../src/world/woodlandLayout.ts';
 import { terrainHeight } from '../src/world/spatial.ts';
 
-vi.mock('../src/ui/EnemyIndicators.ts',()=>({EnemyIndicators:class {update(){} reset(){} dispose(){}}}));
+vi.mock('../src/ui/EnemyIndicators.ts',()=>({EnemyIndicators:class {update(){} hit(){} reset(){} dispose(){}}}));
 
 describe('a story body on the combat field',()=>{
   it('keeps the evaluated Herald, his scale, wrist, carried staff and incoming lens through the handoff',()=>{
@@ -39,6 +41,53 @@ describe('a story body on the combat field',()=>{
     expect(figure.group.getWorldScale(new THREE.Vector3()).y).toBeCloseTo(1);
     enc.stop();expect(figure.group.parent).toBe(shot.root);
     shot.dispose();stage.field!.dispose();enc.dispose();
+  });
+
+  it.each([false,true])('grounds the same club before the farewell and preserves its transform (skipped %s)', skipped=>{
+    const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(), events=new GameEvents(), cues:string[]=[];
+    events.on(e=>cues.push(e.type==='encounter'?e.mode:e.type));
+    const enc=new Encounter(scene,camera,[],()=>null,{events});
+    const level=LEVELS.find(l=>l.boss==='gorrik')!;
+    enc.startLevel({...level,waves:[],bossVision:undefined});
+    for(let i=0;i<700 && enc.snapshot().mode!=='boss';i++)enc.update(.05,false,false);
+    const foe=enc.targets().find(f=>f.boss)!,figure=foe.figure,club=figure.club!;
+    const point=figure.group.position.set(5.2,terrainHeight(5.2,-4.3),-4.3);
+    figure.setYaw(-.9);
+    expect(club.root.parent).toBe(figure.bones.handR);
+    if(skipped)enc.skipCurrentWave();
+    else enc.impact(foe,'arrow',point,10000)();
+    expect(enc.takeFallenBoss()).toBeUndefined();
+    for(let i=0;i<145 && !club.settled;i++)enc.update(i%2?.05:.013,false,false);
+    expect(club.settled).toBe(true);
+    expect(club.root.parent).toBe(scene);
+    expect(cues.filter(e=>e==='club-ground')).toHaveLength(1);
+    expect(cues.filter(e=>e==='won')).toHaveLength(1);
+    expect(cues.indexOf('club-ground')).toBeLessThan(cues.indexOf('won'));
+    expect(enc.takeFallenBoss()).toBe(figure);
+    club.root.updateWorldMatrix(true,true);
+    const placed=club.root.matrixWorld.clone(), position=new THREE.Vector3();
+    let lowest=Infinity;
+    club.root.traverse(mesh=>{
+      if(!(mesh instanceof THREE.Mesh))return;
+      const vertices=mesh.geometry.getAttribute('position');
+      for(let i=0;i<vertices.count;i++){
+        position.fromBufferAttribute(vertices,i).applyMatrix4(mesh.matrixWorld);
+        lowest=Math.min(lowest,position.y-soilSurface(position.x,position.z));
+      }
+    });
+    expect(lowest).toBeCloseTo(0,4);
+    const script=SCRIPTS['gorrik-fall'];
+    let release=()=>{};
+    const base={scene,camera,keep:(group:THREE.Group,dispose:()=>void)=>{scene.attach(group);release=dispose;},
+      mist:{emit:vi.fn()},particles:{emit:vi.fn()}} as unknown as Stage;
+    const stage=fieldStage(base,script.fallenAt!,point.clone(),script.camera,[],[],figure,script.bodyYaw);
+    const shot=new Shot(stage);script.build(shot);stage.field!.begin();shot.update(0);stage.field!.finish();
+    expect(shot.get('gorrik')).toBe(figure);enc.stop();
+    shot.settleOnTrail(skipped);shot.dispose();stage.field!.dispose();
+    club.root.updateWorldMatrix(true,false);
+    expect(club.root.matrixWorld.elements.every((v,i)=>Math.abs(v-placed.elements[i])<1e-5)).toBe(true);
+    expect(scene.getObjectByName(club.root.name)).toBe(club.root);
+    release();expect(club.root.parent).toBe(null);enc.dispose();
   });
 
   it('lets a trial clear its own body when the simulation changes',()=>{
