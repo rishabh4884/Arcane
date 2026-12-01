@@ -1,140 +1,207 @@
 import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { terrainHeight, seededRandom } from '../spatial.ts';
+import { INK, INK_NOISE } from '../render/InkPaint.ts';
+import { FIGURE_LIGHT } from '../rig/figureMaterial.ts';
+import { SPELL_LIGHTS, SPELL_LIGHT_GLSL } from '../LanternLighting.ts';
+import { fbm3 } from '../rig/Body.ts';
 
 const tau = Math.PI * 2;
 const smooth = THREE.MathUtils.smoothstep;
+type Point = [number,number,number];
+const fault = new THREE.Vector3(.76,-.23,.61).normalize();
+const faultD=.13;
+// Supporting planes of the original mass. Both fragments have the same iron skin before
+// the front fragment slips down the fault. Plane distances are measured in metres.
+const planes: [Point,number][] = [
+  [[-.93,.26,.19],1.52],[[.92,-.29,.20],1.48],[[.70,.64,-.28],1.48],
+  [[-.56,.82,.16],1.02],[[-.13,.94,-.31],1.37],[[.22,.86,.46],1.11],
+  [[.42,.23,.87],1.10],[[-.32,-.12,.94],.96],[[-.57,.38,-.73],1.20],
+  [[-.04,-.09,-1],1.05],[[.78,.16,-.63],1.56],[[.13,-.96,-.19],.91],
+  [[-.51,-.78,.34],1.01],[[.49,-.65,.57],.99],
+];
+const depressions:[Point,number,number][]=[
+  [[-.74,.66,.77],.33,.108],[[-.96,.21,.64],.25,.077],[[-.36,.18,.91],.28,.073],
+  [[.62,1,-.06],.34,.113],[[.17,1.07,.45],.24,.078],[[1.22,.23,.50],.23,.061],
+  [[-.49,.98,-.3],.36,.084],[[1.26,-.17,-.64],.42,.095],[[-.32,.6,-.94],.26,.075],
+];
+const coal=new THREE.Color('#504f4e'), bakedEarth=new THREE.Color('#876953'),
+  shale=new THREE.Color('#7b8182'), midnight=new THREE.Color('#504654'), dusk=new THREE.Color('#68537b');
+const slip=new THREE.Matrix4().compose(new THREE.Vector3(.16,-.26,.12),
+  new THREE.Quaternion().setFromEuler(new THREE.Euler(.04,.07,-.13)),new THREE.Vector3(1,1,1));
 
-const purpleHeart = new THREE.Color('#592d70');
-const chalcedony = new THREE.Color('#bfabc1');
-const basalt = new THREE.Color('#453b40');
-const rust = new THREE.Color('#947c69');
-const light = new THREE.Vector3(-0.36, 0.78, 0.51).normalize();
-
-// Longitudinal breaks in the crust. Long, near-planar faces meet along narrow bruised arrises.
-const breaks = [-1,-.94,-.72,-.44,-.05,.28,.64,.86,1];
-const girth = [0,.51,.91,1.04,1,.86,.72,.52,0];
-const centerY = [-.18,-.13,-.02,.12,.09,.03,-.07,-.14,-.20];
-function along(u:number,values:number[]){
-  let i=1;while(i<breaks.length-1 && u>breaks[i])i++;
-  return THREE.MathUtils.lerp(values[i-1],values[i],(u-breaks[i-1])/(breaks[i]-breaks[i-1]));
+// Iron and quartz take the wood's light. The rough crust only catches a little sky at
+// grazing angles. The thinner mineral edges carry the last cool light of the fall.
+function meteorPaint(mineral=false){
+  return new THREE.ShaderMaterial({vertexColors:true,side:mineral?THREE.DoubleSide:THREE.FrontSide,
+    uniforms:{...INK,...SPELL_LIGHTS,uAir:FIGURE_LIGHT.uAir,mineral:{value:mineral?1:0}},
+    vertexShader:`
+      varying vec3 pointW;varying vec3 normalW;varying vec3 pigment;varying vec3 rest;
+      void main(){
+        vec4 p=vec4(position,1.);vec3 n=normal;
+        #ifdef USE_INSTANCING
+          p=instanceMatrix*p;n=mat3(instanceMatrix)*n;
+        #endif
+        rest=position;p=modelMatrix*p;pointW=p.xyz;normalW=normalize(mat3(modelMatrix)*n);pigment=color;
+        gl_Position=projectionMatrix*viewMatrix*p;
+      }`,fragmentShader:`
+      uniform vec3 uFillDir,uMoonDir,uShadeColor,uLitColor,uMidColor,uAir;uniform float mineral;
+      varying vec3 pointW;varying vec3 normalW;varying vec3 pigment;varying vec3 rest;
+      ${SPELL_LIGHT_GLSL}
+      ${INK_NOISE}
+      void main(){
+        vec3 n=normalize(normalW);float d=dot(n,uFillDir);
+        vec3 shade=mix(vec3(.37,.40,.46),uShadeColor,.25);
+        vec3 mid=mix(vec3(.78,.78,.81),uMidColor,.33);
+        vec3 lit=mix(vec3(.96,.95,1.),uLitColor,.31);
+        vec3 paint=pigment;
+        if(mineral<.5){
+          vec3 p=rest;
+          float broad=ipFbm(p*2.4+vec3(11.,3.,7.));
+          float chip=ipNoise(p*14.+vec3(2.,8.6,5.3));
+          // Three branching cooling cracks, partly sealed with glass. Their broad dark interiors
+          // and narrow upturned lips follow the same rest surface through flight and impact.
+          float crest=.49*p.x+p.y-.28*p.z+(broad-.45)*.48;
+          float branch=.74*p.x-.40*p.y+.42*p.z+(broad-.45)*.63;
+          float line=min(abs(crest-.32),min(abs(crest+.39)*1.23,abs(branch-.20)+max(0.,-.18-crest)*.8));
+          float aa=max(.002,fwidth(line)*.65);
+          float fissure=1.-smoothstep(.008-aa,.018+aa,line);
+          float lip=(1.-smoothstep(.018,.047+aa,line))*(1.-fissure);
+          float fleck=smoothstep(.68,.77,chip)*smoothstep(.48,.58,broad);
+          float lower=1.-smoothstep(-.52,.12,p.y+(broad-.45)*.38);
+          paint*=.75+.45*broad-.25*lower;
+          paint=mix(paint,vec3(.028,.031,.039),fissure*.88);
+          paint+=pigment*(.29*lip+.39*fleck);
+        }
+        if(mineral>.5){
+          float zone=.6*rest.x+rest.y+.18*rest.z+.04*ipNoise(rest*6.);
+          float band=1.-smoothstep(.014,.044+fwidth(zone),abs(zone-1.43));
+          float veil=smoothstep(.42,.70,ipNoise(rest*vec3(6.,1.5,5.)));
+          paint=mix(paint,vec3(.19,.078,.28),.21*veil);
+          paint+=vec3(.081,.044,.094)*band;
+        }
+        vec3 c=paint*mix(mix(shade,mid,smoothstep(-.24,.02,d)),lit,smoothstep(.48,.70,d));
+        float sky=clamp(dot(n,uMoonDir),0.,1.)*pow(1.-abs(dot(normalize(cameraPosition-pointW),n)),2.);
+        c+=pigment*sky*(.43+mineral*.29)+vec3(.075,.041,.12)*mineral*.44;
+        c+=pigment*spellIllumination(pointW)*.85;
+        float air=(1.-exp(-max(0.,distance(cameraPosition,pointW)-7.)/65.))*.82;
+        gl_FragColor=vec4(mix(c,uAir,air),1.);
+        #include <colorspace_fragment>
+      }`});
 }
-// Cross sections are taken through a broken thunder egg. The same cleft supplies both the
-// visible cavity and the points where the minerals actually grow out of its lining.
-const crustPlanes=[[.04,.88],[.81,.82],[1.62,.76],[2.23,.87],[2.79,.91],[3.48,.86],[4.12,.89],[5.05,.84],[5.78,.92]];
-function section(u: number, angle: number) {
-  const profile = along(u,girth);
-  const mouth = 0.94 + 0.17*Math.sin(4.1*u) - 0.12*u;
-  const gap = Math.atan2(Math.sin(angle-mouth), Math.cos(angle-mouth));
-  const width = 0.21 + 0.77*smooth(1-Math.abs(u+0.12), 0.04, 0.83);
-  const cut = 1-smooth(Math.abs(gap)/width, 0.62, 1);
-  const scallop = 0.075*Math.cos(3*angle+u*2.3) + 0.032*Math.sin(7*angle-4.8*u);
-  const lamina = 0.012*Math.cos(u*19 + angle*2) + 0.022*Math.sin(angle*5-u*8);
-  const az=angle+.12*u;
-  // A ring of individual planes, including a broad iron-stained cleavage across the lower front.
-  let wall=1.3;
-  for(const [normal,limit] of crustPlanes){
-    const dot=Math.cos(az-normal);
-    if(dot>0)wall=Math.min(wall,limit/dot);
-  }
-  const radius=profile*((wall+scallop*.47+lamina*.53)*(1-cut)+cut*(.46+.08*Math.cos(u*9)));
-
-  const point = new THREE.Vector3(2.02*u, along(u,centerY)+1.15*radius*Math.cos(angle),
-    0.15*Math.sin(u*3.6)+1.29*radius*Math.sin(angle));
-  return {point, cut, gap: Math.abs(gap)/width};
+function shearRelief(y:number,z:number){
+  return .125*Math.sin(3.4*y+z*3.8)+.052*Math.sin(y*7.6-z*4)+.024*Math.sin(z*13-y*6);
 }
 
-function basaltShell() {
-  const pos:number[]=[], indices:number[]=[], stones:THREE.Color[]=[];
-  const sections=84, around=92;
-  for(let i=0;i<=sections;i++){
-    const u=Math.sin((i/sections-0.5)*Math.PI);
-    for(let j=0;j<around;j++){
-      const a=tau*j/around, {point,cut,gap}=section(u,a);
-      pos.push(...point.toArray());
-      const wash=0.3+0.14*Math.sin(2*a+u*8)+0.12*Math.sin(6*a-4*u);
-      const tint=basalt.clone().lerp(rust,wash);
-      // Rusty fusion crust, a pale agate rim, and a darker pocket behind the points.
-      const seam = Math.exp(-((gap-0.88)**2)/0.00075) * smooth(1-Math.abs(u),0.02,0.23);
-      tint.lerp(purpleHeart,cut*.81).lerp(chalcedony,seam*.9);
-      const sheet=13*point.y+3.3*point.x+1.7*point.z+.48*Math.sin(point.x*4-point.z);
-      const split=Math.abs(Math.sin(sheet));
-      tint.multiplyScalar(1-.34*(1-smooth(split,.035,.18))*(1-cut));
-      const vein=Math.cos(19*u+4*Math.sin(a*2.4)+3*Math.sin(u*4+a));
-      tint.lerp(rust,0.18*smooth(vein,.82,.995)*(1-cut));
-      stones.push(tint);
-      if(i){
-        const n=i*around+j, next=i*around+(j+1)%around;
-        indices.push(n-around,next-around,n, n,next-around,next);
-      }
-    }
-  }
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  geo.setIndex(indices);geo.computeVertexNormals();
-  const n=new THREE.Vector3(),colors:number[]=[];
-  stones.forEach((color,i)=>{
-    n.fromBufferAttribute(geo.attributes.normal,i);
-    const d=n.dot(light);
-    color.multiplyScalar(.46+.44*smooth(d,-.42,-.03)+.39*smooth(d,.47,.59));
-    colors.push(color.r,color.g,color.b);
+function ironFragment(front:boolean){
+  const bounds=planes.map(([n,d])=>({n:new THREE.Vector3(...n).normalize(),d}));
+  bounds.push({n:fault.clone().multiplyScalar(front?-1:1),d:front?-faultD:faultD});
+  // Snap the thumbprints to the actual crust before cutting it. Otherwise a depression
+  // specified just inside a wide face can disappear from the rendered stone altogether.
+  const pits=depressions.concat([
+    [[.47,.39,.89],.31,.135],[[.88,.13,.73],.22,.100],[[.72,-.29,.75],.26,.121],
+    [[1.36,.40,.45],.29,.108],[[1.27,-.18,.57],.17,.072],[[.16,.06,.96],.16,.080],
+    [[-.72,-.13,.93],.19,.087],[[-.20,.44,.95],.175,.075],
+  ]).map(([direction,radius,depth])=>{
+    const ray=new THREE.Vector3(...direction).normalize();
+    const t=Math.min(...bounds.slice(0,-1).map(({n,d})=>n.dot(ray)>.001?d/n.dot(ray):Infinity));
+    return {centre:ray.multiplyScalar(t),radius,depth};
   });
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  return new THREE.Mesh(geo,new THREE.MeshBasicMaterial({vertexColors:true}));
+  const origin=front?new THREE.Vector3(.56,-.09,.40):new THREE.Vector3(-.58,.14,-.39);
+  const raw=new THREE.IcosahedronGeometry(1,27);raw.deleteAttribute('uv');raw.deleteAttribute('normal');
+  const g=mergeVertices(raw);raw.dispose();
+  const vertices=g.attributes.position as THREE.BufferAttribute,paint=new Float32Array(vertices.count*3);
+  const direction=new THREE.Vector3(),p=new THREE.Vector3(),pigment=new THREE.Color();
+  for(let i=0;i<vertices.count;i++){
+    direction.fromBufferAttribute(vertices,i);
+    let nearest=Infinity,face=0;
+    for(let j=0;j<bounds.length;j++){
+      const {n,d}=bounds[j],aim=direction.dot(n);
+      if(aim<=0)continue;
+      const hit=(d-origin.dot(n))/aim;
+      if(hit<nearest){nearest=hit;face=j;}
+    }
+    p.copy(origin).addScaledVector(direction,nearest);
+    const fresh=face===bounds.length-1;
+    // Broad surface-anchored strokes follow the metal's flow around the nose.
+    const x=p.x,y=p.y,z=p.z;
+    const wash=fbm3(x*1.7+11,y*1.2,z*1.4);
+    const layer=y+.29*x-.23*z+.085*Math.sin(x*3.5+z*2)+.055*wash;
+    const flake=Math.abs(layer*3.5+.3*Math.sin(3*x-z)-Math.round(layer*3.5+.3*Math.sin(3*x-z)));
+    if(fresh){
+      pigment.copy(midnight).lerp(shale,.19+.41*wash).lerp(dusk,.48*(1-smooth(flake,.02,.13)));
+      p.addScaledVector(direction,-.018*(1+Math.sin(16*layer+wash*1.7))-.025*wash);
+    }else{
+      let dint=0;
+      for(const {centre,radius,depth} of pits){
+        const r=Math.hypot((x-centre.x)*.83,y-centre.y,(z-centre.z)*1.09)/radius;
+        if(r<1.18)dint+=depth*((1-smooth(r,.31,1))-.17*Math.exp(-((r-.87)**2)/.022));
+      }
+      const crust=fbm3(x*2.1+13,y*3.3-z*.7,z*2.4);
+      pigment.copy(coal).lerp(shale,.14+.29*wash)
+        .lerp(bakedEarth,.39*smooth(crust,.39,.68)+Math.min(.28,dint*2));
+      pigment.multiplyScalar(.84+.21*wash-.20*(1-smooth(flake,.018,.076))-1.55*dint);
+      const distance=Math.abs(fault.dot(p)-faultD);
+      pigment.lerp(dusk,(1-smooth(distance,.018,.095))*.65);
+      p.addScaledVector(direction,-dint+.068*(wash-.52)+.031*(crust-.5));
+    }
+    p.addScaledVector(fault,shearRelief(y,z)*(1-smooth(Math.abs(fault.dot(p)-faultD),.10,.65)));
+    pigment.toArray(paint,i*3);vertices.setXYZ(i,p.x,p.y,p.z);
+  }
+  g.setAttribute('color',new THREE.BufferAttribute(paint,3));g.computeVertexNormals();
+  return g;
 }
 
-function amethyst() {
-  const pos:number[]=[],colors:number[]=[],tips:THREE.Vector3[]=[];
-  const rand=seededRandom(82115);
-  const prism=new THREE.Color('#9162bd'),clear=new THREE.Color('#edd8f6'),base=new THREE.Color('#613d78');
-  function face(a:THREE.Vector3,b:THREE.Vector3,c:THREE.Vector3,ca:THREE.Color,cb:THREE.Color,cc:THREE.Color){
-    for(const p of [a,b,c])pos.push(p.x,p.y,p.z);
-    for(const k of [ca,cb,cc])colors.push(k.r,k.g,k.b);
-  }
-  function grow(u:number,offset:number,height:number,width:number,lean:number) {
-    const angle=.94+.17*Math.sin(4.1*u)-.12*u+offset;
-    const {point}=section(u,angle);
-    const axis=new THREE.Vector3(lean,Math.cos(angle-.29),Math.sin(angle-.29)).normalize();
-    const across=new THREE.Vector3(1,0,0).cross(axis).normalize();
-    const right=axis.clone().cross(across);
-    point.addScaledVector(axis,-.08);
-    const twist=rand()*tau, tip=point.clone().addScaledVector(axis,height).addScaledVector(right,width*(rand()-.5));
-    const root:THREE.Vector3[]=[], shoulder:THREE.Vector3[]=[],band:THREE.Vector3[]=[];
+/** Twinned quartz blades grow from one buried vein exposed by the shear. Their enamel
+ * is dark at the roots. Only the thin fracture edges and a few broken tips take light. */
+function crystalVein(){
+  const geometry:THREE.BufferGeometry[]=[],tips:THREE.Vector3[]=[];
+  const rand=seededRandom(427),black=new THREE.Color('#473e50'),wine=new THREE.Color('#79548c'),
+    plum=new THREE.Color('#956bac'),silver=new THREE.Color('#bca5cc');
+  function blade(anchor:THREE.Vector3,axis:THREE.Vector3,length:number,width:number,broken:boolean) {
+    axis.normalize();
+    const wide=new THREE.Vector3(0,0,1).cross(axis).normalize(),thin=axis.clone().cross(wide);
+    const lean=width*(rand()-.5),crown=anchor.clone().addScaledVector(axis,length).addScaledVector(wide,lean);
+    const phase=rand()*.7, pos:number[]=[],col:number[]=[];
+    const rings=Array.from({length:4},()=>[] as THREE.Vector3[]);
     for(let i=0;i<6;i++){
-      const a=twist+i*tau/6;
-      const v=across.clone().multiplyScalar(Math.cos(a)*width).addScaledVector(right,Math.sin(a)*width*.84);
-      root.push(point.clone().addScaledVector(v,.81));
-      band.push(point.clone().addScaledVector(axis,height*.44).addScaledVector(v,.98));
-      shoulder.push(point.clone().addScaledVector(axis,height*(.61+.14*rand())).add(v));
+      const a=i*tau/6+phase,edge=wide.clone().multiplyScalar(Math.cos(a)*width)
+        .addScaledVector(thin,Math.sin(a)*width*.62);
+      rings[0].push(anchor.clone().addScaledVector(edge,.67));
+      rings[1].push(anchor.clone().addScaledVector(axis,length*.30).addScaledVector(edge,.97));
+      rings[2].push(anchor.clone().addScaledVector(axis,length*(.69+.08*Math.cos(a))).add(edge));
+      rings[3].push(crown.clone().addScaledVector(edge,broken?.59:.09).addScaledVector(axis,broken?width*.65*Math.cos(a):0));
+    }
+    function tri(a:THREE.Vector3,b:THREE.Vector3,c:THREE.Vector3,color:THREE.Color){
+      for(const p of [a,b,c]){pos.push(p.x,p.y,p.z);col.push(color.r,color.g,color.b);}
     }
     for(let i=0;i<6;i++){
       const j=(i+1)%6;
-      const normal=shoulder[i].clone().sub(shoulder[j]).cross(axis).normalize();
-      const d=Math.max(0,normal.dot(light));
-      const mid=prism.clone().lerp(clear,.34*d).multiplyScalar(.62+.45*d);
-      const end=mid.clone().lerp(clear,.12+.23*d);
-      const glint=prism.clone().lerp(clear,.31+.54*d);
-      face(root[i],root[j],band[i],base,base,mid);face(band[i],root[j],band[j],mid,base,mid);
-      face(band[i],band[j],shoulder[i],mid,mid,end);face(shoulder[i],band[j],shoulder[j],end,mid,end);
-      face(shoulder[i],shoulder[j],tip,glint,glint,clear);
+      for(let k=0;k<3;k++){
+        const color=(k===0?black:k===1?wine:plum).clone().lerp(k===2?silver:plum,
+          i===2?(k===2?.73:.49):.06+.12*rand());
+        tri(rings[k][i],rings[k][j],rings[k+1][i],color);
+        tri(rings[k+1][i],rings[k][j],rings[k+1][j],color);
+      }
+      tri(rings[3][i],rings[3][j],crown,broken?plum:silver);
     }
-    if(height>.65)tips.push(tip);
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();geometry.push(g);
+    if(length>.45)tips.push(crown);
   }
-  // Three unequal fans frame an open pocket of purple stone.
-  for(const [u,offset,h,w,lean] of [
-    [-.58,-.14,.84,.20,-.62],[-.48,.12,1.08,.22,-.37],[-.34,-.32,.78,.15,-.15],
-    [-.52,.34,.50,.12,-.8],[-.26,.11,.41,.12,.12],[.12,-.19,.54,.13,.26],
-    [.21,-.30,1.32,.245,.42],[.34,-.14,1.0,.18,.68],[.42,.13,.61,.14,.82],
-    [.59,.04,.45,.13,.81],[.69,-.09,.48,.12,1.1],
-  ]) grow(u,offset,h,w,lean);
-  for(let i=0;i<94;i++){
-    const u=rand()*1.68-.86, offset=(rand()-.5)*1.1;
-    const height=.07+rand()**2*.23;
-    grow(u,offset,height,height*(.32+.12*rand()),u*.7+rand()*.55-.275);
+  // Coordinates lie in the fracture plane. The roots start inside its unbroken side.
+  const vein=(y:number,z:number)=>new THREE.Vector3((faultD-fault.y*y-fault.z*z)/fault.x,y,z)
+    .addScaledVector(fault,shearRelief(y,z)-.082);
+  for(const [y,z,h,w,tilt,broken] of [
+    [.95,.06,.81,.18,.38,0],[.87,.22,.61,.123,.74,1],[.81,.34,.37,.105,.84,0],
+    [.56,.62,.48,.13,.27,1],[.46,.70,.32,.083,.40,0],[.16,.88,.24,.079,.69,1],
+  ])blade(vein(y,z),new THREE.Vector3(tilt,.8,.33),h,w,!!broken);
+  for(let i=0;i<8;i++){
+    const y=i<5?.78+rand()*.17:.43+rand()*.12,z=i<5?.26+rand()*.17:.64+rand()*.11;
+    blade(vein(y,z),new THREE.Vector3(.60,.41+rand()*.43,.45),.12+rand()*.14,.044+rand()*.05,i%3===0);
   }
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  return {mesh:new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})),tips};
+  const g=mergeGeometries(geometry);for(const part of geometry)part.dispose();
+  return {mesh:new THREE.Mesh(g,meteorPaint(true)),tips};
 }
 
 /** Ground-hugging billows with translucent interiors. Density is integrated through the length
@@ -203,6 +270,35 @@ function groundVapour() {
   }};
 }
 
+/** Torn humus under the impact. The skid thins into the approach and heaves a short
+ * bank against the buried nose. Its outermost wash fades into the existing trail paint. */
+function impactBed(site:THREE.Vector3,yaw:number){
+  const pos:number[]=[],col:number[]=[],indices:number[]=[];
+  const shade=new THREE.Color('#292923'),loam=new THREE.Color('#584e3e'),clay=new THREE.Color('#705d49');
+  const n=72,rings=8,cs=Math.cos(yaw),sn=Math.sin(yaw);
+  for(let i=0;i<=n;i++){
+    const a=i/n*tau,dx=Math.cos(a),dz=Math.sin(a),nose=Math.max(0,dx*.84+dz*.42);
+    const skid=Math.max(0,-dx*.84-dz*.42)**5;
+    const cir=1+.073*Math.sin(5*a)+.049*Math.cos(11*a)+.034*Math.sin(19*a+.6);
+    for(let j=0;j<=rings;j++){
+      const u=j/rings;
+      const px=dx*(1.95+1.20*skid)*cir*u,pz=dz*(1.5+.81*skid)*cir*u;
+      const x=site.x+cs*px+sn*pz,z=site.z+cs*pz-sn*px;
+      const arc=Math.exp(-((u-.72)**2)/.025);
+      const clod=.055*Math.sin(a*23+u*4)+.032*Math.cos(a*37);
+      const height=.036+arc*(.10+.23*nose+clod);
+      pos.push(x,terrainHeight(x,z)+height,z);
+      const c=shade.clone().lerp(loam,smooth(u,.15,.76)).lerp(clay,arc*(.24+.44*nose));
+      col.push(c.r,c.g,c.b,(1-smooth(u,.69,1))*.97);
+      if(i&&j){const k=i*(rings+1)+j,b=k-rings-1;indices.push(k,b-1,b,k,k-1,b-1);}
+    }
+  }
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,4));g.setIndex(indices);
+  const bed=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,depthWrite:false}));
+  bed.name='Leaf mould pushed up against the fallen star';bed.renderOrder=1;bed.visible=false;return bed;
+}
+
 /** The scorched rind shears off on impact. The largest flakes stay where they landed. */
 function ejecta() {
   const random=seededRandom(37842),count=23;
@@ -211,10 +307,11 @@ function ejecta() {
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
     p.setXYZ(i,x*(1+.19*z),y*.47+.17*x,z*(.84-.16*x));
-    c.set(y>.3?'#8f7880':z>.18?'#68515d':'#473c47');colors.push(c.r,c.g,c.b);
+    c.set(y>.3?'#76695a':z>.18?'#62574c':'#493f3e');colors.push(c.r,c.g,c.b);
   }
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  const chips=new THREE.InstancedMesh(geometry,new THREE.MeshBasicMaterial({vertexColors:true}),count);
+  geometry.computeVertexNormals();
+  const chips=new THREE.InstancedMesh(geometry,meteorPaint(),count);
   chips.frustumCulled=false;chips.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const paths=Array.from({length:count},()=>({a:random()*tau,range:1.2+random()**2*2.1,
     height:.28+random()*1.15,scale:.05+random()**2*.27,span:.32+random()*.55,spin:random()*8}));
@@ -233,8 +330,22 @@ function ejecta() {
   }};
 }
 
-export function crystalMeteor() {
-  const root=new THREE.Group(),crystals=amethyst(),vapour=groundVapour(),chips=ejecta();
-  root.name='The star that split open';root.add(basaltShell(),crystals.mesh);
-  return {root,tips:crystals.tips,vapour,chips};
+export function prepareMeteorStone(){
+  const shell=ironFragment(false),shard=ironFragment(true),vein=crystalVein();
+  const mineral=vein.mesh.geometry;vein.mesh.material.dispose();
+  for(const geo of [shell,shard,mineral])geo.userData.borrowedBySpell=true;
+  return {shell,shard,mineral,tips:vein.tips,dispose(){shell.dispose();shard.dispose();mineral.dispose();}};
+}
+
+export function crystalMeteor(site:THREE.Vector3,yaw:number,asset:ReturnType<typeof prepareMeteorStone>) {
+  const root=new THREE.Group(),vapour=groundVapour(),chips=ejecta();
+  const material=meteorPaint(),stone=new THREE.Mesh(asset.shell,material),wedge=new THREE.Mesh(asset.shard,material);
+  const crystals=new THREE.Mesh(asset.mineral,meteorPaint(true));
+  const shift=new THREE.Vector3(),tilt=new THREE.Quaternion(),identity=new THREE.Quaternion();
+  slip.decompose(shift,tilt,new THREE.Vector3());
+  root.name='The star that split open';root.add(stone,wedge,crystals);
+  return {root,tips:asset.tips,vapour,chips,bed:impactBed(site,yaw),settle(seconds:number){
+    const split=smooth(seconds,0,.29);
+    wedge.position.copy(shift).multiplyScalar(split);wedge.quaternion.slerpQuaternions(identity,tilt,split);
+  }};
 }

@@ -226,6 +226,9 @@ export class AudioEngine {
       case 'forest-voice':
         if (event.voice === 'impact') {
           this.thunderclap(0);
+          // First the buried iron breaks, then smaller flakes fall back into the leaf mould.
+          this.noise({filter:'bandpass',freq:820,freqEnd:145,q:.78,when:.035,decay:.26,gain:.22,brown:true});
+          [.26,.39,.57].forEach((when,i)=>this.noise({filter:'highpass',freq:1800-i*280,when,decay:.056+i*.012,gain:.064-i*.012,pan:(i-1)*.49}));
           [392,587,831,1175].forEach((freq,i)=>this.tone({type:'sine',freq,freqEnd:freq*.994,when:.18+i*.065,decay:2.2-i*.26,gain:.047,reverb:.78,pan:(i-1.5)*.36}));
         } else if(event.voice==='descent'){
           this.noise({filter:'bandpass',freq:2300,freqEnd:240,q:1.7,attack:.94,decay:.36,gain:.22,reverb:.4});

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { crystalMeteor } from './crystalMeteor.ts';
+import { crystalMeteor, prepareMeteorStone } from './crystalMeteor.ts';
 import { PAINTED_WORLD } from '../authored.ts';
 import { MOON_DIRECTION } from '../Atmosphere.ts';
 import { terrainHeight } from '../spatial.ts';
@@ -146,6 +146,7 @@ export class ForestSecret {
   private impact=false;
   private swallowed=0;
   private emission=0;
+  private readonly privateStone;
   private readonly meteor;
   private readonly stone;
   private readonly flight = new THREE.Vector3();
@@ -155,13 +156,15 @@ export class ForestSecret {
   private readonly beast;
   private readonly previous=new THREE.Vector3();
   private readonly glow;
-  constructor(readonly kind:Secret, readonly site:THREE.Vector3, private prey:Quarry[], private fx:Effects){
-    this.meteor=kind==='rishabh'?crystalMeteor():null;
-    this.stone=this.meteor?.root;
+  constructor(readonly kind:Secret, readonly site:THREE.Vector3, private prey:Quarry[], private fx:Effects, meteorStone?:ReturnType<typeof prepareMeteorStone>){
     const facing=this.fx.eye.clone().sub(site).setY(0).normalize();
     this.landingYaw=Math.atan2(facing.x,facing.z);
+    this.privateStone=kind==='rishabh' && !meteorStone?prepareMeteorStone():undefined;
+    const ore=meteorStone??this.privateStone;
+    this.meteor=kind==='rishabh'&&ore?crystalMeteor(site,this.landingYaw,ore):null;
+    this.stone=this.meteor?.root;
     this.flight.set(-8,12,-5).applyAxisAngle(new THREE.Vector3(0,1,0),this.landingYaw);
-    if(this.meteor)this.group.add(this.meteor.vapour.group,this.meteor.chips.group);
+    if(this.meteor)this.group.add(this.meteor.vapour.group,this.meteor.chips.group,this.meteor.bed);
     this.crack=kind==='darshil'?fissure():null;
     this.beast=this.crack?hellhound():null;
     this.glow=this.stone?glowSprite('#bf7bff',5,undefined,0.65):null;
@@ -217,13 +220,16 @@ export class ForestSecret {
       const fall=1-Math.min(1,(t/1.3)**1.65);
       const settled=Math.max(0,t-1.3);
       this.stone.position.copy(this.site).addScaledVector(this.flight,fall);
-      this.stone.position.y+=.57+.14*Math.exp(-settled*11)*Math.sin(settled*25);
+      this.stone.position.y+=Math.sin(fall*Math.PI)*1.35;
+      this.stone.position.y+=.45+.14*Math.exp(-settled*11)*Math.sin(settled*25);
       this.stone.rotation.order='YXZ';
-      this.stone.rotation.set(fall*1.45-.08,this.landingYaw+fall*2.1,.14+fall*.87+.08*Math.sin(settled*21)*Math.exp(-settled*9));
+      this.stone.rotation.set(fall*1.45-.08,this.landingYaw+fall*2.1,.28+fall*.79+.08*Math.sin(settled*21)*Math.exp(-settled*9));
+      this.meteor!.settle(settled);
       this.meteor!.vapour.update(settled,this.site);
       this.meteor!.chips.update(settled,this.site);
       this.glow!.material.opacity=0.08+fall*0.42+0.026*Math.sin(t*2);
       if(t>=1.3&&!this.impact){
+        this.meteor!.bed.visible=true;
         this.impact=true;this.prey.forEach(q=>q.take());this.prey=[];
         this.fx.sound('impact');this.fx.shake(0.36);this.fx.light(this.site,purple,11,1.3,27);
       }
@@ -232,9 +238,13 @@ export class ForestSecret {
         if(!this.impact){
           this.fx.light(p,purple,2.8,.17,12);
           for(let i=0;i<7;i++){
-            const along=i*.026;
-            this.fx.mist.emit({x:p.x+this.flight.x*along,y:p.y+this.flight.y*along,z:p.z+this.flight.z*along,
-              vx:this.flight.x*.13,vy:1.3,vz:this.flight.z*.13,color:purple,size:.3+i*.055,sizeEnd:.95,alpha:.27,ttl:.58,style:'mist'});
+            const along=i*.022,curl=t*9+i*.81;
+            const drift=.06+i*.065;
+            this.fx.mist.emit({x:p.x+this.flight.x*along+Math.cos(curl)*drift,y:p.y+this.flight.y*along,
+              z:p.z+this.flight.z*along+Math.sin(curl)*drift,vx:Math.cos(curl)*1.2,vy:.84+i*.12,vz:Math.sin(curl),
+              color:purple,size:.25+i*.044,sizeEnd:.86+i*.055,alpha:.20,ttl:.64,style:'mist'});
+            if(i%2===0)this.fx.particles.emit({x:p.x+Math.cos(curl)*.75,y:p.y+.17,z:p.z+Math.sin(curl)*.69,
+              vx:this.flight.x*.22+Math.cos(curl)*1.7,vy:1.8+i*.32,vz:this.flight.z*.17,color:purple,size:.075,ttl:.47,style:'spark'});
           }
         }
         const tips=this.meteor!.tips, tip=tips[Math.floor(t*7)%tips.length];
@@ -287,5 +297,5 @@ export class ForestSecret {
     }
     beast.pose(t,howl,t<4.12?Math.sin(Math.PI*emerge)*0.55:phase,t<4.12?0:Math.sin(Math.PI*ease(phase,0.38,0.98)));
   }
-  dispose(){this.group.removeFromParent();disposeGroup(this.group);}
+  dispose(){this.group.removeFromParent();disposeGroup(this.group);this.privateStone?.dispose();}
 }

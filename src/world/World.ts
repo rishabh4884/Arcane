@@ -6,6 +6,7 @@ import { ScreenFX } from '../ui/ScreenFX.ts';
 import { Encounter, type Foe } from './Encounter.ts';
 import { createArrowMesh, createSpellAnimation, disposeArrowGeometry, type SpellAnimation } from './effects.ts';
 import { fracture } from './fx/fracture.ts';
+import { prepareMeteorStone } from './fx/crystalMeteor.ts';
 import { ForestSecret } from './fx/forestSecrets.ts';
 import { GameEvents } from './events.ts';
 import { ParticleSystem } from './particles.ts';
@@ -405,6 +406,7 @@ export class World {
     this.flushSoil(); this.scarView.dispose(); this.soilEpoch++;
     wakeWind.value.set(0,0,0,0);
     this.secrets.forEach(s => s.dispose());
+    this.meteorStone?.dispose();
     this.regions.clear();
     for(const chapter of this.chapterScenery.values()) chapter.clear();
     for(const landmark of this.landmarks.values()) landmark.clear();
@@ -526,6 +528,9 @@ export class World {
     this.pinPrograms();
     for (const c of figures) c.dispose();
     await this.rehearseSpells((f) => step(0.7 + f * 0.045, 'Rehearsing the old spells…'), frame);
+    if(this.disposed)return;
+    this.meteorStone ??= prepareMeteorStone();
+    await frame();
     // Yield between landmarks so the loading illustration can keep drawing.
     for(const stop of LEVELS) {
       if(this.disposed) return;
@@ -709,6 +714,7 @@ export class World {
     };
   }
 
+  private meteorStone?:ReturnType<typeof prepareMeteorStone>;
   private readonly secrets = new Map<'rishabh'|'darshil', ForestSecret>();
   private immunity = 0;
 
@@ -759,7 +765,7 @@ export class World {
       eye:this.camera.position.clone(),mist:this.mist, particles:this.particles, shake:n=>this.shake(n),
       light:(p,c,n,t,r)=>this.flashLight(p,c,n,t,r),
       sound:voice=>this.events.emit({type:'forest-voice',voice}),
-    });
+    },kind==='rishabh'?(this.meteorStone ??= prepareMeteorStone()):undefined);
     this.secrets.set(kind,secret); this.scene.add(secret.group);
     return true;
   }
