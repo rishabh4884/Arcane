@@ -1,3 +1,4 @@
+import { fungalShade, fungusVertices, plantFungus, type FungalSite, type Fungus } from './trailFungi.ts';
 import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
@@ -9,6 +10,7 @@ import { LANTERN_GLSL,groveLamps,SPELL_LIGHTS } from './LanternLighting.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
 import { PAINTED_WORLD } from './authored.ts';
 import { seededRandom, terrainHeight } from './spatial.ts';
+import { fracture, fractureMask } from './fx/fracture.ts';
 import { wakeWind, wakeWindGLSL } from './fx/wakeWind.ts';
 
 type Point = readonly [number,number,number];
@@ -18,7 +20,7 @@ export function trailPlants(time:{value:number}) {
   const group=new THREE.Group();
   const ground=PAINTED_WORLD?soilSurface:terrainHeight;
   const material=new THREE.ShaderMaterial({vertexColors:true,side:THREE.DoubleSide,
-    uniforms:{...INK,...canopyLight,...SPELL_LIGHTS,uLanterns:groveLamps,uWakeWind:wakeWind,
+    uniforms:{...INK,...canopyLight,...SPELL_LIGHTS,uLanterns:groveLamps,uWakeWind:wakeWind,uFracture:fracture,
       time,uAir:FIGURE_LIGHT.uAir},
     vertexShader:`
       attribute float shootHeight;
@@ -31,11 +33,12 @@ export function trailPlants(time:{value:number}) {
         vec2 field=position.xz;
         float phase=dot(field,vec2(.25,.19));
         float gust=woodlandWind(field,time);
-        float tip=shootHeight*shootHeight/(.55+shootHeight);
+        float freeHeight=max(0.,shootHeight);
+        float tip=freeHeight*freeHeight/(.55+freeHeight);
         float sway=gust*(1.15+.23*sin(time*2.12-phase*1.43-shootHeight*2.4))*tip;
         vec2 shove=rootShock(field);
         world=position+vec3(.125*sway,0.,.071*sway);
-        world.xz+=shove*shootHeight*.84;world.y-=length(shove)*shootHeight*.44;
+        world.xz+=shove*freeHeight*.84;world.y-=length(shove)*freeHeight*.44;
         n=normalize(normal+vec3(.07*sway,0.,.04*sway));
         pigment=color;blade=shootHeight;
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
@@ -45,10 +48,12 @@ export function trailPlants(time:{value:number}) {
       uniform vec3 uFillDir,uMoonDir,uAir;
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
+      ${fractureMask}
       void main(){
+        if(insideFracture(world.xz))discard;
         vec3 normal=normalize(n);if(!gl_FrontFacing)normal=-normal;
         float openness=moonThroughWood(world+vec3(0.,.08,0.));
-        float tip=smoothstep(.03,.55,blade);
+        float tip=blade<0. ? clamp(-blade-.02,0.,1.) : smoothstep(.03,.55,blade);
         float lit=smoothstep(-.08,.26,dot(normal,uFillDir));
         vec3 c=pigment*mix(vec3(.30,.34,.36),vec3(.74,.80,.71),.23+lit*.48+tip*.29);
         // The broad faces turn into cool shade. Only the last thin portion
@@ -64,7 +69,7 @@ export function trailPlants(time:{value:number}) {
         gl_FragColor=vec4(mix(c,uAir,air),1.);
         #include <colorspace_fragment>
       }`});
-  const patches=new Map<string,{vertices:number[],colors:number[]}>();
+  const patches=new Map<string,{vertices:number[],colors:number[],fungi:FungalSite[]}>();
   let vertices:number[]=[],colors:number[]=[];
   const paint=new THREE.Color(), rng=seededRandom(834629);
   const tri=(a:Point,b:Point,c:Point,color:string,light:number)=>{
@@ -95,6 +100,20 @@ export function trailPlants(time:{value:number}) {
       base=next;
     }
   };
+  // A leaf caught against wood lifts at one margin. Its underside stays
+  // against the hillside, including where the terrain crosses a metre cell.
+  const fallenLeaf=(x:number,z:number,turn:number,span:number,width:number,lift:number,color:string)=>{
+    const dx=Math.cos(turn),dz=Math.sin(turn);
+    const point=(t:number,w:number,curl:number):Point=>{
+      const px=x+dx*t*span-dz*w*width,pz=z+dz*t*span+dx*w*width;
+      return [px,ground(px,pz)+.009+curl*lift,pz];
+    };
+    const toe=point(0,0,.03),crease=point(.52,0,.16),tip=point(1,.23,.76);
+    const left=point(.37,-1,.49),right=point(.46,.9,.82),lobe=point(.73,-.74,.66);
+    tri(toe,left,crease,color,.67);tri(left,lobe,crease,color,.78);
+    tri(lobe,tip,crease,color,.84);tri(toe,crease,right,color,1.07);tri(right,crease,tip,color,1.02);
+  };
+  const mouldRandom=seededRandom(47332);
   for(let i=0;i<950;i++){
     const p=(i+rng()*.8)/950, level=LEVELS[Math.round(p*(LEVELS.length-1))];
     const frame=trailFrame(p), side=rng()<.5?-1:1;
@@ -111,7 +130,7 @@ export function trailPlants(time:{value:number}) {
     const y=ground(x,z)-.013;
     const key=Math.floor(x/16)+','+Math.floor(z/16);
     let patch=patches.get(key);
-    if(!patch){patch={vertices:[],colors:[]};patches.set(key,patch);}
+    if(!patch){patch={vertices:[],colors:[],fungi:[]};patches.set(key,patch);}
     vertices=patch.vertices;colors=patch.colors;
     const turn=rng()*Math.PI*2,scale=(.46+rng()*.67)*(.73+.27*Math.min(1,Math.abs(bank)/3.5));
     if(level.chapter===1||level.chapter===2){
@@ -149,25 +168,38 @@ export function trailPlants(time:{value:number}) {
         }
       }
     }else if(level.chapter===3){
+      const damp=Math.sin(.21*x+.13*z)+.64*Math.cos(z*.31)-.21*y;
+      const hollow=Math.sin(x*.43+z*.16)*Math.cos(z*.33);
+      const kind:Fungus=damp>.61&&hollow>-.08?'trumpet':damp<.28||i%4===0?'bolete':'bonnet';
+      const count=kind==='bolete'?2+i%2:kind==='trumpet'?3+i%3:4+i%2;
       for(let j=0;j<5;j++){
-        const a=turn+j*2.4,tx=x+Math.cos(a)*rng()*.43,tz=z+Math.sin(a)*rng()*.43;
-        const h=scale*(.14+rng()*.27),r=h*(.72+rng()*.48),base=ground(tx,tz);
-        const lean=r*.15, crown:Point=[tx+lean,base+h+r*.50,tz];
-        const ring=(ang:number,span:number,lift:number):Point=>[
-          tx+lean+Math.cos(ang)*r*span,base+h+r*(lift+.09*Math.sin(ang*3+turn)*span),tz+Math.sin(ang)*r*span];
-        const stalk=(ang:number,top:boolean):Point=>[
-          tx+(top?lean:0)+r*.12*Math.cos(ang),base+(top?h:.005),tz+r*.12*Math.sin(ang)];
-        for(let k=0;k<10;k++){
-          const a0=k*Math.PI/5,a1=(k+1)*Math.PI/5;
-          const shade=.82+.16*Math.cos(a0+.68);
-          const shoulder=ring(a0,.58,.39),nextShoulder=ring(a1,.58,.39);
-          const lip=ring(a0,1,.015),nextLip=ring(a1,1,.015);
-          const top=stalk(a0,true),nextTop=stalk(a1,true),foot=stalk(a0,false);
-          tri(foot,top,nextTop,'#aa9278',shade);tri(foot,nextTop,stalk(a1,false),'#aa9278',shade);
-          tri(crown,shoulder,nextShoulder,'#938875',shade);
-          tri(shoulder,lip,nextLip,'#7e7666',shade);tri(shoulder,nextLip,nextShoulder,'#7e7666',shade);
-          const gill=ring((a0+a1)*.5,.89,-.09);
-          tri(top,lip,gill,'#b49a79',.67);tri(top,gill,nextLip,'#92785e',.63);tri(top,nextLip,nextTop,'#92785e',.64);
+        // Four draws per fruit keep the rest of the established trail planted
+        // on the same marks when the composition of a colony changes.
+        const a=turn+j*2.4,rx=rng(),rz=rng(),growth=rng(),girth=rng();
+        if(j>=count)continue;
+        const radius=kind==='bonnet'?.49:kind==='bolete'?.66:.53;
+        const tx=x+Math.cos(a)*rx*radius,tz=z+Math.sin(a)*rz*radius;
+        const age=(i+j*2)%3;
+        const height=scale*(.16+growth*.24)*(age===0?.61:age===1?.84:1)*(kind==='bonnet'?1.08:1);
+        patch.fungi.push({kind,x:tx,y:ground(tx,tz),z:tz,height,width:height*(.84+.36*girth),
+          turn:a+girth*1.92,age});
+      }
+      // Small groups of curled leaves and moss occupy the sheltered shoulder.
+      // Leave the space between colonies free for the tread to show through.
+      const drift=turn+.48;
+      for(let j=0;j<4+i%5;j++){
+        const along=(mouldRandom()-.5)*1.16,across=(mouldRandom()-.5)*.63;
+        const px=x+along*Math.cos(drift)-across*Math.sin(drift);
+        const pz=z+along*Math.sin(drift)+across*Math.cos(drift);
+        const span=.12+.18*mouldRandom();
+        fallenLeaf(px,pz,drift+.9*(mouldRandom()-.5),span,span*.25,.03+.04*mouldRandom(),
+          j%3===0?'#a27a50':j%3===1?'#78654c':'#805a40');
+      }
+      if(i%3===0){
+        const px=x+.38*Math.cos(drift),pz=z+.38*Math.sin(drift);
+        for(let j=0;j<6;j++){
+          const a=drift+j*1.07,rx=px+.06*Math.cos(a),rz=pz+.06*Math.sin(a);
+          leaf(rx,ground(rx,rz)-.008,rz,a,.13+.08*mouldRandom(),.06+.07*mouldRandom(),.027,'#738051');
         }
       }
     }else{
@@ -195,22 +227,15 @@ export function trailPlants(time:{value:number}) {
       if(yardRadius(cx,cz)<1)continue;
       const key=Math.floor(cx/16)+','+Math.floor(cz/16);
       let patch=patches.get(key);
-      if(!patch){patch={vertices:[],colors:[]};patches.set(key,patch);}
+      if(!patch){patch={vertices:[],colors:[],fungi:[]};patches.set(key,patch);}
       vertices=patch.vertices;colors=patch.colors;
       for(let j=0;j<9;j++){
-        const turn=azimuth+.8+litterRandom()*3,dx=Math.cos(turn),dz=Math.sin(turn);
+        const turn=azimuth+.8+litterRandom()*3;
         const x=cx+(litterRandom()-.5)*1.15,z=cz+(litterRandom()-.5)*.87;
         const span=(birch?.15:.19)+litterRandom()*.12, width=span*(birch?.31:.24);
         const lift=.035+.047*litterRandom();
-        const point=(t:number,w:number,curl:number):Point=>{
-          const px=x+dx*t*span-dz*w*width,pz=z+dz*t*span+dx*w*width;
-          return [px,ground(px,pz)+.009+curl*lift,pz];
-        };
-        const toe=point(0,0,.03),crease=point(.52,0,.16),tip=point(1,.23,.76);
-        const left=point(.37,-1,.49),right=point(.46,.9,.82),lobe=point(.73,-.74,.66);
         const color=leafMould[Math.floor(litterRandom()*leafMould.length)];
-        tri(toe,left,crease,color,.67);tri(left,lobe,crease,color,.78);
-        tri(lobe,tip,crease,color,.84);tri(toe,crease,right,color,1.07);tri(right,crease,tip,color,1.02);
+        fallenLeaf(x,z,turn,span,width,lift,color);
       }
       // Young fronds grow in little groups out of the same damp pockets.
       if(pocket===1){
@@ -221,16 +246,40 @@ export function trailPlants(time:{value:number}) {
       }
     }
   }
-  for(const patch of patches.values()){
+  const fungi:FungalSite[]=[];
+  for(const [key,patch] of patches){
     const geom=new THREE.BufferGeometry();
+    const blades=patch.vertices.length/3;
+    const heights=new Float32Array(blades+patch.fungi.reduce((n,site)=>n+fungusVertices(site),0));
+    for(let i=0;i<blades;i++)heights[i]=Math.max(0,patch.vertices[i*3+1]-ground(patch.vertices[i*3],patch.vertices[i*3+2]));
+    fungi.push(...patch.fungi);
+    const near:number[]=[],far:number[]=[];
+    for(const site of patch.fungi)plantFungus(site,patch.vertices,patch.colors,near,far,heights);
     geom.setAttribute('position',new THREE.Float32BufferAttribute(patch.vertices,3));
-    const heights = new Float32Array(patch.vertices.length / 3);
-    for (let i=0;i<heights.length;i++) heights[i]=Math.max(0,patch.vertices[i*3+1]-ground(patch.vertices[i*3],patch.vertices[i*3+2]));
     geom.setAttribute('shootHeight',new THREE.BufferAttribute(heights,1));
     geom.setAttribute('color',new THREE.Float32BufferAttribute(patch.colors,3));
-    geom.computeVertexNormals();geom.computeBoundingSphere();geom.boundingSphere!.radius+=.27;
-    group.add(new THREE.Mesh(geom,material));
+    const mesh=new THREE.Mesh(geom,material);
+    if(near.length){
+      const plantIndices=Array.from({length:blades},(_,i)=>i);
+      geom.setIndex(near.concat(plantIndices));
+      geom.computeVertexNormals();
+      geom.setIndex(near.concat(plantIndices,far));
+      const nearCount=near.length,farCount=far.length;
+      geom.setDrawRange(0,nearCount+blades);
+      const [x,z]=key.split(',').map(s=>Number(s)*16);
+      // Two ranges share the ordinary vegetation in the middle. Small caps
+      // keep their profile at a distance; only close banks carry every gill.
+      mesh.onBeforeRender=(_renderer,_scene,camera)=>{
+        const dx=Math.max(x-camera.position.x,0,camera.position.x-x-16);
+        const dz=Math.max(z-camera.position.z,0,camera.position.z-z-16);
+        if(dx*dx+dz*dz<100)geom.setDrawRange(0,nearCount+blades);
+        else geom.setDrawRange(nearCount,farCount+blades);
+      };
+    }else geom.computeVertexNormals();
+    geom.computeBoundingSphere();geom.boundingSphere!.radius+=.27;
+    group.add(mesh);
   }
+  group.add(fungalShade(fungi,ground));
   group.name='Trail understory';group.visible=false;
   return group;
 }

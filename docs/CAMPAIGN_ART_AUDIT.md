@@ -27,6 +27,12 @@ The close treetop camera showed smooth green domes behind the leaf tips. Replaci
 
 Six matched canopy views and a sixteen-second camera move cover the ground, an oak opening and the outer birch sprays. A separate walk measured 16.7 ms at the 95th percentile on the local desktop. The repeated pale ground colonies remain visible on the return walk.
 
+### Mushroom banks and the route through the Deeps
+
+Nine matched views at checkpoints 25, 28 and 32 showed the same pale polygon cap and straight stalk. The walk now has three growth forms. Boletes have a low chestnut dome and thick foot, trumpets have folded gills continuing down into the stem, and violet bonnets grow in small, uneven families. Different ages share a bank. Grounded leaves, small moss shoots, stem occlusion and a moon-facing cap shadow seat them in the soil. The developer walk revealed too many gold patches on the first iteration. The amber colonies now gather in selected damp hollows, with quieter neighboring patches. Near and far ground meshes share their vertices and ordinary plants. A distant colony keeps the profile of its cap with fewer faces.
+
+A 374-frame forward/reverse walk and wave entry measured a median frame interval of 16.7 ms and a 95th percentile of 16.8 ms at 800 × 450 on the local desktop. The renderer reported no WebGL errors and the reduced-motion check held the wind clock still. The renderer submitted a median of about 1.40 million triangles across all passes in this view. Performance on lower-powered devices remains unmeasured. At the tight bend near checkpoints 27–28 a foreground trunk fills much of the frame in both directions. Inspect camera clearance and the encounter sightline there. Remaining world work includes verge planting, the integration of exposed rock, bone and built structures, and regional skies.
+
 Baseline reviewed on 30 November 2026 at 5183285. The primary reference is the mature, painted woodland episode in the art bible. The clean color masses on the cast are part of that reference.
 
 ## Coverage
