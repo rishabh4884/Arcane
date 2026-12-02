@@ -2,7 +2,7 @@ import { cookyard, patchedShelter } from './goblinCamp.ts';
 import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
-import { drownedChapel, heraldPerch } from './landmarkArt.ts';
+import { drownedChapel, heraldPerch, Paint } from './landmarkArt.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { INK } from './render/InkPaint.ts';
 import { MIST_TINT } from './LanternLighting.ts';
@@ -659,7 +659,11 @@ export class Regions {
         this.emitter(30, (r) => this.landmarkParticle({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
         break;
       }
-      case 'bower': case 'loom': {
+      case 'loom': {
+        this.webs(rng, 7, ground);
+        break;
+      }
+      case 'bower': {
         // Six rooted nursery trees carry the silk. Every suspension point is sampled from its
         // visible bough; the anchor stays fixed while only the hanging thread and cocoon sway.
         const silk = new THREE.MeshBasicMaterial({ color: '#d8d2c4', transparent: true, opacity: 0.45 });
@@ -675,7 +679,7 @@ export class Regions {
           }
           supports.push(new THREE.CatmullRomCurve3(points.map((p)=>new THREE.Vector3(...p)), false, 'centripetal'));
         }
-        for (let i = 0; piece === 'bower' && i < 26; i++) {
+        for (let i = 0; i < 26; i++) {
           const p = supports[i % supports.length].getPoint(0.57 + Math.floor(i / 6) * 0.095), hang = 2.5 + rng() * 3;
           const g = new THREE.Group();
           g.position.copy(p);
@@ -686,7 +690,7 @@ export class Regions {
           const ph = rng() * 6;
           this.animated.push((t) => { g.rotation.z = Math.sin(t * 0.6 + ph) * 0.05; g.rotation.x = Math.cos(t * 0.45 + ph) * 0.04; });
         }
-        if (piece === 'bower') {
+        {
           const pot = this.add(new THREE.Group());
           pot.position.set(-2.8,ground(-2.8,-8.5),-8.5);
           const shell = lathe([[0.46,0.13],[0.71,0.19],[0.84,0.46],[0.79,0.82],[0.68,0.91],[0.72,0.96],[0.67,0.97],[0.63,0.85]],{segments:40});
@@ -703,7 +707,6 @@ export class Regions {
             bowl.position.set(-0.9+i*0.48,0,1.2+Math.sin(i)*0.14);pot.add(bowl);
           }
         }
-        if (piece === 'loom') this.webs(rng, 7, ground);
         break;
       }
       case 'chapel': {
@@ -875,7 +878,7 @@ export class Regions {
   }
 
   private webs(rng: () => number, count: number, ground: typeof terrainHeight): void {
-    const boughs:THREE.BufferGeometry[]=[];
+    const wood=new Paint();
     const layer=()=>({xyz:[] as number[],flex:[] as number[],color:[] as number[]});
     const silk=[layer(),layer(),layer()];
     for(let w=0;w<count;w++){
@@ -886,16 +889,39 @@ export class Regions {
       const point=(x:number,y:number,z:number)=>new THREE.Vector3(c.x,cy,c.z)
         .addScaledVector(right,r*x).addScaledVector(back,r*z).add(new THREE.Vector3(0,r*y,0));
       const span=[point(-1.23,.83,-.12),point(.91,.58,.16),point(.74,-.62,.54),point(-.93,-.79,-.21)];
-      // The upper two stays meet the tips of actual forked, rooted deadwood.
-      // The lower stays turn back to the bark partway down those same stems.
+      // The outer fork is a splintered stool. Its inward limb continues past
+      // the fastening, leaving the load-bearing crotch visible behind the silk.
       for(const [j,lower] of [[0,3],[1,2]]){
-        const tip=span[j],low=span[lower],foot=low.clone().addScaledVector(right,(j?1:-1)*.42);
-        foot.y=ground(foot.x,foot.z)-.11;
-        const fork=low.clone().lerp(tip,.72),stub=fork.clone().addScaledVector(right,(j?1:-1)*.51);
-        stub.y+=.37;
-        const v=(p:THREE.Vector3):V3=>[p.x,p.y,p.z];
-        boughs.push(tube([v(foot),v(low),v(fork),v(tip)],[.18,.134,.078,.025],{radial:7,segments:13}),
-          tube([v(fork),v(stub)],[.069,.014],{radial:6}));
+        const side=j?1:-1,anchor=span[j],low=span[lower];
+        const offset=(p:THREE.Vector3,x:number,y:number,z:number)=>
+          p.clone().addScaledVector(right,x).addScaledVector(back,z).setY(p.y+y);
+        const foot=offset(low,side*(.32+.19*Math.sin(w)),0,-.23);
+        foot.y=ground(foot.x,foot.z)-.12;
+        const knee=foot.clone().lerp(low,.34).addScaledVector(back,.18);
+        const shoulder=offset(low.clone().lerp(anchor,.62),side*.32,0,-.16);
+        const spur=offset(shoulder,side*.41,.57+.21*Math.cos(w+j),-.24);
+        const toe=offset(anchor,-side*(j?.24:.33),j?.34:.08,.17);
+        const girth=j?.21:.29;
+        const branch=(points:THREE.Vector3[],radii:number[],tint:string)=>
+          wood.add(tube(points.map(p=>[p.x,p.y,p.z] as V3),radii,
+            {radial:7,segments:points.length*3,wobble:.12,seed:w*2+j}),tint);
+        branch([foot,knee,low,shoulder,spur],[girth,girth*.83,.15,.12,.055],'#5e4b3f');
+        branch([shoulder.clone().lerp(low,.13),shoulder,anchor,toe],[.13,.14,.065,.016],'#75604c');
+        // A narrow peeled cheek runs round the fork into its supporting limb.
+        const cheek=offset(low,.045*side,0,.112);
+        branch([cheek,offset(shoulder,side*.028,-.07,.103),offset(anchor,0,-.024,.054)],
+          [.022,.031,.009],'#967e61');
+        if((j+w)%3===0){
+          const bud=offset(anchor,side*.17,.39+.09*Math.sin(w),-.18);
+          branch([offset(anchor,side*.085,-.07,0),anchor,bud],[.055,.038,.011],'#58473a');
+        }
+        const split=offset(spur,-side*.014,.065,.01);
+        branch([spur,split],[.052,.029],'#b19770');
+        for(const sign of [-1,1]){
+          const end=offset(foot,sign*.51,0,.41*side);
+          end.y=ground(end.x,end.z)-.04;
+          branch([knee,offset(foot,sign*.15,.15,.08),end],[girth*.46,girth*.62,.019],'#5c5240');
+        }
       }
       const dest=silk[w===0?1:w===1?2:0];
       type Knot={p:THREE.Vector3;flex:number};
@@ -924,6 +950,21 @@ export class Regions {
           perimeter.push(knot(p,.19*bow));
         }
       }
+      // Short strands spread the load across the bark. Their outside ends
+      // stay planted, while the collector joins the first span of the frame.
+      const bindings=()=>{
+        for(let j=0;j<2;j++){
+          const anchor=frame[j],edge=perimeter[j===0?1:2];
+          const collector=knot(anchor.p.clone().lerp(edge.p,.24),edge.flex*.24);
+          collector.p.y-=.034*r*4*.24*.76;
+          const side=j?1:-1;
+          for(const u of [-1,0,1]){
+            const pin=anchor.p.clone().addScaledVector(right,u*.13*side).addScaledVector(back,.044);
+            pin.y-=u*.067;
+            write(knot(pin),1.38);write(collector,1.04);
+          }
+        }
+      };
       if(w===0){curve(frame[0],frame[1],r*.21,.16);curve(frame[1],hub,r*.19,.32);continue;}
       if(w===1){
         for(const j of [0,1,3]){
@@ -936,6 +977,7 @@ export class Regions {
         curve(edge,perimeter[(i+1)%perimeter.length],.034*r,.04);
         curve(hub,edge,.017*r,.04);
       });
+      bindings();
       // Incomplete turns of a capture spiral. Endpoints share the radial's
       // flex and resting sag. The belly of a slack line has more freedom.
       const loops=4+Math.floor(rng()*3),n=perimeter.length;
@@ -953,7 +995,9 @@ export class Regions {
         last=next;
       }
     }
-    this.merged(boughs,std('#554637'));
+    const supports=wood.mesh('Split hazel carrying the nursery silk');
+    (supports.material as THREE.MeshStandardMaterial).userData.paintedRim=.16;
+    this.add(supports);
     const strands=silk.map((layer,i)=>{
       const geometry=new THREE.BufferGeometry(),positions=new THREE.Float32BufferAttribute(layer.xyz,3);
       geometry.setAttribute('position',positions);
