@@ -1,8 +1,8 @@
 # Hushwood campaign art audit
 
-## Current production order · 1 December 2026
+## Current production order · 2 December 2026
 
-The human Wanderer and the discovery of his alder mask have shipped. His full-length green robes share the Hollow’s sewing pattern, and his hands, face and alder mask have independent joints. The whole playable world now takes priority over every remaining character and story item. Begin with the horizon and sky in each reach, including the Herald’s perch, then work from the tree population and canopy openings down through the trunks, floor, grass, roots, stones, bones and shelters. Judge the whole composition against the painted folds of the Herald, Gorrik and the moth. Review ordinary campaign frames and walks in both directions in every reach, as well as views up, down and sideways. Revisit each weak stretch in motion before moving on to the queued cast and story work. The intended finish is for an ordinary frame from any angle to belong in the same painted artbook.
+The human Wanderer and the discovery of his alder mask have shipped. His full-length green robes share the Hollow’s sewing pattern, and his hands, face and alder mask have independent joints. The whole playable world now takes priority over every remaining character and story item. Continue first with the trees, their crowns, and the ground beneath them. Review the grass and structures at walking height, then the horizon and sky throughout each reach, including the Herald’s perch. Judge the whole composition against the painted folds of the Herald, Gorrik and the moth. Review ordinary campaign frames and walks in both directions in every reach, as well as views up, down and sideways. Revisit each weak stretch in motion before moving on to the queued cast and story work. The intended finish is for an ordinary frame from any angle to belong in the same painted artbook.
 
 
 ### World review on 1 December
@@ -14,6 +14,12 @@ Matched forward, side and reverse views at checkpoints 3, 13, 28 and 43 showed o
 The camp, closed crowns, and ground at the nursery take priority in ordinary play. At the first oak the near trunk was crossed by two straight strips of light. Isolating the atmosphere layers identified the three horizontal ground-mist planes. The painted forest now has low rounded fog banks planted in hollows. The bulk of the sky above each sampled vertex and the footprint of the low roots are sampled from the full tree sculpt, then carried through all detail levels. Folded leaves collect by the roots. Grass is pressed outward at the verge. At the Widow’s nursery the former empty cocoon supports have been removed, and each silk stay meets a split hazel limb. The Matron keeps her cocoon supports.
 
 Return to the first oak from both sides, including the high branch and root flare with a goblin in frame. In a 281-frame local walk through the lamp clearing and back the median frame interval was 16.7 ms and the 95th percentile was 16.8 ms. The new root banks and lighting are visible in the matched shots. The rounded oak still has overly soft bark faces in the nearest views, some canopy edges look coarse against the sky, and the repeated pale mushrooms remain conspicuous beyond the first trail. Continue the world work ahead of character revisions. Keep the deep night, the distinct dawn, and clean creature shading.
+
+### Trunk paintings and the fallen star
+
+The two oaks, birch and standing snag each have a painted relief map registered to horizontal sections of that particular tree. The dark checks and raised lips turn in the local light. Narrow birch lenticels run across the grain. A depth check stops the marks where another limb passes across the trunk. Twelve gameplay views covered each family from the root, fork and reverse side. A 281-frame walk through the lamp clearing and back measured 16.7 ms median and 16.8 ms at the 95th percentile on the local desktop. The crowns and repeating mushroom banks remain separate art work.
+
+In an actual wave transition, the meteor impact registered its settled footprint, and all three following goblins went around it. The head-on approach needed a tangent detour after a simple collision stop left the actor standing at the face. Repeated summons, visibility and removal are covered by a regression test.
 
 Baseline reviewed on 30 November 2026 at 5183285. The primary reference is the mature, painted woodland episode in the art bible. The clean color masses on the cast are part of that reference.
 

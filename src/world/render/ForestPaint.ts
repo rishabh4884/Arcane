@@ -11,7 +11,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
   return new THREE.ShaderMaterial({
     name: 'Surface-painted forest', vertexColors: true,
     defines: { BIRCH:family==='birch'?1:0, SNAG:family==='snag'?1:0, TREE: surface === 'tree' ? 1 : 0, STONE: surface === 'stone' ? 1 : 0, LUMINOUS: surface === 'glow' ? 1 : 0 },
-    uniforms: {...INK, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
+    uniforms: {uBark:{value:null},uBole:{value:new THREE.Vector3(0,0,1)},uHasBark:{value:0},...INK, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
     vertexShader: /* glsl */`
       ${wakeWindGLSL}
       #if TREE
@@ -71,6 +71,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
     fragmentShader: /* glsl */`
       #if TREE
         varying float vCover;
+        uniform sampler2D uBark;
+        uniform vec3 uBole;
+        uniform float uHasBark;
       #endif
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uLitColor; uniform vec3 uMidColor;
       uniform vec3 uShadeColor; uniform vec3 uRimColor; uniform vec3 uAir; uniform vec3 uTint;
@@ -81,53 +84,38 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       void main() {
         vec3 n = normalize(vNormalW);
         float leaf = smoothstep(0.25, 0.75, vLeaf);
-        // A low-frequency brush only breaks the boundary of a painted shadow. No screen grain.
-        float brush = ipNoise(vRest * vec3(1.1, 0.55, 1.1)) - 0.5;
-        float light = dot(n, uFillDir) * 0.5 + 0.5 + brush * 0.07;
-        float aa = max(fwidth(light) * 1.5, 0.035);
-        float mid = smoothstep(0.43 - aa, 0.43 + aa, light);
-        float top = smoothstep(0.76 - aa, 0.76 + aa, light);
         vec3 base = vColor;
         float dist = length(vWorld - cameraPosition);
         float readable = 1.0-smoothstep(13.0,38.0,dist);
+        float brush = ipNoise(vRest * vec3(1.1, 0.55, 1.1)) - 0.5;
         #if TREE
-          // Long furrows follow the grain. Their banks pick up light; moss collects at the foot.
-          vec2 grain = vModel.xz*3.5 + vec2(.27*sin(vModel.y*.83+vModel.x), .17*vModel.y);
-          float seam = ipNoise(vec3(grain.x,vModel.y*.51,grain.y));
-          float aaSeam = max(fwidth(seam)*1.6,.017);
-          float cleft = 1.0-smoothstep(.26-aaSeam,.26+aaSeam,seam);
-          float lip = smoothstep(.26-aaSeam,.28+aaSeam,seam)*(1.0-smoothstep(.31,.38,seam));
-          float wood = readable*(1.0-leaf);
-          // A turning ridge follows the trunk in angle and tapers out along its length.
-          float angle=atan(vModel.z,vModel.x);
-          float split=sin(angle*6.+vModel.y*.46+.46*sin(vModel.y*1.2+angle));
-          float taper=smoothstep(-.23,.65,sin(vModel.y*1.19-angle*2.));
-          float gouge=(1.-smoothstep(.02,.12+fwidth(split),abs(split)))*taper;
+          // Paint follows measured rings around this particular tree. Limbs passing
+          // in front of the bole and the backs of cavities retain their sculpt paint.
+          float t=vModel.y/uBole.z;
+          vec2 radial=vModel.xz-uBole.xy*t*t;
+          vec2 uv=vec2(atan(radial.y,radial.x+.000001)/6.2831853+.5,t);
+          vec2 dx=dFdx(uv),dy=dFdy(uv);
+          dx.x-=floor(dx.x+.5);dy.x-=floor(dy.x+.5);
+          vec3 pigment=textureGrad(uBark,uv,dx,dy).rgb;
+          float fit=1.-smoothstep(.075,.25,abs(pigment.b*4.-length(radial)));
+          float wood=uHasBark*readable*(1.-leaf)*fit*smoothstep(-.024,.009,t)*(1.-smoothstep(.90,1.,t));
+          float cut=pigment.r*wood, bank=pigment.g*wood;
           #if BIRCH
-            // Papery bark peels sideways. Lenticels collect on the sheltered end of a
-            // curl and stop before they become stripes around the whole bole.
-            float paper=vModel.y*2.65+.11*sin(angle*2.+vModel.y*.26);
-            float peel=abs(fract(paper)-.52);
-            float broken=smoothstep(.08,.69,sin(2.*angle+floor(paper)*2.39)+.27*cos(3.*angle));
-            float nick=(1.-smoothstep(.027,.095+fwidth(paper),peel))*broken;
-            base*=1.-wood*.56*nick;
-            base+=wood*.048*broken*smoothstep(.04,.085,peel)*(1.-smoothstep(.10,.14,peel));
-          #elif SNAG
-            // Standing deadwood bleaches along its high grain. Its few deep
-            // longitudinal checks taper before they meet the broken crown.
-            base=mix(base,base*.85+vec3(.067,.06,.046),wood*smoothstep(-.1,.66,n.y+.6*n.z)*.64);
-            base*=1.-wood*.59*gouge;
+            base*=1.-.69*cut;
+            base=mix(base,base*vec3(1.12,1.10,1.04)+vec3(.038,.032,.023),bank);
+            float relief=(bank*.003-cut*.004);
           #else
-            // The fork has a painted collar baked from its own centerline.
-            // Keep the long trunk checks below the first division.
-            float bole=1.-smoothstep(2.45,4.20,vModel.y);
-            base*=1.-wood*bole*(gouge*.32+cleft*.10);
-            base+=wood*bole*(.013*lip+.035*smoothstep(.03,.11,split)*(1.-smoothstep(.12,.28,split))*taper)*vec3(1.,.68,.43);
-            float rounded=smoothstep(-.46,.55,dot(n,uMoonDir));
-            base=mix(base,base*vec3(1.10,1.05,.99),wood*rounded);
+            base*=1.-.72*cut;
+            base+=bank*(base*vec3(.74,.58,.45)+vec3(.041,.033,.026));
+            float relief=bank*.017-cut*.013;
           #endif
-          float damp = (1.0-smoothstep(.35,1.9,vModel.y+brush*.85))*smoothstep(-.17,.56,n.y+.6*brush);
-          base = mix(base,base*vec3(.80,1.12,.67), .70*wood*damp);
+          // Turn the lifted bank toward local moon and spell light. Screen
+          // derivatives recover the tangent directions on an instanced, sloping root.
+          vec3 sx=dFdx(vWorld),sy=dFdy(vWorld);
+          vec3 tx=cross(sy,n),ty=cross(n,sx);
+          float determinant=dot(sx,tx);
+          vec3 tilt=(tx*dFdx(relief)+ty*dFdy(relief))*sign(determinant)/max(abs(determinant),1.e-8);
+          n=normalize(n-tilt/max(1.,length(tilt)*1.6));
         #elif STONE
           // Weathered strata cross the exposed face and disappear beneath lichen on the shoulders.
           float bedding = vModel.y*7.5 + 1.44*vModel.x - .72*vModel.z + .85*brush;
@@ -137,6 +125,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float crust = smoothstep(.44,.65,ipNoise(vModel*4.2+2.9)) * smoothstep(.25,.73,n.y);
           base = mix(base,base*.77+vec3(.055,.065,.034),crust*readable*.72);
         #endif
+        float light=dot(n,uFillDir)*.5+.5+brush*.07;
+        float aa=max(fwidth(light)*1.5,.035);
+        float mid=smoothstep(.43-aa,.43+aa,light),top=smoothstep(.76-aa,.76+aa,light);
         vec3 shade = mix(uShadeColor, uMidColor, 0.22);
         vec3 col = base * mix(shade, mix(uMidColor, uLitColor, top), mid);
         // Foliage is grouped into overlapping lit shelves, not outlined one leaf at a time.

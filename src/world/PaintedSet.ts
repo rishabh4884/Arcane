@@ -1,3 +1,4 @@
+import barkProfiles from '../../art/sets/bark_profiles.json';
 import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
 import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight} from './render/CanopyLight.ts';
@@ -256,6 +257,7 @@ export class PaintedSet {
   private region = '';
   private releaseCanopy?:()=>void;
   private disposed = false;
+  private readonly barkPaints: THREE.Texture[] = [];
 
   private constructor(private readonly name: string, private readonly gameplay: Painting) { this.group.name = 'Painted set'; }
 
@@ -320,17 +322,25 @@ export class PaintedSet {
       if (!byKind.has(t.kind)) byKind.set(t.kind, []);
       byKind.get(t.kind)!.push(t);
     }
-    const woods=new Map<string,THREE.ShaderMaterial>();
     const stoneMaterial = forestPaint(this.time, this.tint, 'stone');
     const propMaterial = forestPaint(this.time, this.tint, 'prop');
     const glowMaterial = forestPaint(this.time, this.tint, 'glow');
     this.materials.push(stoneMaterial, propMaterial, glowMaterial);
     for (const [kind, list] of byKind) {
       const family=kind.split('_')[0];
-      let treeMaterial=woods.get(family);
-      if(!treeMaterial){
-        treeMaterial=forestPaint(this.time,this.tint,'tree',family);
-        woods.set(family,treeMaterial);this.materials.push(treeMaterial);
+      const treeMaterial=forestPaint(this.time,this.tint,'tree',family);
+      this.materials.push(treeMaterial);
+      const profile=barkProfiles[kind as keyof typeof barkProfiles];
+      if(profile){
+        treeMaterial.uniforms.uBole.value.set(...profile.lean as [number,number],profile.height);
+        new THREE.TextureLoader().load(`${BASE}${this.name}/${kind}-bark.webp`, texture=>{
+          if(this.disposed){texture.dispose();return;}
+          texture.wrapS=THREE.RepeatWrapping;
+          texture.anisotropy=4;
+          this.barkPaints.push(texture);
+          treeMaterial.uniforms.uBark.value=texture;
+          treeMaterial.uniforms.uHasBark.value=1;
+        });
       }
       const full=kinds.get(kind);
       const shelter=full ? new TreeShelter(full) : undefined;
@@ -468,6 +478,7 @@ export class PaintedSet {
     this.disposed = true;
     this.releaseShots();
     this.releaseCanopy?.();
+    for(const texture of this.barkPaints)texture.dispose();
     this.slots.tTread.value?.dispose();
     for (const trees of this.treeDetail) trees.dispose();
     for (const m of this.materials) m.dispose();
