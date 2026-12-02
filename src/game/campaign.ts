@@ -1,3 +1,4 @@
+import { CubicBezierCurve, CurvePath, Vector2 } from 'three';
 import { forestLayout } from '../world/spatial.ts';
 import { rockPlacements } from '../world/woodlandLayout.ts';
 import { CREATURE_SPECS, NO_SCALING, type CreatureKind, type Scaling } from '../world/EncounterState.ts';
@@ -255,12 +256,13 @@ export const TRAIL_SCALE = 0.92;
 // the birches. Arc-length sampling keeps checkpoints apart on long, straight reaches.
 const trailBends = [[11,87],[7,68],[13,54],[10,39],[19,19],[37,13],[55,16],[76,9],[90,24],[87,44],[93,62],[79,82],[63,89],[38,85],[25,73],[29,60],[23,46],[31,30],[48,29],[64,24],[76,37],[72,53],[77,65],[63,73],[45,69],[38,57],[41,43],[55,39],[64,49],[58,59],[50,54]];
 const trailSamples: Array<[number,number,number]> = [];
+const samplesPerBend = 16;
 let trailLength = 0;
 for(let i=0;i<trailBends.length-1;i++){
   const a=trailBends[Math.max(0,i-1)], b=trailBends[i], c=trailBends[i+1], d=trailBends[Math.min(i+2,trailBends.length-1)];
-  for(let j=0;j<=16;j++){
+  for(let j=0;j<=samplesPerBend;j++){
     if(i && !j) continue;
-    const t=j/16;
+    const t=j/samplesPerBend;
     const at=(k:number)=>0.5*(2*b[k]+(-a[k]+c[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(-a[k]+3*b[k]-3*c[k]+d[k])*t*t*t);
     const x=at(0), z=at(1), last=trailSamples.at(-1);
     if(last) trailLength+=Math.hypot(x-last[0],z-last[1]);
@@ -288,6 +290,32 @@ for (let i=0;i<trailSamples.length;i++) {
   const p=trailSamples[i], prev=trailSamples[Math.max(0,i-1)];
   p[2]=trailLength+=Math.hypot(p[0]-prev[0],p[1]-prev[1]);
 }
+// In the Deeps a boulder sits inside a pair of flared oaks. The walk
+// takes its outside shoulder, then opens east of the second oak. Pin the
+// ends to existing stations so the longer bend stays inside this reach.
+function layDeepsBend() {
+  const first=14*samplesPerBend, last=16*samplesPerBend;
+  const worldPoint=(i:number)=>new Vector2(
+    (trailSamples[i][0]-50)*TRAIL_SCALE,(trailSamples[i][1]-50)*TRAIL_SCALE);
+  const a=worldPoint(first), b=worldPoint(last);
+  const approach=a.clone().sub(worldPoint(first-1)).normalize();
+  const departure=worldPoint(last+1).sub(b).normalize();
+  const shoulder=new Vector2(-26.55,11.5), opening=new Vector2(-20.05,1.4);
+  const line=new CurvePath<Vector2>();
+  line.add(new CubicBezierCurve(a,a.clone().addScaledVector(approach,3.2),new Vector2(-26.55,14.5),shoulder));
+  line.add(new CubicBezierCurve(shoulder,new Vector2(-26.55,8.3),new Vector2(-20.05,6.2),opening));
+  line.add(new CubicBezierCurve(opening,new Vector2(-20.05,-1.0),b.clone().addScaledVector(departure,-2.5),b));
+  const start=trailSamples[first][2], span=trailSamples[last][2]-start;
+  const steps=Math.ceil(line.getLength()/.30);
+  const tread:Array<[number,number,number]>=[];
+  for(let i=1;i<steps;i++){
+    const t=i/steps, p=line.getPoint(t);
+    tread.push([50+p.x/TRAIL_SCALE,50+p.y/TRAIL_SCALE,start+t*span]);
+  }
+  trailSamples.splice(first+1,last-first-1,...tread);
+}
+layDeepsBend();
+
 export function trailPoint(progress:number):[number,number] {
   const distance=Math.max(0,Math.min(1,progress))*trailLength;
   let lo=0,hi=trailSamples.length-1;

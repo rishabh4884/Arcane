@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS, trailPoint, TRAIL_SCALE } from '../src/game/campaign';
 import { checkpointProgress, trailFrame } from '../src/world/journeyFrame';
 import { forestLayout } from '../src/world/spatial';
+import { treePlacements } from '../src/world/woodlandLayout';
 
 describe('the mapped forest trail',()=>{
   it('places every campaign anchor on its mapped walkthrough position',()=>{
@@ -21,5 +22,20 @@ describe('the mapped forest trail',()=>{
       for(const tree of trees) gap=Math.min(gap,Math.hypot(x-tree.x,z-tree.z)-tree.radius);
     }
     expect(gap).toBeGreaterThan(0.42);
+  });
+  it('leaves an eye-level sightline around the Deeps bend in both directions',()=>{
+    const trees=treePlacements();
+    let nearest=Infinity;
+    for(let i=0;i<=125;i++){
+      const {x,z,heading}=trailFrame(checkpointProgress(26.75+i/50));
+      const forwardX=Math.sin(heading), forwardZ=-Math.cos(heading);
+      for(const tree of trees){
+        const dx=tree.x-x, dz=tree.z-z;
+        // Four metres along the gaze in either direction, in local trunk units.
+        const along=Math.max(-4,Math.min(4,dx*forwardX+dz*forwardZ));
+        nearest=Math.min(nearest,Math.hypot(dx-along*forwardX,dz-along*forwardZ)/tree.scale);
+      }
+    }
+    expect(nearest).toBeGreaterThan(1);
   });
 });
