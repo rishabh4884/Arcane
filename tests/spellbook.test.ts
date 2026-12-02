@@ -58,6 +58,7 @@ describe('spell practice', () => {
     expect(new SpellBook(SPELLS, GESTURES, store).practised(id)).toBe(3);
     expect(JSON.parse(store.data['arcane.practice.v1'])).toEqual({ [`${id}:${SPELLS[0].defaultGesture}`]: 3 });
     expect(store.data['arcane.spellbook.v1']).toBeUndefined();
+    expect(store.data['arcane.spellbook.local.v1']).toBeUndefined();
   });
 
   it('tracks practice separately after rebinding', () => {
@@ -112,6 +113,15 @@ describe('SpellBook', () => {
     new SpellBook(SPELLS, GESTURES, store).assign('spell-2', 'rise');
     const again = new SpellBook(SPELLS, GESTURES, store);
     expect(again.gestureFor('spell-2')?.id).toBe('rise');
+  });
+
+  it('leaves old published bindings behind and saves subsequent edits locally', () => {
+    const store = memory({ 'arcane.spellbook.v1': '{"spell-1":"circle","__version":"2"}' });
+    const book = new SpellBook(SPELLS, GESTURES, store);
+    expect(book.gestureFor('spell-1')?.id).toBe('bowdraw');
+    book.assign('spell-1', 'rise');
+    expect(new SpellBook(SPELLS, GESTURES, store).gestureFor('spell-1')?.id).toBe('rise');
+    expect(new SpellBook(SPELLS, GESTURES, memory()).gestureFor('spell-1')?.id).toBe('bowdraw');
   });
 
   it('upgrades an old held-point Bow binding without resetting other spell settings', () => {

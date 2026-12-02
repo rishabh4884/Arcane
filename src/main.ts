@@ -1,4 +1,3 @@
-import { SharedBindings } from './spells/sharedBindings.ts';
 import './style.css';
 import './ui/encounter.css';
 import { AudioEngine } from './audio/AudioEngine.ts';
@@ -61,7 +60,6 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
-const sharedBindings = new SharedBindings(book);
 const settings = new SettingsPanel(document.body, {
   sound: audio,
   book,
@@ -71,7 +69,6 @@ const settings = new SettingsPanel(document.body, {
   graphics: { mode: () => world.graphicsMode, set: (mode) => world.setGraphics(mode) },
   onDebug: (v) => debug.setVisible(v),
   onMap: () => game.adminMap(),
-  publish: key => sharedBindings.publish(key),
   onWalk: () => game.walkTrail(),
   onTrial: (kind) => game.trial(kind),
   onTuning: (t) => {

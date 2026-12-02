@@ -2,7 +2,8 @@ import type { GestureDef } from '../config/gestures.ts';
 import type { SpellDef } from '../config/spells.ts';
 import { loadJSON, saveJSON, type KeyValueStore } from '../storage.ts';
 
-const STORAGE_KEY = 'arcane.spellbook.v1';
+const STORAGE_KEY = 'arcane.spellbook.local.v1';
+const LEGACY_STORAGE_KEY = 'arcane.spellbook.v1';
 const CASTS_KEY = 'arcane.practice.v1';
 export const CAST_CAP = 3;
 
@@ -96,21 +97,6 @@ export class SpellBook {
     this.commit();
   }
 
-  applyShared(bindings: unknown): boolean {
-    if (!bindings || typeof bindings !== 'object') return false;
-    const values = bindings as Record<string,unknown>;
-    const next = new Map<string,string>();
-    for (const spell of this.spells) {
-      const id = values[spell.id];
-      if (typeof id !== 'string' || !this.gestures.some(g => g.id === id)) return false;
-      next.set(spell.id,id);
-    }
-    if (new Set(next.values()).size !== next.size) return false;
-    this.bySpell = next;
-    this.commit();
-    return true;
-  }
-
   resetToDefaults(): void {
     this.applyDefaults();
     this.commit();
@@ -132,7 +118,9 @@ export class SpellBook {
 
   private restore(): void {
     this.applyDefaults();
-    const saved = loadJSON<Record<string, string>>(STORAGE_KEY, this.store);
+    const legacy = loadJSON<Record<string, string>>(LEGACY_STORAGE_KEY, this.store);
+    // Version 2 records used the same format for downloaded and locally edited bindings.
+    const saved = loadJSON<Record<string, string>>(STORAGE_KEY, this.store) ?? (legacy?.__version ? undefined : legacy);
     if (!saved || typeof saved !== 'object') return;
     // Keep old browser saves working while Arcane Bow moves from a held point to Bow Draw.
     const bow = this.spells.find((spell) => spell.name === 'Arcane Bow' && spell.defaultGesture === 'bowdraw');
