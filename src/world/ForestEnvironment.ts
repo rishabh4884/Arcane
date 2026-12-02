@@ -38,7 +38,7 @@ export class ForestEnvironment {
   private readonly grass:GrassField|null;
   private readonly fog:VolumetricFog;
   private readonly lantern:LanternGrove;
-  private readonly mist:GroundMist;
+  private readonly mist:GroundMist|null;
   private readonly wisps:FogWisps;
   private readonly shafts:MoonShafts;
   private readonly watchers:Watchers;
@@ -78,10 +78,11 @@ export class ForestEnvironment {
       this.makeCarpet(); this.makeTrees(); this.makeRocks();
     }
     this.makeLandmarks(); this.makeAtmosphere();
-    this.fog=new VolumetricFog(this.lantern.lanterns);this.group.add(this.fog.group);
+    this.fog=new VolumetricFog(this.lantern.lanterns,PAINTED_WORLD);this.group.add(this.fog.group);
     // A painted set paints its own grass; the living blades belong to the cut-out world.
     this.grass=PAINTED_WORLD?null:new GrassField(this.obstacles,this.lantern.lanterns);if(this.grass)this.group.add(this.grass.group);
-    this.mist=new GroundMist(this.lantern.lanterns,this.time,this.motion);this.group.add(this.mist.group);
+    this.mist=PAINTED_WORLD?null:new GroundMist(this.lantern.lanterns,this.time,this.motion);
+    if(this.mist)this.group.add(this.mist.group);
     this.wisps=new FogWisps(this.time,this.motion);this.group.add(this.wisps.group);
     this.shafts=new MoonShafts(this.time,this.motion);this.group.add(this.shafts.group);
     this.watchers=new Watchers(this.time);this.group.add(this.watchers.group);
@@ -347,5 +348,5 @@ export class ForestEnvironment {
     for(const obstacle of this.obstacles){const d=intersectObstacle(ray,obstacle,nearest??range);if(d!==null&&(nearest===null||d<nearest))nearest=d;}return nearest;
   }
   update(dt:number,camera:THREE.Camera,reducedMotion:boolean):void {this.motion.value=reducedMotion?0:1;if(!reducedMotion)this.time.value+=dt;this.sky.position.copy(camera.position);this.lantern.update(dt,reducedMotion);this.grass?.update(dt,camera,reducedMotion);this.painted?.update(reducedMotion?0:dt,camera as THREE.PerspectiveCamera);this.fog.update(dt,camera,reducedMotion);}
-  dispose():void {if(this.disposed)return;this.disposed=true;this.woodland?.dispose();this.painted?.dispose();this.lantern.dispose();this.fog.dispose();this.grass?.dispose();this.mist.dispose();this.wisps.dispose();this.shafts.dispose();this.watchers.dispose();this.scene.remove(this.group);this.art.dispose();this.illustration.dispose();}
+  dispose():void {if(this.disposed)return;this.disposed=true;this.woodland?.dispose();this.painted?.dispose();this.lantern.dispose();this.fog.dispose();this.grass?.dispose();this.mist?.dispose();this.wisps.dispose();this.shafts.dispose();this.watchers.dispose();this.scene.remove(this.group);this.art.dispose();this.illustration.dispose();}
 }

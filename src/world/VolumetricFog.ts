@@ -13,7 +13,7 @@ export class VolumetricFog {
   // on integrated GPUs.
   private cloudCount=32;
   private disposed=false;
-  constructor(private readonly lanterns:LanternUniform=createLanternUniform()){
+  constructor(private readonly lanterns:LanternUniform=createLanternUniform(), lowBanks=false){
     this.group.name='Rolling, illuminated forest fog';
     const random=seededRandom(0xf06ba9),origins:number[]=[],sizes:number[]=[],colors:number[]=[];
     // Fog pools where cold air would settle: low ground, the pond and the old gate. Elsewhere it thins to
@@ -36,6 +36,17 @@ export class VolumetricFog {
       sizes.push(width,height);
       // Per-bank density: some banks are thick, some barely there.
       colors.push(.28+Math.pow(random(),1.6)*.72+nearWater*.25);
+    }
+    // Low eddies settle in the lee of a bank. A player can see over one, past
+    // its end, or down into it without a horizontal plane crossing a trunk.
+    if(lowBanks){
+      for(const [x,z,spread] of [[-34,30,10],[-18,20,8],[17,-12,12],[26,-19,10],
+        [-21,-33,13],[7,-40,9],[25,11,11],[-9,43,9]]){
+        const depth=terrainHeight(x,z);
+        origins.push(x,depth+.57,z,random()*6.28);
+        sizes.push(spread,1.24+.32*random());
+        colors.push(.61+.23*random());
+      }
     }
     this.cloudCount=origins.length/4;
     const source=new THREE.SphereGeometry(1,16,8),geometry=new THREE.InstancedBufferGeometry();

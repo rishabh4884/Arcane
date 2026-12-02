@@ -1,4 +1,4 @@
-import { CANOPY_LIGHT_GLSL, canopyLight } from './CanopyLight.ts';
+import { CANOPY_LIGHT_GLSL, canopyLight, woodlandMoon } from './CanopyLight.ts';
 import * as THREE from 'three';
 import { BRAND_GLSL } from '../rig/emberBrand.ts';
 import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from '../LanternLighting.ts';
@@ -24,7 +24,7 @@ import { FIGURE_LIGHT, type FigureUniforms } from '../rig/figureMaterial.ts';
 /** Region light and ink shared by every drawn figure (set when the wood changes). */
 export const INK = {
   uFillDir: { value: new THREE.Vector3(0.35, 0.5, 0.79).normalize() },
-  uMoonDir: { value: new THREE.Vector3(-0.34, 0.45, -0.82).normalize() },
+  uMoonDir: { value: woodlandMoon.clone() },
   uLitColor: { value: new THREE.Color('#f2dcc0') },
   uMidColor: { value: new THREE.Color('#a9a6b2') },
   uShadeColor: { value: new THREE.Color('#4f5d7a') },

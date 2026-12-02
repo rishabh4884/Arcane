@@ -1,3 +1,4 @@
+import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
 import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight} from './render/CanopyLight.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
@@ -148,9 +149,10 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
         #else
           float light = dot(normalize(vNormalW), uFillDir) * 0.5 + 0.5;
           vec3 local = vColor * mix(uShadeColor, mix(uMidColor, uLitColor, smoothstep(0.72, 0.82, light)), smoothstep(0.4, 0.5, light));
+          float moon=moonThroughWood(vRestWorld+vec3(0.,.075,0.));
           #if GROUND
             vec2 soil=vRestWorld.xz;
-            vec3 trail=texture2D(tTread,soil/uTrailSpan+.5).rgb;
+            vec4 trail=texture2D(tTread,soil/uTrailSpan+.5);
             float hollow=psNoise(soil*.24+vec2(2.,13.))*.55+.45*(1.-smoothstep(-2.,2.,vRestWorld.y));
             float mould=psNoise(soil*vec2(.92,.68)+.5*psNoise(soil*.27));
             float sleeve=smoothstep(.055,.67,trail.r+(mould-.5)*.13)*uRoad;
@@ -159,6 +161,14 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             float yard=smoothstep(.04,.96,trail.b+(mould-.5)*.24)*uRoad;
             local=mix(vColor*(.71+.23*mould),earth,max(sleeve,yard));
             local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
+            float contact=trail.a;
+            local=mix(local,local*vec3(.38,.46,.43),smoothstep(.04,.85,contact));
+            // Shallow runs of standing water follow a worn shoulder. The dry
+            // islands split them where the tread crosses a rise.
+            float worn=abs(trail.r-.54+(mould-.5)*.23);
+            float basin=smoothstep(.43,.73,hollow)*smoothstep(.34,.65,mould);
+            float water=(1.-smoothstep(.025,.16,worn))*basin*uRoad*(1.-yard);
+            local=mix(local,vec3(.046,.062,.067)*(.68+.52*moon),water*.88);
             // Folded leaves gather at the edges of worn earth. Scatter around the cell
             // centre and rotate each one, leaving uninterrupted pockets of damp soil.
             vec2 grid=soil*3.2,cell=floor(grid);
@@ -167,13 +177,12 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
               (fract(grid)-.5-.31*(vec2(psHash(cell+11.),psHash(cell+21.))-.5));
             float form=abs(q.y+.21*q.x*q.x)*2.4+abs(q.x)*(.86+.38*q.x);
             float aa=max(.011,fwidth(form));
-            float leaf=(1.-smoothstep(.26-aa,.26+aa,form))*smoothstep(.67,.82,seed)
+            float leaf=(1.-smoothstep(.26-aa,.26+aa,form))*smoothstep(.69-contact*.26,.85-contact*.23,seed)
               *(1.-smoothstep(.14,.48,length(fwidth(grid))))*(1.-max(sleeve,yard)*.70);
             vec3 litter=mix(vec3(.073,.052,.033),vec3(.119,.09,.05),smoothstep(-aa,aa,q.y));
             local=mix(local,litter,leaf*(.56+.34*mould));
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));
           #endif
-          float moon=moonThroughWood(vRestWorld+vec3(0.,.075,0.));
           local*=mix(vec3(.51,.59,.74),vec3(1.34,1.36,1.39),moon);
           float air = (1.0 - exp(-max(length(vRestWorld - cameraPosition) - 8.0, 0.0) / 62.0)) * 0.92;
           local = mix(local, uAir, min(air, 0.88));
@@ -323,10 +332,14 @@ export class PaintedSet {
         treeMaterial=forestPaint(this.time,this.tint,'tree',family);
         woods.set(family,treeMaterial);this.materials.push(treeMaterial);
       }
+      const full=kinds.get(kind);
+      const shelter=full ? new TreeShelter(full) : undefined;
+      shelter?.stampRoots(list,mask.texture,mask.span);
       const geometries=[kind,kind+'-lod1',kind+'-lod2'].flatMap((key,tier)=>{
         const base=kinds.get(key);
         if(!base)return [];
         const crown=crownSprays(base,kind,tier);
+        shelter?.shade(crown);
         if(crown!==base)this.geometries.push(crown);
         return [crown];
       });

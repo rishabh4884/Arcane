@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
 import { trailFrame, cookingFire, yardRadius } from './journeyFrame.ts';
-import { soilSurface } from './woodlandLayout.ts';
+import { soilSurface, treePlacements } from './woodlandLayout.ts';
 import { INK } from './render/InkPaint.ts';
 import { CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
 import { LANTERN_GLSL,groveLamps,SPELL_LIGHTS } from './LanternLighting.ts';
@@ -49,8 +49,13 @@ export function trailPlants() {
         float tip=smoothstep(.03,.55,blade);
         float lit=smoothstep(-.08,.26,dot(normal,uFillDir));
         vec3 c=pigment*mix(vec3(.30,.34,.36),vec3(.74,.80,.71),.23+lit*.48+tip*.29);
-        float catchLight=openness*smoothstep(.24,.69,abs(dot(normal,uMoonDir)));
-        c*=mix(vec3(.66,.73,.82),vec3(1.20,1.19,1.10),openness);
+        // The broad faces turn into cool shade. Only the last thin portion
+        // transmits the moon when the player looks back through a blade.
+        float backlight=max(0.,dot(normalize(world-cameraPosition),uMoonDir));
+        float facing=dot(normal,uMoonDir);
+        float catchLight=openness*(smoothstep(.18,.70,facing)
+          +.29*backlight*tip*smoothstep(.18,.80,-facing));
+        c*=mix(vec3(.46,.55,.67),vec3(1.14,1.18,1.07),openness);
         c+=pigment*catchLight*tip*vec3(.37,.41,.45);
         c+=pigment*(spellIllumination(world)+vec3(1.55,.85,.27)*lanternIllumination(world,normal));
         float air=.85*(1.-exp(-max(length(world-cameraPosition)-7.,0.)/59.));
@@ -109,12 +114,15 @@ export function trailPlants() {
     const turn=rng()*Math.PI*2,scale=(.46+rng()*.67)*(.73+.27*Math.min(1,Math.abs(bank)/3.5));
     if(level.chapter===1||level.chapter===2){
       const tufts=2+Math.floor(rng()*4);
+      const verge=THREE.MathUtils.smoothstep(Math.abs(bank),1.6,3.9);
       for(let tuft=0;tuft<tufts;tuft++){
         const u=turn+tuft*2.4,len=.12+rng()*.65,sx=x+Math.cos(u)*len,sz=z+Math.sin(u)*len;
         const h=(.14+rng()*.29)*scale,paint=rng()<.4?'#839255':'#586942';
         for(let j=0;j<7;j++){
           const a=u+j*.83+rng()*.4,rx=sx+.04*Math.cos(a),rz=sz+.04*Math.sin(a);
-          leaf(rx,ground(rx,rz)-.018,rz,a,h*(.42+rng()*.95),h*(.69+rng()*.86),.013+rng()*.021,paint);
+          const bladeReach=h*(.42+rng()*.95)*(1.28-verge*.27);
+          const bladeHeight=h*(.69+rng()*.86)*(.62+.54*verge);
+          leaf(rx,ground(rx,rz)-.018,rz,a,bladeReach,bladeHeight,.013+rng()*.021,paint);
         }
       }
     }
@@ -167,6 +175,46 @@ export function trailPlants() {
         for(let k=1;k<=3;k++){
           const u=k*.21;
           leaf(x+Math.cos(a)*len*u,y+h*u,z+Math.sin(a)*len*u,a+k*2.1,.16*scale,.24*scale,.028,'#a69c87');
+        }
+      }
+    }
+  }
+  // Fallen oak and birch leaves bank against the planted wood. Curl the
+  // margins over the measured hillside so a passing camera sees their thickness.
+  const litterRandom=seededRandom(93078);
+  const leafMould=['#8c6445','#a77d4e','#73503b','#71634b','#926c43'];
+  for(const tree of treePlacements()){
+    const birch=tree.kind.startsWith('birch');
+    const pockets=birch?2:3;
+    for(let pocket=0;pocket<pockets;pocket++){
+      const azimuth=tree.yaw+pocket*2.4+.6*litterRandom();
+      const radial=tree.scale*(1.1+litterRandom()*1.2);
+      const cx=tree.x+radial*Math.cos(azimuth),cz=tree.z+radial*Math.sin(azimuth);
+      if(yardRadius(cx,cz)<1)continue;
+      const key=Math.floor(cx/16)+','+Math.floor(cz/16);
+      let patch=patches.get(key);
+      if(!patch){patch={vertices:[],colors:[]};patches.set(key,patch);}
+      vertices=patch.vertices;colors=patch.colors;
+      for(let j=0;j<9;j++){
+        const turn=azimuth+.8+litterRandom()*3,dx=Math.cos(turn),dz=Math.sin(turn);
+        const x=cx+(litterRandom()-.5)*1.15,z=cz+(litterRandom()-.5)*.87;
+        const span=(birch?.15:.19)+litterRandom()*.12, width=span*(birch?.31:.24);
+        const lift=.035+.047*litterRandom();
+        const point=(t:number,w:number,curl:number):Point=>{
+          const px=x+dx*t*span-dz*w*width,pz=z+dz*t*span+dx*w*width;
+          return [px,ground(px,pz)+.009+curl*lift,pz];
+        };
+        const toe=point(0,0,.03),crease=point(.52,0,.16),tip=point(1,.23,.76);
+        const left=point(.37,-1,.49),right=point(.46,.9,.82),lobe=point(.73,-.74,.66);
+        const color=leafMould[Math.floor(litterRandom()*leafMould.length)];
+        tri(toe,left,crease,color,.67);tri(left,lobe,crease,color,.78);
+        tri(lobe,tip,crease,color,.84);tri(toe,crease,right,color,1.07);tri(right,crease,tip,color,1.02);
+      }
+      // Young fronds grow in little groups out of the same damp pockets.
+      if(pocket===1){
+        for(let j=0;j<4;j++){
+          const a=azimuth+j*1.49,span=.20+.17*litterRandom(),h=.14+.12*litterRandom();
+          leaf(cx,ground(cx,cz)-.012,cz,a,span,h,.047,'#687c46');
         }
       }
     }

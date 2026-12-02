@@ -16,12 +16,17 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       ${wakeWindGLSL}
       #if TREE
         attribute vec2 rootGrade;
+        attribute float woodShelter;
+        varying float vCover;
         ${seatRootsGLSL}
       #endif
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW;
       varying float vLeaf;
       uniform float uTime;
       void main() {
+        #if TREE
+          vCover=woodShelter;
+        #endif
         vModel = position;
         vColor = color.rgb;
         #ifdef USE_COLOR_ALPHA
@@ -64,6 +69,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: /* glsl */`
+      #if TREE
+        varying float vCover;
+      #endif
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uLitColor; uniform vec3 uMidColor;
       uniform vec3 uShadeColor; uniform vec3 uRimColor; uniform vec3 uAir; uniform vec3 uTint;
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW; varying float vLeaf;
@@ -152,6 +160,12 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         col = mix(col, base * uLitColor + uRimColor * 0.055, rim * 0.35);
         float moon=moonThroughWood(vWorld+n*.12);
         col*=mix(vec3(.52,.61,.74),vec3(1.0),moon);
+        #if TREE
+          float pocket=vCover*(.30+.70*(1.-moon))*mix(.78,1.,1.-shelf);
+          col*=mix(vec3(1.),vec3(.44,.55,.67),pocket);
+          float edgeLight=(1.-vCover)*moon*max(0.,dot(n,uMoonDir));
+          col+=base*edgeLight*mix(vec3(.16,.16,.17),vec3(.25,.32,.16),leaf);
+        #endif
         float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld) * 1.2;
