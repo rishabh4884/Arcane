@@ -775,7 +775,7 @@ export class World {
     const banks=clearGround.filter(p=>Math.abs(p.z-site.z)>2.25 || Math.abs(p.x-site.x)>8.5);
     const targets=this.encounter.secretQuarry(kind==='darshil',banks,site);
     const secret = new ForestSecret(kind,site,targets,{
-      eye:this.camera.position.clone(),mist:this.mist, particles:this.particles, shake:n=>this.shake(n),
+      eye:this.camera.position.clone(),obstacles:this.environment.obstacles,mist:this.mist, particles:this.particles, shake:n=>this.shake(n),
       light:(p,c,n,t,r)=>this.flashLight(p,c,n,t,r),
       sound:voice=>this.events.emit({type:'forest-voice',voice}),
     },kind==='rishabh'?(this.meteorStone ??= prepareMeteorStone()):undefined);
@@ -1418,7 +1418,7 @@ export class World {
     fracture.value.z=0;
     const field = !this.ambient && !this.cinematic && !!this.encounter.currentLevel;
     for (const secret of this.secrets.values()) {
-      secret.group.visible = (!this.cinematic || !!this.cinematic.field) && !this.ambient && (!!this.roadLevel || field);
+      secret.setVisible((!this.cinematic || !!this.cinematic.field) && !this.ambient && (!!this.roadLevel || field));
       if (field && !paused) secret.update(dt);
       if(secret.group.visible && secret.kind==='darshil') fracture.value.set(secret.site.x,secret.site.z,secret.aperture);
     }

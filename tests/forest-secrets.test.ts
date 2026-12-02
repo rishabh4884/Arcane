@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import type { Obstacle } from '../src/world/spatial.ts';
 import { UnderwoodHunt } from '../src/world/fx/underwoodHunt.ts';
 import { ForestSecret } from '../src/world/fx/forestSecrets.ts';
 import { prepareMeteorStone } from '../src/world/fx/crystalMeteor.ts';
@@ -7,7 +8,7 @@ import { ParticleSystem } from '../src/world/particles.ts';
 
 function forest(){
   const particles=new ParticleSystem(24);
-  return {particles,mist:particles,eye:new THREE.Vector3(0,1.8,8),shake:vi.fn(),light:vi.fn(),sound:vi.fn()};
+  return {obstacles:[] as Obstacle[],particles,mist:particles,eye:new THREE.Vector3(0,1.8,8),shake:vi.fn(),light:vi.fn(),sound:vi.fn()};
 }
 
 describe('forest secrets',()=>{
@@ -18,10 +19,16 @@ describe('forest secrets',()=>{
       const meteor=new ForestSecret('rishabh',new THREE.Vector3(i,0,0),[{position:()=>new THREE.Vector3(),take}],fx,stone);
       const soil=meteor.group.getObjectByName('Leaf mould pushed up against the fallen star')!;
       meteor.update(1.29);
+      expect(fx.obstacles).toHaveLength(0);
       expect(soil.visible).toBe(false);expect(take).toHaveBeenCalledTimes(i);
       meteor.update(.02);meteor.update(5);
       expect(soil.visible).toBe(true);expect(take).toHaveBeenCalledTimes(i+1);
-      meteor.dispose();expect(released).not.toHaveBeenCalled();
+      expect(fx.obstacles).toHaveLength(1);
+      expect(fx.obstacles[0].radius).toBeGreaterThan(1);
+      const footprint=fx.obstacles[0];
+      meteor.setVisible(false);expect(fx.obstacles).toHaveLength(0);
+      meteor.setVisible(true);meteor.setVisible(true);expect(fx.obstacles).toEqual([footprint]);
+      meteor.dispose();expect(fx.obstacles).toHaveLength(0);expect(released).not.toHaveBeenCalled();
     }
     expect(fx.sound.mock.calls.flat()).toEqual(['descent','impact','descent','impact']);
     stone.dispose();expect(released).toHaveBeenCalledTimes(1);fx.particles.dispose();

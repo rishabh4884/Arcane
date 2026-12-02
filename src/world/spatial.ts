@@ -13,7 +13,7 @@ export function aimAssistRadius(distance: number): number {
 export const EYE_HEIGHT = 1.85;
 export const SPAWN = { x: 0, z: 17 };
 export const GUARDIAN = { x: 0, z: -12 };
-export interface Obstacle { x: number; z: number; radius: number; height: number }
+export interface Obstacle { x: number; z: number; radius: number; height: number; detour?: boolean }
 export interface TreeSite extends Obstacle { scale: number; phase: number; tier: number }
 
 export function seededRandom(seed: number): () => number {

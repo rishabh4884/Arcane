@@ -1333,6 +1333,18 @@ export class Encounter {
     }
     for (const o of this.obstacles) {
       const ox = p.x - o.x, oz = p.z - o.z, d = Math.hypot(ox, oz), safe = o.radius + spec.radius + 1.6;
+      if(o.detour && d>.01 && d<safe+3.2){
+        // On the far face, steering straight at the caster can balance the
+        // radial repulsion forever. Walk the nearer flank to its tangent.
+        const cross=dx*oz-dz*ox, radius=o.radius+spec.radius+.35;
+        if(dx*ox+dz*oz<.1 && Math.abs(cross)<radius){
+          const side=Math.abs(cross)>.06?Math.sign(cross):(Math.sin(a.phase)>0?1:-1);
+          const outward=THREE.MathUtils.clamp((radius+.45-d)*1.6,-.42,1);
+          vx=side*oz/d+outward*ox/d;
+          vz=-side*ox/d+outward*oz/d;
+          continue;
+        }
+      }
       if (d < safe && d > 0.01) { const w = (safe - d) / safe * 2.4; vx += ox / d * w; vz += oz / d * w; const s = Math.sin(a.phase) > 0 ? 1 : -1; vx += -oz / d * w * 0.6 * s; vz += ox / d * w * 0.6 * s; }
     }
     for (const other of this.actors) {

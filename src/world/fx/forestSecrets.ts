@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { crystalMeteor, prepareMeteorStone } from './crystalMeteor.ts';
 import { PAINTED_WORLD } from '../authored.ts';
 import { UnderwoodHunt } from './underwoodHunt.ts';
-import { terrainHeight } from '../spatial.ts';
+import { terrainHeight, type Obstacle } from '../spatial.ts';
 import { disposeGroup, glowSprite } from '../vfx.ts';
 import type { ParticleSystem } from '../particles.ts';
 
@@ -10,6 +10,7 @@ type Secret = 'rishabh' | 'darshil';
 export interface Quarry { position(): THREE.Vector3; bitePoint?(out:THREE.Vector3):void; release?():void; take(): void }
 interface Effects {
   eye:THREE.Vector3;
+  obstacles:Obstacle[];
   mist: ParticleSystem;
   particles: ParticleSystem;
   sound(kind: 'impact' | 'howl' | 'descent' | 'split' | 'snap' | 'scrabble'): void;
@@ -49,6 +50,8 @@ export class ForestSecret {
   readonly group=new THREE.Group();
   private age=0;
   private impact=false;
+  private landingObstacle?:Obstacle;
+  private blocksPassage=false;
   private emission=0;
   private readonly privateStone;
   private readonly meteor;
@@ -133,6 +136,17 @@ export class ForestSecret {
     this.fx.sound(kind==='rishabh'?'descent':'split');
   }
   get aperture(){return this.crack?.material.uniforms.opening.value ?? 0;}
+  setVisible(visible:boolean){
+    this.group.visible=visible;
+    const obstacle=this.landingObstacle;
+    if(!obstacle || this.blocksPassage===visible)return;
+    if(visible)this.fx.obstacles.push(obstacle);
+    else{
+      const index=this.fx.obstacles.indexOf(obstacle);
+      if(index>=0)this.fx.obstacles.splice(index,1);
+    }
+    this.blocksPassage=visible;
+  }
   crossingHeight(p:THREE.Vector3){
     if(!this.crack || Math.abs(p.x-this.site.x)>7.6)return 0;
     const t=THREE.MathUtils.clamp((p.z-this.site.z+2.2)/4.4,0,1);
@@ -155,6 +169,8 @@ export class ForestSecret {
       this.glow!.material.opacity=0.08+fall*0.42+0.026*Math.sin(t*2);
       if(t>=1.3&&!this.impact){
         this.meteor!.bed.visible=true;
+        this.landingObstacle=this.meteor!.footprint();
+        this.setVisible(this.group.visible);
         this.impact=true;this.prey.forEach(q=>q.take());this.prey=[];
         this.fx.sound('impact');this.fx.shake(0.36);this.fx.light(this.site,purple,11,1.3,27);
       }
@@ -194,5 +210,5 @@ export class ForestSecret {
     }
     beast.update(t);
   }
-  dispose(){this.beast?.dispose();this.group.removeFromParent();disposeGroup(this.group);this.privateStone?.dispose();}
+  dispose(){this.setVisible(false);this.beast?.dispose();this.group.removeFromParent();disposeGroup(this.group);this.privateStone?.dispose();}
 }

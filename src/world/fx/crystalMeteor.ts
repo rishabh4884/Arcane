@@ -417,7 +417,30 @@ export function crystalMeteor(site:THREE.Vector3,yaw:number,asset:ReturnType<typ
   root.name='The star that split open';root.add(stone,wedge,crystals);
   stone.add(oreContour(asset.shell,1.05));wedge.add(oreContour(asset.shard,1.05));
   crystals.add(oreContour(asset.mineral,.60));
-  return {root,tips:asset.tips,vapour,chips,bed:impactBed(site,yaw),settle(seconds:number){
+  return {root,tips:asset.tips,vapour,chips,bed:impactBed(site,yaw),
+    footprint(){
+      // Bound both halves at impact and at rest. Exclude the ground paint, chips,
+      // vapour and glow sprite, whose bounds extend well beyond the solid stone.
+      const rest=root.matrixWorld.clone().multiply(slip);
+      const samples=[[asset.shell,root.matrixWorld],[asset.shard,root.matrixWorld],
+        [asset.shard,rest],[asset.mineral,root.matrixWorld]] as const;
+      const point=new THREE.Vector3(),bounds=new THREE.Box3();
+      for(const [geometry,matrix] of samples){
+        const p=geometry.getAttribute('position');
+        for(let i=0;i<p.count;i++)bounds.expandByPoint(point.fromBufferAttribute(p,i).applyMatrix4(matrix));
+      }
+      const centre=bounds.getCenter(new THREE.Vector3());
+      let radiusSq=0;
+      for(const [geometry,matrix] of samples){
+        const p=geometry.getAttribute('position');
+        for(let i=0;i<p.count;i++){
+          point.fromBufferAttribute(p,i).applyMatrix4(matrix);
+          radiusSq=Math.max(radiusSq,(point.x-centre.x)**2+(point.z-centre.z)**2);
+        }
+      }
+      return {detour:true,x:centre.x,z:centre.z,radius:Math.sqrt(radiusSq),height:bounds.max.y-terrainHeight(centre.x,centre.z)};
+    },
+    settle(seconds:number){
     const split=smooth(seconds,0,.29);
     wedge.position.copy(shift).multiplyScalar(split);wedge.quaternion.slerpQuaternions(identity,tilt,split);
     root.updateWorldMatrix(true,true);
