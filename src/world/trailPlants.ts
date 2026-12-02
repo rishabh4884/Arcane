@@ -1,3 +1,4 @@
+import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
 import { trailFrame, cookingFire, yardRadius } from './journeyFrame.ts';
@@ -13,9 +14,9 @@ import { wakeWind, wakeWindGLSL } from './fx/wakeWind.ts';
 type Point = readonly [number,number,number];
 
 /** Understory follows the banks of the walk, so looking back shows the plants just passed. */
-export function trailPlants() {
+export function trailPlants(time:{value:number}) {
   const group=new THREE.Group();
-  const time={value:0},ground=PAINTED_WORLD?soilSurface:terrainHeight;
+  const ground=PAINTED_WORLD?soilSurface:terrainHeight;
   const material=new THREE.ShaderMaterial({vertexColors:true,side:THREE.DoubleSide,
     uniforms:{...INK,...canopyLight,...SPELL_LIGHTS,uLanterns:groveLamps,uWakeWind:wakeWind,
       time,uAir:FIGURE_LIGHT.uAir},
@@ -25,12 +26,13 @@ export function trailPlants() {
       varying vec3 pigment,world,n;
       varying float blade;
       ${wakeWindGLSL}
+      ${woodlandWindGLSL}
       void main(){
         vec2 field=position.xz;
         float phase=dot(field,vec2(.25,.19));
-        float gust=.57*sin(time*.71-phase)+.28*sin(time*1.15-phase*1.79);
+        float gust=woodlandWind(field,time);
         float tip=shootHeight*shootHeight/(.55+shootHeight);
-        float sway=(gust+.23*sin(time*2.12-phase*1.43-shootHeight*2.4))*tip;
+        float sway=gust*(1.15+.23*sin(time*2.12-phase*1.43-shootHeight*2.4))*tip;
         vec2 shove=rootShock(field);
         world=position+vec3(.125*sway,0.,.071*sway);
         world.xz+=shove*shootHeight*.84;world.y-=length(shove)*shootHeight*.44;
@@ -230,5 +232,5 @@ export function trailPlants() {
     group.add(new THREE.Mesh(geom,material));
   }
   group.name='Trail understory';group.visible=false;
-  return Object.assign(group,{advance:(dt:number)=>{time.value+=dt;}});
+  return group;
 }

@@ -301,6 +301,7 @@ export class World {
     this.moonCatcher = moon.find((o) => o.name === 'Moon shadow catcher') ?? null;
     this.scene.add(...moon);
     this.regions = new Regions(this.environment, this.particles, this.mist);
+    this.understory=trailPlants(this.environment.time);
     this.scene.add(this.regions.group,this.tread,this.understory);
     // A fixed pool of spell lights: adding or removing lights would recompile every lit shader.
     for (let i = 0; i < LIGHT_POOL; i++) {
@@ -789,7 +790,7 @@ export class World {
     this.tread.visible=visible&&!this.environment.hasPaintedGround;
   }
   private readonly tread=trailTread();
-  private readonly understory=trailPlants();
+  private readonly understory: ReturnType<typeof trailPlants>;
   private roadNow=0;
   private roadGoal=0;
   private roadEnd=0;
@@ -1411,7 +1412,6 @@ export class World {
     const stillness = 1 - this.hush * 0.93;
     if(this.tread.visible&&this.environment.hasPaintedGround)this.tread.visible=false;
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
-    if(this.understory.visible&&!this.reducedMotion.matches)this.understory.advance(dt*stillness);
     hearth.value.w=0;
     this.regions.update(dt * stillness);
     for(const landmark of this.landmarks.values()) if(landmark.group.visible) landmark.update(dt*stillness);

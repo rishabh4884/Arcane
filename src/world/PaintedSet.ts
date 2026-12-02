@@ -241,7 +241,6 @@ export class PaintedSet {
   private readonly slots = slotUniforms();
   /** A region not yet painted borrows this painting, retinted. */
   private readonly tint = { value: new THREE.Color(1, 1, 1) };
-  private readonly time = { value: 0 };
   private readonly shots = new Map<string, Painting>();
   private shotScript: string | null = null;
   private shotGeneration = 0;
@@ -258,18 +257,19 @@ export class PaintedSet {
   private releaseCanopy?:()=>void;
   private disposed = false;
   private readonly barkPaints: THREE.Texture[] = [];
+  private readonly crownPaints=new Map<string,THREE.Texture>();
 
-  private constructor(private readonly name: string, private readonly gameplay: Painting) { this.group.name = 'Painted set'; }
+  private constructor(private readonly name: string, private readonly gameplay: Painting, private readonly time: {value:number}) { this.group.name = 'Painted set'; }
 
   /** Load a painted set by name, or null if it has not been built. */
-  static async load(name: string, renderer:THREE.WebGLRenderer): Promise<PaintedSet | null> {
+  static async load(name: string, renderer:THREE.WebGLRenderer,time:{value:number}): Promise<PaintedSet | null> {
     try {
       const [painting, proxies, manifest] = await Promise.all([
         loadPainting(`${BASE}${name}`, name),
         new GLTFLoader().loadAsync(`${BASE}${name}/proxies.glb`),
         fetch(`${BASE}${name}/shots.json`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
       ]);
-      const set = new PaintedSet(name, painting);
+      const set = new PaintedSet(name, painting,time);
       set.manifest = Array.isArray(manifest) ? manifest : [];
       set.build(proxies.scene);
       set.releaseCanopy=paintCanopyLight(renderer,set.group);
@@ -342,13 +342,23 @@ export class PaintedSet {
           treeMaterial.uniforms.uHasBark.value=1;
         });
       }
+      if(family==='birch'||family==='oak'){
+        let paint=this.crownPaints.get(family);
+        if(!paint){
+          paint=new THREE.TextureLoader().load(`${BASE}${this.name}/${family}-crown.webp`);
+          paint.wrapS=paint.wrapT=THREE.RepeatWrapping;
+          paint.anisotropy=4;
+          this.crownPaints.set(family,paint);
+        }
+        treeMaterial.uniforms.uCrown.value=paint;
+      }
       const full=kinds.get(kind);
       const shelter=full ? new TreeShelter(full) : undefined;
       shelter?.stampRoots(list,mask.texture,mask.span);
       const geometries=[kind,kind+'-lod1',kind+'-lod2'].flatMap((key,tier)=>{
         const base=kinds.get(key);
         if(!base)return [];
-        const crown=crownSprays(base,kind,tier);
+        const crown=crownSprays(base,kind,tier,full);
         shelter?.shade(crown);
         if(crown!==base)this.geometries.push(crown);
         return [crown];
@@ -453,8 +463,7 @@ export class PaintedSet {
     if (this.slotB === this.gameplay) this.slots.tPaintB.value = paint;
   }
 
-  update(dt: number, camera?: THREE.PerspectiveCamera): void {
-    this.time.value += dt;
+  update(camera?: THREE.PerspectiveCamera): void {
     if (camera) for (const trees of this.treeDetail) trees.update(camera.position.x,camera.position.z);
     if (!camera || !this.shots.size) {
       if (this.slotA !== this.gameplay || this.slots.uMix.value !== 0) this.assign(this.gameplay, this.gameplay, 0);
@@ -479,6 +488,7 @@ export class PaintedSet {
     this.releaseShots();
     this.releaseCanopy?.();
     for(const texture of this.barkPaints)texture.dispose();
+    for(const texture of this.crownPaints.values())texture.dispose();
     this.slots.tTread.value?.dispose();
     for (const trees of this.treeDetail) trees.dispose();
     for (const m of this.materials) m.dispose();

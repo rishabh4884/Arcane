@@ -21,6 +21,12 @@ The two oaks, birch and standing snag each have a painted relief map registered 
 
 In an actual wave transition, the meteor impact registered its settled footprint, and all three following goblins went around it. The head-on approach needed a tangent detour after a simple collision stop left the actor standing at the face. Repeated summons, visibility and removal are covered by a regression test.
 
+### Outer boughs and wind
+
+The close treetop camera showed smooth green domes behind the leaf tips. Replacing the tips alone left those domes visible from the reverse side. Broad overlapping painted sprays now wrap the solid masses. Oak leaves have rounded lobes and rolled midribs. Birch leaves hang more steeply from tapering stems. At medium distance the same buds grow simpler leaves. Grass, supporting wood and leaves share one travelling gust, with the greatest delay and deflection at the free end. The environment clock holds still for reduced motion.
+
+Six matched canopy views and a sixteen-second camera move cover the ground, an oak opening and the outer birch sprays. A separate walk measured 16.7 ms at the 95th percentile on the local desktop. The repeated pale ground colonies remain visible on the return walk.
+
 Baseline reviewed on 30 November 2026 at 5183285. The primary reference is the mature, painted woodland episode in the art bible. The clean color masses on the cast are part of that reference.
 
 ## Coverage

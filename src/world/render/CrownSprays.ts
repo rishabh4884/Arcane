@@ -2,63 +2,109 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seededRandom } from '../spatial.ts';
 
-/** Fold small sprays over the lower edge of the actual painted crown. Sample its
- * surface, pigment and normal so their stems disappear into supporting leaf masses. */
-export function crownSprays(source:THREE.BufferGeometry,kind:string,tier:number) {
-  const pos=source.getAttribute('position'),norm=source.getAttribute('normal'),paint=source.getAttribute('color');
-  if(!paint||paint.itemSize!==4||tier>1||kind.includes('snag'))return source;
-  const birch=kind.includes('birch'),random=seededRandom(birch?401:kind.includes('_a')?733:137);
+const up = new THREE.Vector3(0, 1, 0);
+const oakMargin = [[.17,.43],[.32,.87],[.41,.60],[.56,1],[.67,.66],[.79,.84],[.90,.48]];
+const birchMargin = [[.16,.86],[.31,1],[.39,.78],[.53,.85],[.71,.49],[.83,.32]];
+const distantMargin = [[.22,.71],[.49,1],[.74,.66]];
+
+/** Fold three-dimensional sprays out of the sculpted crown. Near and middle
+ * trees grow their branchlets from the same buds, with fewer lobes at distance. */
+export function crownSprays(source: THREE.BufferGeometry, kind: string, tier: number, buds=source) {
+  source.setAttribute('sprayFlex',new THREE.Uint8BufferAttribute(new Uint8Array(source.getAttribute('position').count),1,true));
+  const pos=buds.getAttribute('position'), norm=buds.getAttribute('normal'), paint=buds.getAttribute('color');
+  if(!paint || paint.itemSize!==4 || tier>1 || kind.includes('snag')) return source;
+  const birch=kind.startsWith('birch'), random=seededRandom(birch?401:kind.endsWith('_a')?733:137);
   const candidates:number[]=[];
-  for(let i=0;i<pos.count;i++)if(paint.getW(i)>.85&&norm.getY(i)<.42&&norm.getY(i)>-.86)candidates.push(i);
+  for(let i=0;i<pos.count;i++)
+    if(paint.getW(i)>.85 && norm.getY(i)<.61 && norm.getY(i)>-.85) candidates.push(i);
   if(!candidates.length)return source;
-  const coords:number[]=[],colors:number[]=[],index:number[]=[];
-  const locations:THREE.Vector3[]=[],up=new THREE.Vector3(0,1,0),side=new THREE.Vector3();
-  const vertex=(p:THREE.Vector3,c:THREE.Color,leaf:boolean)=>{
-    coords.push(p.x,p.y,p.z);colors.push(c.r,c.g,c.b,leaf?1:0);return coords.length/3-1;
+
+  const points:number[]=[], colors:number[]=[], flex:number[]=[], indices:number[]=[];
+  const locations:THREE.Vector3[]=[];
+  const twigColor=new THREE.Color(birch?'#6c6251':'#5e5140');
+  const leafColor=new THREE.Color(birch?'#798349':'#627449');
+  const put=(p:THREE.Vector3,c:THREE.Color,value:number,weight:number,leaf=true)=>{
+    points.push(p.x,p.y,p.z);
+    colors.push(c.r*value,c.g*value,c.b*value,leaf ? .82 : 0);
+    flex.push(Math.round(weight*255));
+    return points.length/3-1;
   };
-  const triangle=(a:number,b:number,c:number)=>index.push(a,b,c);
-  for(let attempt=0;attempt<650&&locations.length<(tier?32:88);attempt++){
-    const i=candidates[Math.floor(random()*candidates.length)];
-    const start=new THREE.Vector3().fromBufferAttribute(pos,i);
-    if(locations.some(p=>p.distanceToSquared(start)<.48))continue;
-    locations.push(start);
-    const normal=new THREE.Vector3().fromBufferAttribute(norm,i);
+  const limit=tier?30:(birch?69:76);
+  for(let attempt=0;attempt<700 && locations.length<limit;attempt++){
+    const idx=candidates[Math.floor(random()*candidates.length)];
+    const surface=new THREE.Vector3().fromBufferAttribute(pos,idx);
+    if(locations.some(p=>p.distanceToSquared(surface)<.52))continue;
+    locations.push(surface);
+    const normal=new THREE.Vector3().fromBufferAttribute(norm,idx);
     const outward=normal.clone().setY(0).normalize();
-    side.crossVectors(up,outward).normalize();
-    start.addScaledVector(normal,-.11);
-    const twig=outward.multiplyScalar(.37+random()*.39).addScaledVector(side,.32*(random()-.5));
-    twig.y=birch?-.58-random()*.25:-.11-random()*.26;
-    const bark=new THREE.Color('#584c39'),leaf=new THREE.Color().fromBufferAttribute(paint,i);
-    leaf.lerp(new THREE.Color(birch?'#708149':'#5d7046'),.58);
-    const petiole=vertex(start.clone().addScaledVector(side,-.021),bark,false);
-    vertex(start.clone().addScaledVector(side,.021),bark,false);
-    vertex(start.clone().add(twig),bark,true);triangle(petiole,petiole+1,petiole+2);
-    for(let j=1;j<=6;j++){
-      const t=j/7,root=start.clone().addScaledVector(twig,t);
-      const dir=twig.clone().multiplyScalar(.61-t*.27).addScaledVector(side,(j%2?1:-1)*(.23+.15*random()));
-      dir.y-=.105;
-      const width=new THREE.Vector3().crossVectors(dir,up).normalize().multiplyScalar((birch?.095:.126)*(1.2-t*.38));
-      const mid=root.clone().addScaledVector(dir,.55),rise=mid.clone().addScaledVector(up,.048);
-      const face=leaf.clone().multiplyScalar(.94+.24*random()),shade=face.clone().multiplyScalar(.69);
-      const k=vertex(root,shade,true);
-      vertex(mid.clone().sub(width),shade,true);vertex(rise,face,true);
-      vertex(mid.clone().add(width),face,true);vertex(root.clone().add(dir),face,true);
-      // Duplicate back faces with their own normals; both sides remain visible from below.
-      index.push(k,k+1,k+2,k,k+2,k+3,k+1,k+4,k+2,k+2,k+4,k+3);
+    const side=new THREE.Vector3().crossVectors(outward,up);
+    const bud=surface.clone().addScaledVector(normal,-.19);
+    const reach=(birch?.32:.47)+random()*.32, drop=(birch?.64:.20)+random()*.24;
+    const curl=(random()-.5)*.44;
+    const stem=(t:number)=>bud.clone().addScaledVector(outward,reach*t*(1.23-.23*t))
+      .addScaledVector(side,curl*t*t).addScaledVector(up,(.17-.17*t-drop*t)*t);
+    const skin=new THREE.Color().fromBufferAttribute(paint,idx).lerp(leafColor,.57);
+    let previous=-1;
+    // A tapering woody axis bends under the leaves. Its foot is buried in the crown.
+    for(const t of [0,.37,.68,1]){
+      const center=stem(t),radius=(1.08-t)*(birch?.019:.026);
+      const row=put(center.clone().addScaledVector(side,radius),twigColor,1,t*.55,false);
+      put(center.clone().addScaledVector(up,radius),twigColor,1.1,t*.55,false);
+      put(center.clone().addScaledVector(side,-radius),twigColor,.73,t*.55,false);
+      if(previous>=0)for(let j=0;j<3;j++){
+        const k=(j+1)%3;
+        indices.push(previous+j,row+j,previous+k,previous+k,row+j,row+k);
+      }
+      previous=row;
+    }
+    const blades=birch?6:5;
+    for(let j=0;j<blades;j++){
+      const t=.21+.77*j/(blades-1), hand=j%2?1:-1;
+      const root=stem(t), size=(.82+.39*random())*(1.14-t*.33);
+      const direction=outward.clone().multiplyScalar((birch?.13:.25)*size)
+        .addScaledVector(side,hand*(birch?.21:.32)*size).addScaledVector(up,-(birch?.38:.17)*size);
+      const breadth=new THREE.Vector3().crossVectors(up,direction).normalize()
+        .addScaledVector(up,hand*(.19+.34*random())).normalize().multiplyScalar((birch?.115:.15)*size);
+      const bend=(random()-.5)*.58, value=(.87+.24*random())*(j<2?.92:1);
+      const firstFace=indices.length, firstVertex=points.length/3;
+      const heel=put(root,skin,.63*value,t*.55);
+      const margin=tier?distantMargin:(birch?birchMargin:oakMargin);
+      let last=-1;
+      for(const [along,span] of margin){
+        const arch=Math.sin(Math.PI*along);
+        const mid=root.clone().addScaledVector(direction,along)
+          .addScaledVector(up,arch*size*(birch?.044:.086)).addScaledVector(breadth,bend*along*along);
+        const width=span*(1+.08*hand*along),fold=arch*size*.041;
+        const flexion=t*.55+along*.45;
+        const row=put(mid.clone().addScaledVector(breadth,-width).addScaledVector(up,-fold),skin,.78*value,flexion);
+        put(mid,skin,(1.01+.10*along)*value,flexion);
+        put(mid.clone().addScaledVector(breadth,width*(1.-.12*arch)).addScaledVector(up,-.55*fold),skin,.92*value,flexion);
+        if(last<0)indices.push(heel,row,row+1,heel,row+1,row+2);
+        else indices.push(last,row,last+1,last+1,row,row+1,last+1,row+1,last+2,last+2,row+1,row+2);
+        last=row;
+      }
+      const tip=put(root.clone().add(direction).addScaledVector(breadth,bend),skin,1.05*value,t*.55+.45);
+      indices.push(last,tip,last+1,last+1,tip,last+2);
+      // Separate the two thin faces so normals and the cooler underside survive a low camera.
+      const count=tip+1-firstVertex, endFace=indices.length;
+      for(let i=firstVertex;i<=tip;i++){
+        points.push(points[i*3],points[i*3+1],points[i*3+2]);
+        flex.push(flex[i]);
+        colors.push(colors[i*4]*.76,colors[i*4+1]*.85,colors[i*4+2]*1.02,.82);
+      }
+      for(let k=firstFace;k<endFace;k+=3)indices.push(indices[k]+count,indices[k+2]+count,indices[k+1]+count);
     }
   }
-  const top=index.length;
-  // Duplicating the vertices keeps normal generation on the two sides independent.
-  const n=coords.length/3;
-  coords.push(...coords.slice());colors.push(...colors.slice());
-  for(let i=0;i<top;i+=3)index.push(index[i]+n,index[i+2]+n,index[i+1]+n);
   const sprays=new THREE.BufferGeometry();
-  sprays.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));sprays.setIndex(index);
+  sprays.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  sprays.setAttribute('sprayFlex',new THREE.Uint8BufferAttribute(flex,1,true));
+  sprays.setIndex(indices);
   sprays.computeVertexNormals();
-  const attribute=source.getAttribute('color');
-  const rgba=new THREE.BufferAttribute(new (attribute.array.constructor as Uint16ArrayConstructor)(colors.length),4,attribute.normalized);
-  for(let j=0;j<colors.length;j+=4)rgba.setXYZW(j/4,colors[j],colors[j+1],colors[j+2],colors[j+3]);
+  const reference=source.getAttribute('color');
+  const rgba=new THREE.BufferAttribute(new (reference.array.constructor as Uint16ArrayConstructor)(colors.length),4,reference.normalized);
+  for(let i=0;i<colors.length;i+=4)rgba.setXYZW(i/4,colors[i],colors[i+1],colors[i+2],colors[i+3]);
   sprays.setAttribute('color',rgba);
-  const result=mergeGeometries([source,sprays]);sprays.dispose();
-  return result??source;
+  const merged=mergeGeometries([source,sprays]);
+  sprays.dispose();
+  return merged??source;
 }

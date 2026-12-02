@@ -1,3 +1,4 @@
+import { woodlandWindGLSL } from './woodlandWind.ts';
 import { CANOPY_LIGHT_GLSL, canopyLight, seatRootsGLSL } from './CanopyLight.ts';
 import * as THREE from 'three';
 import { INK, INK_NOISE } from './InkPaint.ts';
@@ -11,13 +12,15 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
   return new THREE.ShaderMaterial({
     name: 'Surface-painted forest', vertexColors: true,
     defines: { BIRCH:family==='birch'?1:0, SNAG:family==='snag'?1:0, TREE: surface === 'tree' ? 1 : 0, STONE: surface === 'stone' ? 1 : 0, LUMINOUS: surface === 'glow' ? 1 : 0 },
-    uniforms: {uBark:{value:null},uBole:{value:new THREE.Vector3(0,0,1)},uHasBark:{value:0},...INK, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
+    uniforms: {uCrown:{value:null},uBark:{value:null},uBole:{value:new THREE.Vector3(0,0,1)},uHasBark:{value:0},...INK, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
     vertexShader: /* glsl */`
       ${wakeWindGLSL}
+      ${woodlandWindGLSL}
       #if TREE
         attribute vec2 rootGrade;
-        attribute float woodShelter;
+        attribute float woodShelter,sprayFlex;
         varying float vCover;
+        varying vec3 vWoodNormal;
         ${seatRootsGLSL}
       #endif
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW;
@@ -26,6 +29,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       void main() {
         #if TREE
           vCover=woodShelter;
+          vWoodNormal=normal;
         #endif
         vModel = position;
         vColor = color.rgb;
@@ -58,11 +62,12 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         #endif
         #if TREE
           float h = max(position.y - 3.0, 0.0);
-          float phase = world.x * 0.09 + world.z * 0.07;
-          float gust = sin(uTime * 0.67 + phase) * 0.7 + sin(uTime * 1.11 + phase * 1.8) * 0.3;
-          float twig=sin(uTime*1.09+phase*.9-h*.69+position.x*.85);
-          world.xz+=vec2(.029,.016)*vLeaf*(gust*.48+twig*.52)*smoothstep(3.,8.,position.y);
-          world.xz += vec2(gust, sin(uTime * 0.51 + phase)) * h * h * 0.0009;
+          float gust=woodlandWind(world.xz,uTime-.045*h);
+          float tips=woodlandWind(world.xz,uTime-.045*h-.23);
+          float tremor=sin(uTime*2.26-h*.68+vModel.x*1.29);
+          world.xz+=vec2(.084,.050)*sprayFlex*tips*(1.+.35*tremor)*smoothstep(3.,8.,position.y);
+          world.xz+=vec2(1.,.60)*gust*h*h*.0016;
+          world.y-=tips*sprayFlex*.039;
         #endif
         vWorld = world.xyz;
         vNormalW = normalize(mat3(modelMatrix) * n);
@@ -71,7 +76,8 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
     fragmentShader: /* glsl */`
       #if TREE
         varying float vCover;
-        uniform sampler2D uBark;
+        varying vec3 vWoodNormal;
+        uniform sampler2D uBark,uCrown;
         uniform vec3 uBole;
         uniform float uHasBark;
       #endif
@@ -108,6 +114,23 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
             base*=1.-.72*cut;
             base+=bank*(base*vec3(.74,.58,.45)+vec3(.041,.033,.026));
             float relief=bank*.017-cut*.013;
+          #endif
+          #if !SNAG
+            if(vLeaf>.93){
+              // Wrap the sprays around the mass: fronts face out, the top
+              // catches the moon and the tucked lower faces share a cool wash.
+              vec3 blend=pow(abs(normalize(vWoodNormal)),vec3(6.));
+              blend/=max(.0001,blend.x+blend.y+blend.z);
+              vec3 p=vModel*.24;
+              vec2 sweep=.061*vec2(sin(p.y*2.8+p.z),cos(p.x*2.3-p.y));
+              vec3 layers=blend.x*texture2D(uCrown,p.zy+sweep).rgb
+                        +blend.y*texture2D(uCrown,p.xz+sweep+.37).rgb
+                        +blend.z*texture2D(uCrown,p.xy+sweep+.71).rgb;
+              float visible=smoothstep(.08,.21,layers.b)*(1.-smoothstep(32.,64.,dist));
+              base*=1.+visible*(layers.g*.97-layers.r*.87-.11);
+              base+=visible*layers.g*layers.g*vec3(.032,.045,.012);
+              relief+=visible*(layers.b-.40)*.082;
+            }
           #endif
           // Turn the lifted bank toward local moon and spell light. Screen
           // derivatives recover the tangent directions on an instanced, sloping root.

@@ -30,7 +30,7 @@ export class ForestEnvironment {
   private readonly art = new ArtResources();
   private readonly illustration = new Illustration();
   private readonly random = seededRandom(94187);
-  private readonly time = { value: 0 };
+  readonly time = { value: 0 };
   private readonly motion = { value: 1 };
   private readonly dummy = new THREE.Object3D();
   private readonly cutouts: Cutout[] = [];
@@ -130,7 +130,7 @@ export class ForestEnvironment {
     const gate = gateSite();
     for (const side of [-1, 1]) this.obstacles.push({ x: gate.x + Math.cos(gate.yaw) * gate.span * side, z: gate.z - Math.sin(gate.yaw) * gate.span * side, radius: 0.75, height: 6.5 });
     const added = this.obstacles.length - start;
-    void PaintedSet.load(name,this.renderer).then((set) => {
+    void PaintedSet.load(name,this.renderer,this.time).then((set) => {
       if (this.disposed) { set?.dispose(); return; }
       if (!set) { this.obstacles.splice(start, added); this.makeCarpet(); this.makeTrees(); this.makeRocks(); return; }
       this.painted = set;
@@ -347,6 +347,6 @@ export class ForestEnvironment {
     let nearest=intersectTerrain(ray,range);
     for(const obstacle of this.obstacles){const d=intersectObstacle(ray,obstacle,nearest??range);if(d!==null&&(nearest===null||d<nearest))nearest=d;}return nearest;
   }
-  update(dt:number,camera:THREE.Camera,reducedMotion:boolean):void {this.motion.value=reducedMotion?0:1;if(!reducedMotion)this.time.value+=dt;this.sky.position.copy(camera.position);this.lantern.update(dt,reducedMotion);this.grass?.update(dt,camera,reducedMotion);this.painted?.update(reducedMotion?0:dt,camera as THREE.PerspectiveCamera);this.fog.update(dt,camera,reducedMotion);}
+  update(dt:number,camera:THREE.Camera,reducedMotion:boolean):void {this.motion.value=reducedMotion?0:1;if(!reducedMotion)this.time.value+=dt;this.sky.position.copy(camera.position);this.lantern.update(dt,reducedMotion);this.grass?.update(dt,camera,reducedMotion);this.painted?.update(camera as THREE.PerspectiveCamera);this.fog.update(dt,camera,reducedMotion);}
   dispose():void {if(this.disposed)return;this.disposed=true;this.woodland?.dispose();this.painted?.dispose();this.lantern.dispose();this.fog.dispose();this.grass?.dispose();this.mist?.dispose();this.wisps.dispose();this.shafts.dispose();this.watchers.dispose();this.scene.remove(this.group);this.art.dispose();this.illustration.dispose();}
 }
