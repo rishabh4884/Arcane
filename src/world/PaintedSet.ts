@@ -44,7 +44,7 @@ function slotUniforms() {
   return {
     tPaintA: { value: null as THREE.Texture | null }, tDepthA: { value: null as THREE.Texture | null }, uPaintVPA: { value: new THREE.Matrix4() }, uPaintCamA: { value: new THREE.Vector3() },
     tPaintB: { value: null as THREE.Texture | null }, tDepthB: { value: null as THREE.Texture | null }, uPaintVPB: { value: new THREE.Matrix4() }, uPaintCamB: { value: new THREE.Vector3() },
-    tTread:{value:null as THREE.Texture|null},uRoad:{value:0},uTrailSpan:{value:1},
+    tSward:{value:null as THREE.Texture|null},tTread:{value:null as THREE.Texture|null},uRoad:{value:0},uTrailSpan:{value:1},
     uMix: { value: 0 }, uDepthMax: { value: 400 }, uShotGround: { value: 0 },
   };
 }
@@ -83,7 +83,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
     fragmentShader: /* glsl */`
       uniform sampler2D tPaintA; uniform sampler2D tDepthA; uniform mat4 uPaintVPA; uniform vec3 uPaintCamA;
       uniform sampler2D tPaintB; uniform sampler2D tDepthB; uniform mat4 uPaintVPB; uniform vec3 uPaintCamB;
-      uniform sampler2D tTread; uniform float uRoad,uTrailSpan;
+      uniform sampler2D tTread,tSward; uniform float uRoad,uTrailSpan;
       uniform float uMix; uniform float uDepthMax; uniform float uShotGround; uniform vec3 uFallback; uniform vec3 uTint; uniform float uTime;
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
@@ -170,18 +170,26 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             float basin=smoothstep(.43,.73,hollow)*smoothstep(.34,.65,mould);
             float water=(1.-smoothstep(.025,.16,worn))*basin*uRoad*(1.-yard);
             local=mix(local,vec3(.046,.062,.067)*(.68+.52*moon),water*.88);
-            // Folded leaves gather at the edges of worn earth. Scatter around the cell
-            // centre and rotate each one, leaving uninterrupted pockets of damp soil.
-            vec2 grid=soil*3.2,cell=floor(grid);
-            float seed=psHash(cell+3.),angle=6.28*psHash(cell+7.);
+            // Blades spring from the shaded thatch of their own stand. Keep hoof-worn
+            // clay exposed where a clump borders the walking line.
+            float bed=texture2D(tSward,soil/uTrailSpan+.5).r*uRoad*(1.-.88*max(sleeve,yard));
+            local=mix(local,local*vec3(.72,.83,.72)+vec3(.005,.008,.003),bed*(.68+.22*mould));
+            // Leaf drifts follow the bank. One curled edge picks up light while the
+            // buried half shares the value of the earth, especially under a root.
+            vec2 grid=soil*3.15,cell=floor(grid);
+            float seed=psHash(cell+3.);
+            float wind=2.2+1.8*mould+dot(vNormalW.xz,vec2(-1.8,2.3));
+            float angle=wind+(psHash(cell+7.)-.5)*2.65;
             vec2 q=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*
-              (fract(grid)-.5-.31*(vec2(psHash(cell+11.),psHash(cell+21.))-.5));
-            float form=abs(q.y+.21*q.x*q.x)*2.4+abs(q.x)*(.86+.38*q.x);
-            float aa=max(.011,fwidth(form));
-            float leaf=(1.-smoothstep(.26-aa,.26+aa,form))*smoothstep(.69-contact*.26,.85-contact*.23,seed)
-              *(1.-smoothstep(.14,.48,length(fwidth(grid))))*(1.-max(sleeve,yard)*.70);
-            vec3 litter=mix(vec3(.073,.052,.033),vec3(.119,.09,.05),smoothstep(-aa,aa,q.y));
-            local=mix(local,litter,leaf*(.56+.34*mould));
+              (fract(grid)-.5-.36*(vec2(psHash(cell+11.),psHash(cell+21.))-.5));
+            float span=mix(.15,.35,psHash(cell+9.)), along=q.x/span;
+            float fold=q.y/span+.14*(along*along-.3)+.08*along;
+            float leafWidth=.27*max(0.,1.-along*along)*(.78+.22*along);
+            float edge=max(abs(along)-1.,abs(fold)-leafWidth),aa=max(.014,fwidth(edge));
+            float leaf=(1.-smoothstep(-aa,aa,edge))*smoothstep(.76-.26*contact-.17*mould,.92-.14*mould,seed);
+            leaf*=(1.-smoothstep(.13,.46,length(fwidth(grid))))*(1.-.81*max(sleeve,yard));
+            vec3 litter=mix(vec3(.077,.056,.032),vec3(.116,.084,.050),smoothstep(-.12,.21,fold));
+            local=mix(local,litter,leaf*(.32+.41*mould)*(1.-.37*bed));
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));
           #endif
           local*=mix(vec3(.51,.59,.74),vec3(1.34,1.36,1.39),moon);
@@ -262,7 +270,7 @@ export class PaintedSet {
   private constructor(private readonly name: string, private readonly gameplay: Painting, private readonly time: {value:number}) { this.group.name = 'Painted set'; }
 
   /** Load a painted set by name, or null if it has not been built. */
-  static async load(name: string, renderer:THREE.WebGLRenderer,time:{value:number}): Promise<PaintedSet | null> {
+  static async load(name: string, renderer:THREE.WebGLRenderer,time:{value:number},sward?:THREE.Texture): Promise<PaintedSet | null> {
     try {
       const [painting, proxies, manifest] = await Promise.all([
         loadPainting(`${BASE}${name}`, name),
@@ -270,6 +278,7 @@ export class PaintedSet {
         fetch(`${BASE}${name}/shots.json`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
       ]);
       const set = new PaintedSet(name, painting,time);
+      set.slots.tSward.value=sward??null;
       set.manifest = Array.isArray(manifest) ? manifest : [];
       set.build(proxies.scene);
       set.releaseCanopy=paintCanopyLight(renderer,set.group);

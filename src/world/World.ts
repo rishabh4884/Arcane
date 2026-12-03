@@ -301,7 +301,7 @@ export class World {
     this.moonCatcher = moon.find((o) => o.name === 'Moon shadow catcher') ?? null;
     this.scene.add(...moon);
     this.regions = new Regions(this.environment, this.particles, this.mist);
-    this.understory=trailPlants(this.environment.time);
+    this.understory=trailPlants(this.environment.time,this.environment.sward);
     this.scene.add(this.regions.group,this.tread,this.understory);
     // A fixed pool of spell lights: adding or removing lights would recompile every lit shader.
     for (let i = 0; i < LIGHT_POOL; i++) {

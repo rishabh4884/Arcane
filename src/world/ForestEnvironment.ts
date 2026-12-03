@@ -4,6 +4,7 @@ import { VolumetricFog } from './VolumetricFog.ts';
 import { FogWisps, GroundMist, MOON_DIRECTION, MoonShafts, Watchers } from './Atmosphere.ts';
 import { LanternGrove } from './LanternGrove.ts';
 import { illuminateIllustration } from './LanternLighting.ts';
+import { SwardBed } from './swardBed.ts';
 import { GrassField } from './GrassField.ts';
 import { ArtResources } from './storybook.ts';
 import { forestLayout, intersectObstacle, intersectTerrain, pathX, seededRandom, terrainHeight, type Obstacle } from './spatial.ts';
@@ -46,6 +47,7 @@ export class ForestEnvironment {
   readonly woodland: Woodland | null = null;
   private painted: PaintedSet | null = null;
   private readonly paintTint = new THREE.Color(1, 1, 1);
+  readonly sward=PAINTED_WORLD?new SwardBed():undefined;
   private roadVisible=false;
   setTrailVisible(visible:boolean){this.roadVisible=visible;this.painted?.setTrailVisible(visible);}
   get hasPaintedGround(){return !!this.painted;}
@@ -130,7 +132,7 @@ export class ForestEnvironment {
     const gate = gateSite();
     for (const side of [-1, 1]) this.obstacles.push({ x: gate.x + Math.cos(gate.yaw) * gate.span * side, z: gate.z - Math.sin(gate.yaw) * gate.span * side, radius: 0.75, height: 6.5 });
     const added = this.obstacles.length - start;
-    void PaintedSet.load(name,this.renderer,this.time).then((set) => {
+    void PaintedSet.load(name,this.renderer,this.time,this.sward?.texture).then((set) => {
       if (this.disposed) { set?.dispose(); return; }
       if (!set) { this.obstacles.splice(start, added); this.makeCarpet(); this.makeTrees(); this.makeRocks(); return; }
       this.painted = set;
@@ -348,5 +350,5 @@ export class ForestEnvironment {
     for(const obstacle of this.obstacles){const d=intersectObstacle(ray,obstacle,nearest??range);if(d!==null&&(nearest===null||d<nearest))nearest=d;}return nearest;
   }
   update(dt:number,camera:THREE.Camera,reducedMotion:boolean):void {this.motion.value=reducedMotion?0:1;if(!reducedMotion)this.time.value+=dt;this.sky.position.copy(camera.position);this.lantern.update(dt,reducedMotion);this.grass?.update(dt,camera,reducedMotion);this.painted?.update(camera as THREE.PerspectiveCamera);this.fog.update(dt,camera,reducedMotion);}
-  dispose():void {if(this.disposed)return;this.disposed=true;this.woodland?.dispose();this.painted?.dispose();this.lantern.dispose();this.fog.dispose();this.grass?.dispose();this.mist?.dispose();this.wisps.dispose();this.shafts.dispose();this.watchers.dispose();this.scene.remove(this.group);this.art.dispose();this.illustration.dispose();}
+  dispose():void {if(this.disposed)return;this.disposed=true;this.woodland?.dispose();this.painted?.dispose();this.sward?.texture.dispose();this.lantern.dispose();this.fog.dispose();this.grass?.dispose();this.mist?.dispose();this.wisps.dispose();this.shafts.dispose();this.watchers.dispose();this.scene.remove(this.group);this.art.dispose();this.illustration.dispose();}
 }

@@ -3,7 +3,8 @@ import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
 import { trailFrame, cookingFire, yardRadius } from './journeyFrame.ts';
-import { soilSurface, treePlacements } from './woodlandLayout.ts';
+import type { SwardBed } from './swardBed.ts';
+import { GROUND, paintedGround, soilSurface, treePlacements } from './woodlandLayout.ts';
 import { INK } from './render/InkPaint.ts';
 import { CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
 import { LANTERN_GLSL,groveLamps,SPELL_LIGHTS } from './LanternLighting.ts';
@@ -16,7 +17,7 @@ import { wakeWind, wakeWindGLSL } from './fx/wakeWind.ts';
 type Point = readonly [number,number,number];
 
 /** Understory follows the banks of the walk, so looking back shows the plants just passed. */
-export function trailPlants(time:{value:number}) {
+export function trailPlants(time:{value:number},sward?:SwardBed) {
   const group=new THREE.Group();
   const ground=PAINTED_WORLD?soilSurface:terrainHeight;
   const material=new THREE.ShaderMaterial({vertexColors:true,side:THREE.DoubleSide,
@@ -69,35 +70,75 @@ export function trailPlants(time:{value:number}) {
         gl_FragColor=vec4(mix(c,uAir,air),1.);
         #include <colorspace_fragment>
       }`});
-  const patches=new Map<string,{vertices:number[],colors:number[],fungi:FungalSite[]}>();
-  let vertices:number[]=[],colors:number[]=[];
+  const patches=new Map<string,{vertices:number[],colors:number[],indices:number[],fungi:FungalSite[]}>();
+  let vertices:number[]=[],colors:number[]=[],indices:number[]=[];
   const paint=new THREE.Color(), rng=seededRandom(834629);
   const tri=(a:Point,b:Point,c:Point,color:string,light:number)=>{
+    const i=vertices.length/3;indices.push(i,i+1,i+2);
     vertices.push(...a,...b,...c);
     paint.set(color).multiplyScalar(light*.86);
     for(let i=0;i<3;i++)colors.push(paint.r,paint.g,paint.b);
   };
-  // A folded leaf with a raised midrib and two planes of painted light.
-  const leaf=(x:number,y:number,z:number,angle:number,length:number,height:number,width:number,color:string)=>{
+  const earth=new THREE.Color(),bladePaint=new THREE.Color(),mixed=new THREE.Color();
+  const soilColors=PAINTED_WORLD?paintedGround().colors:undefined;
+  function basalColor(x:number,z:number) {
+    if(!soilColors)return earth.set('#383b2e');
+    // The painted soil is a metre grid. Carry its local pigment up the sheath.
+    const ix=Math.min(GROUND.seg,Math.max(0,Math.round(x+GROUND.size*.5)));
+    const iz=Math.min(GROUND.seg,Math.max(0,Math.round(z+GROUND.size*.5)));
+    return earth.fromArray(soilColors,(iz*(GROUND.seg+1)+ix)*3);
+  }
+  // A ribbon has two continuous turned faces and a narrow fold between them.
+  // Returning its axis lets a pinna, oat or seed spike attach to the posed stem.
+  const leaf=(x:number,y:number,z:number,angle:number,length:number,height:number,width:number,color:string,
+    droop=.16,curl=.12,ruffle=0)=>{
     const dx=Math.cos(angle),dz=Math.sin(angle);
-    const sections=width>.034&&height>.30?4:2;
-    // The centreline bends out of the sheath. Each cross-section folds toward
-    // the rib and rolls as the tip turns away from the light.
-    const row=(t:number):Point[]=>{
-      const travel=length*t*(.50+.50*t),lift=height*t*(1.38-.38*t);
-      const w=width*(.23*(1-t)+Math.sin(t*Math.PI)**.7);
-      const cx=x+dx*travel,cz=z+dz*travel,cy=y+lift;
-      return [[cx-dz*w,cy-w*(.45+.30*t),cz+dx*w],[cx,cy,cz],[cx+dz*w,cy-w*(.29-.33*t),cz-dx*w]];
+    const axis=(t:number):Point=>{
+      const travel=length*t*(.30+.70*t),side=length*curl*t*t*(1.55-.55*t);
+      return [x+dx*travel-dz*side,y+height*t*(1.60-.60*t-droop*t*t),z+dz*travel+dx*side];
     };
-    let base=row(0);
-    for(let j=1;j<=sections;j++){
-      const t=j/sections,next=row(t),tone=.65+.40*t;
-      for(let k=0;k<2;k++){
-        const value=tone*(k?.97:.76);
-        tri(base[k],next[k],base[k+1],color,value);
-        if(j!==sections)tri(base[k+1],next[k],next[k+1],color,value);
+    const sections=ruffle?8:length+height>.36?5:3;
+    const rooted=y-ground(x,z)<.045;
+    basalColor(x,z);bladePaint.set(color);
+    for(let side=0;side<2;side++){
+      const first=vertices.length/3;
+      for(let j=0;j<=sections;j++){
+        const t=j/sections,[cx,cy,cz]=axis(t);
+        const sweep=angle+curl*(.16+t*1.52);
+        const w=width*(.34+.66*Math.sin(Math.PI*t*.96)**.64)*(1-t**2.4);
+        const bank=side===0?-1:1,roll=.41+.25*bank*Math.sin(angle+1.24*t)+ruffle*Math.sin(t*13+bank);
+        const px=cx-bank*Math.sin(sweep)*w,pz=cz+bank*Math.cos(sweep)*w;
+        mixed.copy(bladePaint);
+        if(rooted)mixed.lerp(earth,.87*(1-THREE.MathUtils.smoothstep(t,0,.64)));
+        mixed.multiplyScalar((.68+.28*t)*(side===0?.88:1));
+        const edge=vertices.length/3;
+        if(j===sections){
+          vertices.push(cx,cy,cz);colors.push(mixed.r,mixed.g,mixed.b);
+          if(side===0)indices.push(edge-2,edge,edge-1);else indices.push(edge-1,edge,edge-2);
+        }else{
+          vertices.push(px,cy-w*roll,pz,cx,cy,cz);
+          colors.push(mixed.r*.94,mixed.g*.94,mixed.b*.94,mixed.r,mixed.g,mixed.b);
+          if(edge>first){
+            if(side===0)indices.push(edge-2,edge,edge-1,edge-1,edge,edge+1);
+            else indices.push(edge-1,edge,edge-2,edge+1,edge,edge-1);
+          }
+        }
       }
-      base=next;
+    }
+    return axis;
+  };
+  // A wetland spike is rounded in section. Its neck enters the supporting culm.
+  const seedSpike=(at:(t:number)=>Point,width:number,pigment:string)=>{
+    const first=vertices.length/3,sides=7;
+    for(let j=0;j<=5;j++){
+      const t=j/5,[x,y,z]=at(t),radius=width*[.27,.84,1,.97,.78,.11][j];
+      for(let k=0;k<sides;k++){
+        const a=k*2*Math.PI/sides;
+        vertices.push(x+Math.cos(a)*radius,y,z+Math.sin(a)*radius);
+        paint.set(pigment).multiplyScalar(.56+.30*t+.12*Math.cos(a+.5));
+        colors.push(paint.r,paint.g,paint.b);
+        if(j){const p=first+j*sides+k,n=first+j*sides+(k+1)%sides;indices.push(p-sides,p,n-sides,n-sides,p,n);}
+      }
     }
   };
   // A leaf caught against wood lifts at one margin. Its underside stays
@@ -130,43 +171,52 @@ export function trailPlants(time:{value:number}) {
     const y=ground(x,z)-.013;
     const key=Math.floor(x/16)+','+Math.floor(z/16);
     let patch=patches.get(key);
-    if(!patch){patch={vertices:[],colors:[],fungi:[]};patches.set(key,patch);}
-    vertices=patch.vertices;colors=patch.colors;
+    if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
+    vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
     const turn=rng()*Math.PI*2,scale=(.46+rng()*.67)*(.73+.27*Math.min(1,Math.abs(bank)/3.5));
     if(level.chapter===1||level.chapter===2){
       const tufts=2+Math.floor(rng()*4);
       const verge=THREE.MathUtils.smoothstep(Math.abs(bank),1.6,3.9);
       for(let tuft=0;tuft<tufts;tuft++){
-        const u=turn+tuft*2.4,len=.12+rng()*.65,sx=x+Math.cos(u)*len,sz=z+Math.sin(u)*len;
-        const h=(.14+rng()*.29)*scale,paint=rng()<.4?'#839255':'#586942';
+        const u=turn+tuft*2.4,len=.12+rng()*.65;
+        // Rhizomes spread along the bank. The lowest leaves are swept along the tread.
+        const flow=frame.heading+.48*Math.sin(x*.31+z*.17);
+        const sx=x+Math.sin(flow)*Math.cos(u)*len*1.65+Math.cos(flow)*Math.sin(u)*len*.43;
+        const sz=z-Math.cos(flow)*Math.cos(u)*len*1.65+Math.sin(flow)*Math.sin(u)*len*.43;
+        const h=(.14+rng()*.29)*scale,young=rng()<.4;
+        const pigment=level.chapter===2?(young?'#697951':'#505e46'):(young?'#758050':'#526244');
+        sward?.plant(sx,sz,Math.PI*.5-flow,.42+h*1.65,.27+h*.64);
         for(let j=0;j<7;j++){
-          const a=u+j*.83+rng()*.4,rx=sx+.04*Math.cos(a),rz=sz+.04*Math.sin(a);
-          const bladeReach=h*(.42+rng()*.95)*(1.28-verge*.27);
-          const bladeHeight=h*(.69+rng()*.86)*(.62+.54*verge);
-          leaf(rx,ground(rx,rz)-.018,rz,a,bladeReach,bladeHeight,.013+rng()*.021,paint);
+          const fan=(j-3)*.63+rng()*.38,azimuth=u+fan;
+          const a=azimuth+.42*Math.sin(flow-azimuth),rx=sx+.054*Math.cos(a),rz=sz+.054*Math.sin(a);
+          const reach=h*(.53+rng()*1.06)*(1.46-.35*verge);
+          const rise=h*(.65+rng()*.91)*(.60+.48*verge);
+          const w=.014+rng()*.021;
+          leaf(rx,ground(rx,rz)-.015,rz,a,reach,rise,w,pigment,.25+.20*Math.abs(fan),.21*Math.sin(azimuth+turn));
         }
       }
     }
     if(level.chapter===1){
       for(let j=0;j<(i%3===0?4:2);j++){
-        const a=turn+j*1.61,dx=Math.cos(a),dz=Math.sin(a);
-        const len=scale*(.53+rng()*.54);
-        leaf(x,y,z,a,len,.46*scale,.023,'#687747');
-        for(let k=1;k<6;k++){
-          const u=k/7, rib=(1-u)*len*.48;
-          for(const s of [-1,1])leaf(x+dx*len*u*(.5+.5*u),y+.46*scale*u*(1.38-.38*u),z+dz*len*u*(.5+.5*u),a+s*.87,rib,.10*scale,rib*.21,'#51633e');
+        const a=turn+j*1.61,span=scale*(.53+rng()*.54);
+        const stem=leaf(x,y,z,a,span,.48*scale,.013,'#6b7150',.42,.16*Math.sin(a));
+        for(let k=1;k<=5;k++){
+          const u=k/6.6,[px,py,pz]=stem(u),rib=Math.sin(Math.PI*(.14+.83*u))*span*.28;
+          for(const sign of [-1,1])
+            leaf(px,py,pz,a+sign*(1.19-.39*u),rib,.105*scale*(1-u*.45),rib*.148,'#586b49',.41,sign*.22);
         }
       }
     }else if(level.chapter===2){
+      sward?.plant(x,z,turn,.63*scale+.33,.42*scale+.22);
       for(let j=0;j<8;j++){
         const a=turn+j*2.4,h=scale*(.51+rng()*1.16);
         const rx=x+rng()*.21,rz=z+rng()*.21,ry=ground(rx,rz)-.012,reach=.18+rng()*.27;
-        leaf(rx,ry,rz,a,reach,h,.036,'#647356');
-        if(j%3===0){
-          const tx=rx+Math.cos(a)*reach*.64*.82,tz=rz+Math.sin(a)*reach*.64*.82;
-          leaf(tx,ry+h*.64*(1.38-.38*.64),tz,a,.07,h*.24,.055,'#765b45');
-        }
+        if(j%4===0){
+          const stalk=leaf(rx,ry,rz,a,reach*.65,h,.012,'#6b714c',.04,.03);
+          seedSpike(t=>stalk(.71+.235*t),.029*scale,'#765a41');
+        }else leaf(rx,ry,rz,a,reach*(1.13+.10*j),h*.73,.032,'#657452',.19+.032*j,.18*Math.sin(a));
       }
+
     }else if(level.chapter===3){
       const damp=Math.sin(.21*x+.13*z)+.64*Math.cos(z*.31)-.21*y;
       const hollow=Math.sin(x*.43+z*.16)*Math.cos(z*.33);
@@ -203,12 +253,14 @@ export function trailPlants(time:{value:number}) {
         }
       }
     }else{
+      sward?.plant(x,z,turn,.37+.40*scale,.22+.26*scale);
+      // Last year's sedges bend in the same wind. Only a few heads keep their husks.
       for(let j=0;j<5;j++){
-        const a=turn+j*1.22,h=scale*(.28+rng()*.91),len=.22*scale;
-        leaf(x,y,z,a,len,h,.026,'#93897b');
-        for(let k=1;k<=3;k++){
-          const u=k*.21;
-          leaf(x+Math.cos(a)*len*u,y+h*u,z+Math.sin(a)*len*u,a+k*2.1,.16*scale,.24*scale,.028,'#a69c87');
+        const a=turn+j*1.22,h=scale*(.28+rng()*.91),len=(.29+.035*j)*scale;
+        const stem=leaf(x,y,z,a,len,h*.83,j%2?.023:.012,j%2?'#7d795f':'#756c58',.43,.19*Math.sin(a));
+        if(j%2===0)for(let k=0;k<3;k++){
+          const u=.57+.14*k,[px,py,pz]=stem(u),sign=k%2===0?1:-1;
+          leaf(px,py,pz,a+sign*.57,.093*scale,.079*scale,.020*scale,'#a18b68',.73,sign*.32);
         }
       }
     }
@@ -227,8 +279,8 @@ export function trailPlants(time:{value:number}) {
       if(yardRadius(cx,cz)<1)continue;
       const key=Math.floor(cx/16)+','+Math.floor(cz/16);
       let patch=patches.get(key);
-      if(!patch){patch={vertices:[],colors:[],fungi:[]};patches.set(key,patch);}
-      vertices=patch.vertices;colors=patch.colors;
+      if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
+      vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
       for(let j=0;j<9;j++){
         const turn=azimuth+.8+litterRandom()*3;
         const x=cx+(litterRandom()-.5)*1.15,z=cz+(litterRandom()-.5)*.87;
@@ -237,11 +289,16 @@ export function trailPlants(time:{value:number}) {
         const color=leafMould[Math.floor(litterRandom()*leafMould.length)];
         fallenLeaf(x,z,turn,span,width,lift,color);
       }
-      // Young fronds grow in little groups out of the same damp pockets.
+      // Hart's-tongue ferns take the cool inner bank. Their undivided blades
+      // make a low, broad fan among the finer divided woodland fronds.
       if(pocket===1){
-        for(let j=0;j<4;j++){
-          const a=azimuth+j*1.49,span=.20+.17*litterRandom(),h=.14+.12*litterRandom();
-          leaf(cx,ground(cx,cz)-.012,cz,a,span,h,.047,'#687c46');
+        const blades=birch?4:6,fan=azimuth+.68;
+        for(let j=0;j<blades;j++){
+          const spread=(j/(blades-1)-.5)*2.6,a=fan+spread+.17*litterRandom();
+          const length=.25+.33*litterRandom(),h=.24+.19*litterRandom();
+          const rx=cx+.06*Math.cos(a),rz=cz+.06*Math.sin(a);
+          leaf(rx,ground(rx,rz)-.014,rz,a,length,h,.055+.015*Math.cos(spread),
+            j%3===0?'#67774b':'#526647',.26+.18*Math.abs(spread),.22*Math.sin(a),.32);
         }
       }
     }
@@ -260,22 +317,22 @@ export function trailPlants(time:{value:number}) {
     geom.setAttribute('color',new THREE.Float32BufferAttribute(patch.colors,3));
     const mesh=new THREE.Mesh(geom,material);
     if(near.length){
-      const plantIndices=Array.from({length:blades},(_,i)=>i);
+      const plantIndices=patch.indices;
       geom.setIndex(near.concat(plantIndices));
       geom.computeVertexNormals();
       geom.setIndex(near.concat(plantIndices,far));
       const nearCount=near.length,farCount=far.length;
-      geom.setDrawRange(0,nearCount+blades);
+      geom.setDrawRange(0,nearCount+plantIndices.length);
       const [x,z]=key.split(',').map(s=>Number(s)*16);
       // Two ranges share the ordinary vegetation in the middle. Small caps
       // keep their profile at a distance; only close banks carry every gill.
       mesh.onBeforeRender=(_renderer,_scene,camera)=>{
         const dx=Math.max(x-camera.position.x,0,camera.position.x-x-16);
         const dz=Math.max(z-camera.position.z,0,camera.position.z-z-16);
-        if(dx*dx+dz*dz<100)geom.setDrawRange(0,nearCount+blades);
-        else geom.setDrawRange(nearCount,farCount+blades);
+        if(dx*dx+dz*dz<100)geom.setDrawRange(0,nearCount+plantIndices.length);
+        else geom.setDrawRange(nearCount,farCount+plantIndices.length);
       };
-    }else geom.computeVertexNormals();
+    }else{geom.setIndex(patch.indices);geom.computeVertexNormals();}
     geom.computeBoundingSphere();geom.boundingSphere!.radius+=.27;
     group.add(mesh);
   }
