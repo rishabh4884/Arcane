@@ -20,7 +20,10 @@ export const groveLamps=createLanternUniform();
 export const SPELL_LIGHT_COUNT = 4;
 /** Centre and strength of the visible goblin hearth. It stays independent of cast slots. */
 export const hearth={value:new THREE.Vector4(0,0,0,0)};
+// The three copper lanterns and two low blue fires on the Deeps trail.
+export const gladeLights={value:Array.from({length:5},()=>new THREE.Vector4(0,0,0,0))};
 export const SPELL_LIGHTS = {
+  uGladeLights:gladeLights,
   uHearth:hearth,
   uSpellLights: { value: Array.from({ length: SPELL_LIGHT_COUNT }, () => new THREE.Vector4()) },
   uSpellColors: { value: Array.from({ length: SPELL_LIGHT_COUNT }, () => new THREE.Vector4(1, 1, 1, 1)) },
@@ -29,7 +32,8 @@ export const SPELL_LIGHTS = {
 export const SPELL_LIGHT_GLSL = `
   uniform vec4 uSpellLights[${SPELL_LIGHT_COUNT}];
   uniform vec4 uSpellColors[${SPELL_LIGHT_COUNT}];
-  vec3 spellIllumination(vec3 surface) {
+  uniform vec4 uGladeLights[5];
+  vec3 spellIllumination(vec3 surface,vec3 normal) {
     vec3 light = vec3(0.0);
     for (int i = 0; i < ${SPELL_LIGHT_COUNT}; i++) {
       vec4 l = uSpellLights[i];
@@ -37,12 +41,25 @@ export const SPELL_LIGHT_GLSL = `
       float reach = 1.0 - smoothstep(0.0, max(uSpellColors[i].w, 0.001), length(surface - l.xyz));
       light += uSpellColors[i].rgb * reach * reach * l.w;
     }
+    for(int i=0;i<5;i++){
+      vec4 lamp=uGladeLights[i];
+      if(lamp.w<=0.)continue;
+      vec3 delta=surface-lamp.xyz;
+      float d2=dot(delta,delta);
+      float falloff=max(0.,1.-d2/(i<3?14.:5.2));
+      float hood=i<3?1.-smoothstep(.08,.75,delta.y):1.;
+      float facing=dot(normal,-delta)*inversesqrt(max(.001,d2));
+      float plane=mix(.15,1.,smoothstep(-.42,.72,facing));
+      light+=(i<3?vec3(1.48,.65,.20):vec3(.17,.64,.79))*falloff*falloff*hood*plane*lamp.w;
+    }
     return light;
   }
+  vec3 spellIllumination(vec3 surface){return spellIllumination(surface,vec3(0.));}
 `;
 
 /** Attach the shared spell-light uniforms to a compiled shader. */
 export function bindSpellLights(uniforms: Record<string, THREE.IUniform>): void {
+  uniforms.uGladeLights = gladeLights;
   uniforms.uHearth = hearth;
   uniforms.uSpellLights = SPELL_LIGHTS.uSpellLights;
   uniforms.uSpellColors = SPELL_LIGHTS.uSpellColors;

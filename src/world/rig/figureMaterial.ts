@@ -369,6 +369,7 @@ export function figureMaterial(edge = new THREE.Color('#ffb066')): { material: T
       }`,
   });
   Object.assign(material.uniforms, u, FIGURE_LIGHT);
+  material.uniforms.uGladeLights = SPELL_LIGHTS.uGladeLights;
   material.uniforms.uSpellLights = SPELL_LIGHTS.uSpellLights;
   material.uniforms.uSpellColors = SPELL_LIGHTS.uSpellColors;
   return { material, u };

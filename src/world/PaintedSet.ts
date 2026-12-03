@@ -194,7 +194,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           vec3 col = mix(local, projected, coverage) * uTint * cloudShade(vRestWorld);
           float lamp=lanternIllumination(vRestWorld,normalize(vNormalW));
           col+=lamp*(vColor*vec3(1.90,.92,.28)+vec3(.053,.021,.005))*(1.-coverage*.6);
-          col += col * spellIllumination(vRestWorld) * 1.2;
+          col += col * spellIllumination(vRestWorld,normalize(vNormalW)) * 1.2;
         #endif
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>

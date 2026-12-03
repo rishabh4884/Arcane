@@ -161,7 +161,7 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
         col*=mix(vec3(.69,.74,.85),vec3(1.0),moon);
         float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
-        col += base * spellIllumination(vWorld) * 1.2;
+        col += base * spellIllumination(vWorld,n) * 1.2;
         // Eyes and captive light: pure-white emission takes the creature's living eye colour.
         float eyeK = min(emit.r, min(emit.g, emit.b));
         vec3 glow = (emit - eyeK) + eyeK * uEyeColor * uEyes * 1.6;

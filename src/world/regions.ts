@@ -1,4 +1,6 @@
 import { cookyard, patchedShelter } from './goblinCamp.ts';
+import { soilSurface } from './woodlandLayout.ts';
+import { coldFireGlade, lanternWalk } from './deepsLandmarks.ts';
 import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
@@ -210,6 +212,7 @@ export class Regions {
     const backdrop = PAINTED_WORLD && !spec.set && !spec.route;
     if (backdrop && spec.key === 'throne') this.ashFall();
     else if (backdrop && spec.key === 'fen') this.fenLights();
+    else if (PAINTED_WORLD && spec.key === 'deeps') this.deepsAir();
     else {
       const build = { edge: this.edge, fen: this.fen, deeps: this.deeps, throne: this.throne, dawn: this.dawn }[spec.key];
       build.call(this, rng, spec.depth);
@@ -224,7 +227,8 @@ export class Regions {
     // Props are authored in clearing coordinates. Sample the terrain under
     // each final footprint, including the scale of pocket-sized landmarks.
     const m=matrix.elements;
-    const ground=(x:number,z:number)=>(terrainHeight(m[0]*x+m[8]*z+m[12],m[2]*x+m[10]*z+m[14])-m[13])/m[5];
+    const surface=PAINTED_WORLD && (piece==='lanterns'||piece==='coldfire') ? soilSurface : terrainHeight;
+    const ground=(x:number,z:number)=>(surface(m[0]*x+m[8]*z+m[12],m[2]*x+m[10]*z+m[14])-m[13])/m[5];
     this.set(piece,mulberry(seed),ground);
     if (DRAWN_LOOK) drawn(this.group);
     this.group.applyMatrix4(matrix);
@@ -533,6 +537,10 @@ export class Regions {
     }
     this.mushrooms(rng, Math.round(40 + depth * 50), '#5fe8ff', 0.9);
     this.boulders(rng, 6, '#3c3f4a', '#2f3d4a');
+    this.deepsAir();
+  }
+
+  private deepsAir():void {
     this.emitter(3, (r) => {
       const q = ringPoint(r, 3, 24, false);
       this.particles.emit({ x: q.x, y: q.y + 2 + r() * 6, z: q.z, vx: 0, vy: -0.15, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.04, sizeEnd: 0.01, ttl: 6, drag: 0.1, style: 'glow', fadeIn: 1 });
@@ -768,31 +776,12 @@ export class Regions {
         this.emitter(20, (r) => { const q = ringPoint(r, 0, 20, false, ground); this.landmarkParticle({ x: q.x, y: q.y + 3 + r() * 5, z: q.z, vx: 0, vy: 0.02, vz: 0, color: new THREE.Color('#9fe8ff'), size: 0.05, sizeEnd: 0.02, ttl: 5, drag: 0.1, style: 'glow', fadeIn: 1 }); });
         break;
       }
-      case 'lanterns': {
-        for (let i = 0; i < 26; i++) {
-          const p = ringPoint(rng, 5, 22, false, ground);
-          const l = hangingLantern(1 + rng() * 2.5);
-          l.group.position.set(p.x, p.y + 6 + rng() * 4, p.z);
-          l.set(0.5 + rng() * 0.4);
-          this.add(l.group);
-          const ph = rng() * 6;
-          this.animated.push((t) => { l.pivot.rotation.z = Math.sin(t * 0.8 + ph) * 0.07; });
-        }
+      case 'lanterns':
+        lanternWalk(this.group,ground,fn=>this.animated.push(()=>fn(this.env.time.value)));
         break;
-      }
-      case 'coldfire': {
-        for (let i = 0; i < 9; i++) {
-          const p = ringPoint(rng, 7, 20, false, ground);
-          this.merged([rough(ellipsoid([p.x, p.y + 0.2, p.z], [0.6, 0.35, 0.5], { widthSegments: 10, heightSegments: 6 }), 0.08, 3)], std('#4a4e58', { flat: true }));
-          const f = glowSprite('#8fdcff', 1.6, undefined, 0.6);
-          f.position.set(p.x, p.y + 0.9, p.z);
-          this.add(f);
-          const ph = rng() * 6;
-          this.animated.push((t) => { f.material.opacity = 0.45 + Math.sin(t * 9 + ph) * 0.12; f.scale.setScalar(1.4 + Math.sin(t * 6 + ph) * 0.15); });
-          this.emitter(5, (r) => this.landmarkParticle({ x: p.x + (r() - 0.5) * 0.4, y: p.y + 0.5, z: p.z + (r() - 0.5) * 0.4, vx: 0, vy: 0.9 + r(), vz: 0, color: new THREE.Color('#bfeeff'), size: 0.12, sizeEnd: 0.01, ttl: 1, drag: 0.5, style: 'glow' }));
-        }
+      case 'coldfire':
+        coldFireGlade(this.group,ground,fn=>this.animated.push(()=>fn(this.env.time.value)));
         break;
-      }
       case 'orchard': {
         const trees:THREE.BufferGeometry[]=[], relics:THREE.BufferGeometry[]=[];
         for(let i=0;i<7;i++){

@@ -64,7 +64,7 @@ export function trailPlants(time:{value:number}) {
           +.29*backlight*tip*smoothstep(.18,.80,-facing));
         c*=mix(vec3(.46,.55,.67),vec3(1.14,1.18,1.07),openness);
         c+=pigment*catchLight*tip*vec3(.37,.41,.45);
-        c+=pigment*(spellIllumination(world)+vec3(1.55,.85,.27)*lanternIllumination(world,normal));
+        c+=pigment*(spellIllumination(world,normal)+vec3(1.55,.85,.27)*lanternIllumination(world,normal));
         float air=.85*(1.-exp(-max(length(world-cameraPosition)-7.,0.)/59.));
         gl_FragColor=vec4(mix(c,uAir,air),1.);
         #include <colorspace_fragment>

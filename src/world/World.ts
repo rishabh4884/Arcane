@@ -25,7 +25,7 @@ import { loadJSON, saveJSON } from '../storage.ts';
 import { CasterView, worldInputBlocked } from './CasterView.ts';
 import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from './spatial.ts';
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
-import { hearth,SPELL_LIGHT_COUNT } from './LanternLighting.ts';
+import { gladeLights,hearth,SPELL_LIGHT_COUNT } from './LanternLighting.ts';
 import type { CameraKey } from '../cutscene/Cutscene.ts';
 import { ArrivalSightline } from './arrivalSightline.ts';
 import { nearbyScenery, sceneryDistance } from '../cutscene/scenerySightline.ts';
@@ -1413,6 +1413,7 @@ export class World {
     if(this.tread.visible&&this.environment.hasPaintedGround)this.tread.visible=false;
     this.environment.update(dt * stillness, this.camera, this.reducedMotion.matches);
     hearth.value.w=0;
+    for(const lamp of gladeLights.value)lamp.w=0;
     this.regions.update(dt * stillness);
     for(const landmark of this.landmarks.values()) if(landmark.group.visible) landmark.update(dt*stillness);
     fracture.value.z=0;

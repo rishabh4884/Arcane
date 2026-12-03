@@ -182,7 +182,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         #endif
         float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
-        col += base * spellIllumination(vWorld) * 1.2;
+        col += base * spellIllumination(vWorld,n) * 1.2;
         #if LUMINOUS
           col = base * 1.4;
         #else

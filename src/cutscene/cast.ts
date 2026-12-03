@@ -6,6 +6,7 @@ import { ellipsoid, lathe, tube, type Body, type V3 } from '../world/rig/Body.ts
 import { Sculpt } from '../world/rig/Sculpt.ts';
 import type { Design } from '../world/rig/Character.ts';
 import { biped, blink, clamp, idleLife, lookAt, smooth, TAU, type Anim } from '../world/rig/Rig.ts';
+import { Paint } from '../world/landmarkArt.ts';
 import { glowTexture } from '../world/vfx.ts';
 
 /**
@@ -278,22 +279,45 @@ export function lanternFlower(height = 0.9) {
 }
 
 /** A lantern hanging on a chain, swaying; `glow` 0..1. */
-export function hangingLantern(chain = 2): { group: THREE.Group; pivot: THREE.Object3D; set(glow: number): void } {
+export function hangingLantern(chain = 2): { group: THREE.Group; pivot: THREE.Object3D; flame:THREE.Mesh; set(glow: number): void } {
   const group = new THREE.Group();
   const pivot = new THREE.Object3D();
   group.add(pivot);
-  pivot.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, chain, 4).translate(0, -chain / 2, 0), '#2a241c', { metal: 0.6, rough: 0.5 }));
-  const body = mesh(lathe([[0.02, -chain], [0.09, -chain - 0.04], [0.12, -chain - 0.14], [0.11, -chain - 0.3], [0.04, -chain - 0.36]], { segments: 10, closeTop: true, closeBottom: true }), '#3a3128', { metal: 0.5, rough: 0.5 });
-  pivot.add(body);
-  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffc36a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  flame.position.y = -chain - 0.2;
-  pivot.add(flame);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffb35a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  halo.position.y = -chain - 0.2;
-  pivot.add(halo);
+  // An iron hanger carries a folded copper rain hood. The wick is visible through the ribs.
+  const frame = new Paint(), iron='#534538', copper='#a77d50';
+  const rod=(points:V3[],r:number,pigment:string)=>{
+    frame.add(tube(points,[r],{radial:6,segments:points.length+2}),pigment);
+  };
+  rod([[0,0,0],[0,-chain+.075,0]],.011,iron);
+  frame.add(new THREE.TorusGeometry(.045,.009,6,12).translate(0,-chain+.035,0),copper);
+  const cap=lathe([[.025,.015],[.071,-.022],[.114,-.08],[.18,-.105],[.18,-.119]],
+    {segments:12,closeTop:true,closeBottom:true}).translate(0,-chain,0);
+  frame.add(cap,copper);
+  frame.add(lathe([[.146,-.405],[.158,-.428],[.11,-.473],[.046,-.492]],
+    {segments:12,closeTop:true,closeBottom:true}).translate(0,-chain,0),iron);
+  for(let i=0;i<4;i++){
+    const a=(i+.5)*Math.PI/2, x=Math.cos(a),z=Math.sin(a);
+    rod([[.127*x,-chain-.111,.127*z],[.156*x,-chain-.235,.156*z],
+      [.148*x,-chain-.349,.148*z],[.116*x,-chain-.433,.116*z]],.012,iron);
+  }
+  frame.add(new THREE.TorusGeometry(.154,.008,5,16).rotateX(Math.PI/2).translate(0,-chain-.349,0),copper);
+  const cage=frame.mesh('Folded rain hood and open iron ribs');
+  (cage.material as THREE.Material).userData.paintedRim=.18;
+  pivot.add(cage);
+  const flame=new THREE.Mesh(ellipsoid([0,0,0],[.064,.145,.063],{
+    deform:(d,p)=>{const breadth=1-.5*d.y;p.x=p.x*breadth+.029*d.y*d.y;p.z*=breadth;}
+  }),new THREE.MeshBasicMaterial({color:'#ffdc8b',toneMapped:false}));
+  flame.position.y=-chain-.289; pivot.add(flame);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffae57',
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.position.copy(flame.position); pivot.add(halo);
   return {
-    group, pivot,
-    set(glow: number) { (flame.material as THREE.MeshBasicMaterial).opacity = glow; halo.material.opacity = glow * 0.8; halo.scale.setScalar(0.5 + glow); },
+    group, pivot, flame,
+    set(glow:number){
+      flame.visible=halo.visible=glow>.01;
+      flame.scale.set(.82+.13*glow,.55+.48*glow,.82+.13*glow);
+      halo.material.opacity=.25*glow;halo.scale.setScalar(.44+.28*glow);
+    },
   };
 }
 
