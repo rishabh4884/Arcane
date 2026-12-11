@@ -1,3 +1,4 @@
+import { openingBankWeight } from './openingBanks.ts';
 import * as THREE from 'three';
 import { forestLayout, pathX, seededRandom, terrainHeight, type TreeSite } from './spatial.ts';
 
@@ -40,7 +41,7 @@ export function groundData(sites: readonly TreeSite[] = forestLayout()): GroundD
     // A little relief beyond the gameplay terrain: roots and hummocks near trees, never in the lanes.
     let near = 99;
     for (const s of sites) { const d = Math.hypot(x - s.x, z - s.z) / (s.scale * 2.2); if (d < near) near = d; }
-    const bump = Math.max(0, 1 - near) * 0.35 * (0.6 + 0.4 * wave(x, z, 1.9));
+    const bump = (1-openingBankWeight(x,z)) * Math.max(0, 1 - near) * 0.35 * (0.6 + 0.4 * wave(x, z, 1.9));
     positions.set([x, terrainHeight(x, z) + bump, z], k * 3);
     // Painted with intent: worn path, trampled clearing, litter under the canopy, moss at roots,
     // grassy patches in the open, dark humus where the wood closes in.

@@ -6,7 +6,7 @@ export class ForestTreeDetail {
   private readonly matrices: THREE.Matrix4[];
   private readonly meshes: THREE.InstancedMesh[];
   private readonly privateGeometries:THREE.BufferGeometry[]=[];
-  private readonly grades:THREE.Vector2[];
+  private readonly baseSoil: number[];
   private readonly tiers: Uint8Array;
   private readonly lastEye = new THREE.Vector2(Infinity, Infinity);
 
@@ -20,15 +20,13 @@ export class ForestTreeDetail {
       dummy.updateMatrix();
       return dummy.matrix.clone();
     });
-    this.grades=trees.map(({x,z})=>new THREE.Vector2(
-      (soilSurface(x+1.6,z)-soilSurface(x-1.6,z))/3.2,
-      (soilSurface(x,z+1.6)-soilSurface(x,z-1.6))/3.2));
+    this.baseSoil=trees.map(({x,z})=>soilSurface(x,z));
     this.tiers = new Uint8Array(trees.length).fill(255);
     this.meshes = geometries.map((source, index) => {
       // A reused fallback LOD shares vertices but needs its own instance ordering.
       const geometry = geometries.indexOf(source)===index ? source : source.clone();
       if(geometry!==source)this.privateGeometries.push(geometry);
-      geometry.setAttribute('rootGrade',new THREE.InstancedBufferAttribute(new Float32Array(trees.length*2),2).setUsage(THREE.DynamicDrawUsage));
+      geometry.setAttribute('baseSoil',new THREE.InstancedBufferAttribute(new Float32Array(trees.length),1).setUsage(THREE.DynamicDrawUsage));
       const mesh = new THREE.InstancedMesh(geometry, material, trees.length);
       mesh.name = 'Painted ' + trees[0].kind + ' detail ' + index;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -56,14 +54,14 @@ export class ForestTreeDetail {
     for (const mesh of this.meshes) mesh.count = 0;
     for (let i=0; i<this.tiers.length; i++) {
       const mesh = this.meshes[this.tiers[i]];
-      const slot=mesh.count++,grade=this.grades[i];
+      const slot=mesh.count++;
       mesh.setMatrixAt(slot, this.matrices[i]);
-      mesh.geometry.getAttribute('rootGrade').setXY(slot,grade.x,grade.y);
+      mesh.geometry.getAttribute('baseSoil').setX(slot,this.baseSoil[i]);
     }
     for (const mesh of this.meshes) {
       mesh.visible = mesh.count > 0;
       mesh.instanceMatrix.needsUpdate = true;
-      mesh.geometry.getAttribute('rootGrade').needsUpdate = true;
+      mesh.geometry.getAttribute('baseSoil').needsUpdate = true;
       mesh.computeBoundingSphere();
     }
   }

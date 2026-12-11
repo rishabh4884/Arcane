@@ -22,14 +22,16 @@ export function crownSprays(source: THREE.BufferGeometry, kind: string, tier: nu
   const points:number[]=[], colors:number[]=[], flex:number[]=[], indices:number[]=[];
   const locations:THREE.Vector3[]=[];
   const twigColor=new THREE.Color(birch?'#6c6251':'#5e5140');
-  const leafColor=new THREE.Color(birch?'#798349':'#627449');
+  const leafColor=new THREE.Color(birch?'#798349':'#52603e');
   const put=(p:THREE.Vector3,c:THREE.Color,value:number,weight:number,leaf=true)=>{
     points.push(p.x,p.y,p.z);
     colors.push(c.r*value,c.g*value,c.b*value,leaf ? .82 : 0);
     flex.push(Math.round(weight*255));
     return points.length/3-1;
   };
-  const limit=tier?30:(birch?69:76);
+  // Birch fringes its crown with small pendant sprays. Oak carries its
+  // leaves in much larger banks with occasional distinct fingers at the edge.
+  const limit=birch?(tier?30:69):(tier?18:38);
   for(let attempt=0;attempt<700 && locations.length<limit;attempt++){
     const idx=candidates[Math.floor(random()*candidates.length)];
     const surface=new THREE.Vector3().fromBufferAttribute(pos,idx);

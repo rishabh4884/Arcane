@@ -19,9 +19,8 @@ it('brings the full tree to the returning lens without duplicating or moving a p
     for(const tier of tiers)for(let i=0;i<tier.count;i++){
       tier.getMatrixAt(i,transform);
       const x=transform.elements[12];
-      const grade=tier.geometry.getAttribute('rootGrade');
-      expect(grade.getX(i)).toBeCloseTo((soilSurface(x+1.6,17)-soilSurface(x-1.6,17))/3.2,6);
-      expect(grade.getY(i)).toBeCloseTo((soilSurface(x,18.6)-soilSurface(x,15.4))/3.2,6);
+      const base=tier.geometry.getAttribute('baseSoil');
+      expect(base.getX(i)).toBeCloseTo(soilSurface(x,17),6);
     }
   }
   detail.dispose();g.dispose();m.dispose();

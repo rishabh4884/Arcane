@@ -17,7 +17,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       ${wakeWindGLSL}
       ${woodlandWindGLSL}
       #if TREE
-        attribute vec2 rootGrade;
+        attribute float baseSoil;
         attribute float woodShelter,sprayFlex;
         varying float vCover;
         varying vec3 vWoodNormal;
@@ -43,7 +43,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         #ifdef USE_INSTANCING
           local = instanceMatrix * local;
           #if TREE
-            local.y+=seatRoots(local.xyz,instanceMatrix[3].xyz,position,rootGrade);
+            local.y+=seatRoots(local.xz,position,baseSoil);
           #endif
           // Inverse scale before rotation: rocks have non-uniform instance scales.
           mat3 im = mat3(instanceMatrix);
@@ -111,9 +111,17 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
             base=mix(base,base*vec3(1.12,1.10,1.04)+vec3(.038,.032,.023),bank);
             float relief=(bank*.003-cut*.004);
           #else
-            base*=1.-.72*cut;
-            base+=bank*(base*vec3(.74,.58,.45)+vec3(.041,.033,.026));
-            float relief=bank*.017-cut*.013;
+            #if SNAG
+              base*=1.-.72*cut;
+              base+=bank*(base*vec3(.74,.58,.45)+vec3(.041,.033,.026));
+              float relief=bank*.017-cut*.013;
+            #else
+              // The rolled edge of a plate shares its pigment with the
+              // broad wood face. Avoid a pale line on every cut at night.
+              base*=1.-.51*cut;
+              base+=bank*(base*vec3(.55,.41,.28)+vec3(.013,.010,.007));
+              float relief=bank*.012-cut*.009;
+            #endif
           #endif
           #if !SNAG
             if(vLeaf>.93){
@@ -127,9 +135,13 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
                         +blend.y*texture2D(uCrown,p.xz+sweep+.37).rgb
                         +blend.z*texture2D(uCrown,p.xy+sweep+.71).rgb;
               float visible=smoothstep(.08,.21,layers.b)*(1.-smoothstep(32.,64.,dist));
-              base*=1.+visible*(layers.g*.97-layers.r*.87-.11);
-              base+=visible*layers.g*layers.g*vec3(.032,.045,.012);
-              relief+=visible*(layers.b-.40)*.082;
+              // In sky-facing banks a few painted sprays turn over the top.
+              // In the quiet underside the joined silhouette describes the leaves.
+              float reveal=(1.-.71*vCover)*smoothstep(-.55,.56,n.y);
+              visible*=.19+.81*reveal;
+              base*=1.+visible*(layers.g*.76-layers.r*.67-.09);
+              base+=visible*layers.g*layers.g*vec3(.018,.024,.009);
+              relief+=visible*(layers.b-.40)*.052;
             }
           #endif
           // Turn the lifted bank toward local moon and spell light. Screen

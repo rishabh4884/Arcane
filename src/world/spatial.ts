@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { openingBankHeight } from './openingBanks.ts';
 
 /** World units are metres. Y is up; all navigation takes place in X/Z. */
 export const WORLD_RADIUS = 76;
@@ -33,7 +34,7 @@ export function terrainHeight(x: number, z: number): number {
   const hills = Math.sin(x * 0.057) * 1.6 + Math.sin(z * 0.064 + x * 0.025) * 1.3
     + Math.cos(x * 0.12 - z * 0.043) * 0.48;
   const clearing = THREE.MathUtils.smoothstep(Math.hypot(x, z + 12), 9, 25);
-  return hills * clearing;
+  return hills * clearing + openingBankHeight(x, z);
 }
 
 export function forestLayout(): TreeSite[] {

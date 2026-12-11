@@ -64,6 +64,9 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         float catchLight=openness*(smoothstep(.18,.70,facing)
           +.29*backlight*tip*smoothstep(.18,.80,-facing));
         c*=mix(vec3(.46,.55,.67),vec3(1.14,1.18,1.07),openness);
+        // Broadleaf and grass share the bank's dark value near their sheaths.
+        // On the moonward side only the turning, exposed tip separates.
+        if(blade>=0.)c*=mix(.70,1.,max(openness,tip*.74));
         c+=pigment*catchLight*tip*vec3(.37,.41,.45);
         c+=pigment*(spellIllumination(world,normal)+vec3(1.55,.85,.27)*lanternIllumination(world,normal));
         float air=.85*(1.-exp(-max(length(world-cameraPosition)-7.,0.)/59.));
@@ -80,13 +83,22 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     for(let i=0;i<3;i++)colors.push(paint.r,paint.g,paint.b);
   };
   const earth=new THREE.Color(),bladePaint=new THREE.Color(),mixed=new THREE.Color();
+  const soilB=new THREE.Color(),soilC=new THREE.Color();
   const soilColors=PAINTED_WORLD?paintedGround().colors:undefined;
   function basalColor(x:number,z:number) {
     if(!soilColors)return earth.set('#383b2e');
-    // The painted soil is a metre grid. Carry its local pigment up the sheath.
-    const ix=Math.min(GROUND.seg,Math.max(0,Math.round(x+GROUND.size*.5)));
-    const iz=Math.min(GROUND.seg,Math.max(0,Math.round(z+GROUND.size*.5)));
-    return earth.fromArray(soilColors,(iz*(GROUND.seg+1)+ix)*3);
+    // Pick up pigment from the actual triangle under the sheath.
+    const u=THREE.MathUtils.clamp(x+GROUND.size*.5,0,GROUND.seg-.00001);
+    const v=THREE.MathUtils.clamp(z+GROUND.size*.5,0,GROUND.seg-.00001);
+    const i=Math.floor(u),j=Math.floor(v),fx=u-i,fz=v-j,row=GROUND.seg+1;
+    const at=(j*row+i)*3;
+    if(fx+fz<=1)
+      return earth.fromArray(soilColors,at).multiplyScalar(1-fx-fz)
+        .add(soilB.fromArray(soilColors,at+3).multiplyScalar(fx))
+        .add(soilC.fromArray(soilColors,at+row*3).multiplyScalar(fz));
+    return earth.fromArray(soilColors,at+(row+1)*3).multiplyScalar(fx+fz-1)
+      .add(soilB.fromArray(soilColors,at+3).multiplyScalar(1-fz))
+      .add(soilC.fromArray(soilColors,at+row*3).multiplyScalar(1-fx));
   }
   // A ribbon has two continuous turned faces and a narrow fold between them.
   // Returning its axis lets a pinna, oat or seed spike attach to the posed stem.
@@ -173,6 +185,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     let patch=patches.get(key);
     if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
     vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
+    const opening=p<2.6/(LEVELS.length-1);
     const turn=rng()*Math.PI*2,scale=(.46+rng()*.67)*(.73+.27*Math.min(1,Math.abs(bank)/3.5));
     if(level.chapter===1||level.chapter===2){
       const tufts=2+Math.floor(rng()*4);
@@ -184,21 +197,34 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         const sx=x+Math.sin(flow)*Math.cos(u)*len*1.65+Math.cos(flow)*Math.sin(u)*len*.43;
         const sz=z-Math.cos(flow)*Math.cos(u)*len*1.65+Math.sin(flow)*Math.sin(u)*len*.43;
         const h=(.14+rng()*.29)*scale,young=rng()<.4;
-        const pigment=level.chapter===2?(young?'#697951':'#505e46'):(young?'#758050':'#526244');
-        sward?.plant(sx,sz,Math.PI*.5-flow,.42+h*1.65,.27+h*.64);
+        const pigment=opening?(young?'#606748':'#485440'):level.chapter===2?(young?'#697951':'#505e46'):(young?'#758050':'#526244');
+        sward?.plant(sx,sz,flow-Math.PI*.5,.42+h*1.65,.27+h*.64);
         for(let j=0;j<7;j++){
           const fan=(j-3)*.63+rng()*.38,azimuth=u+fan;
           const a=azimuth+.42*Math.sin(flow-azimuth),rx=sx+.054*Math.cos(a),rz=sz+.054*Math.sin(a);
           const reach=h*(.53+rng()*1.06)*(1.46-.35*verge);
           const rise=h*(.65+rng()*.91)*(.60+.48*verge);
           const w=.014+rng()*.021;
-          leaf(rx,ground(rx,rz)-.015,rz,a,reach,rise,w,pigment,.25+.20*Math.abs(fan),.21*Math.sin(azimuth+turn));
+          if(opening){
+            // These fans grew along a wet shelf, with long swept leaves leaning
+            // over the bare tread. A short, upturned blade sets off the long arc.
+            const posture=Math.sin(tuft*3.27+j*2.18+turn);
+            if((tuft+j)%4===2)continue;
+            const lay=flow-Math.PI*.5+.38*Math.cos(turn+tuft);
+            const arc=lay+fan*.62+posture*.16;
+            const spread=posture>.50?.66:1.28;
+            leaf(rx,ground(rx,rz)-.024,rz,arc,reach*spread,rise*(1.60-.60*spread),
+              w*1.42,pigment,.29+.17*Math.abs(fan),.25*posture);
+          }else leaf(rx,ground(rx,rz)-.015,rz,a,reach,rise,w,pigment,.25+.20*Math.abs(fan),.21*Math.sin(azimuth+turn));
         }
       }
     }
     if(level.chapter===1){
       for(let j=0;j<(i%3===0?4:2);j++){
         const a=turn+j*1.61,span=scale*(.53+rng()*.54);
+        // The footworn bends have low sedges at the lip and larger fern fans
+        // gathered in sheltered pockets farther up the bank.
+        if(opening&&Math.abs(bank)<3.1)continue;
         const stem=leaf(x,y,z,a,span,.48*scale,.013,'#6b7150',.42,.16*Math.sin(a));
         for(let k=1;k<=5;k++){
           const u=k/6.6,[px,py,pz]=stem(u),rib=Math.sin(Math.PI*(.14+.83*u))*span*.28;

@@ -50,26 +50,45 @@ export function yardRadius(x:number,z:number):number{
   return Math.hypot((u+.21*Math.sin(v*1.35))/3.65,(v-.32)/(v>0?3.35:2.64));
 }
 
-/** Distance to the walked centreline and progress along it. The texture is sampled
- * on the soil itself, including the raised earth between buttress roots. */
+/** Packed paint masks for worn earth, damp silt, the cooking yard and root contact.
+ * They stay on the same ground as the walk, including crossings between trail legs. */
 export function trailMask() {
   const size=768,span=160,unit=span/size;
   const data=new Uint8Array(size*size*4);
-  let previous=trailFrame(0);
+  let previous=trailFrame(0), walked=0;
   for(let row=1;row<=960;row++){
     const t=row/960,frame=trailFrame(t);
     const ax=previous.x,az=previous.z,dx=frame.x-ax,dz=frame.z-az;
-    const width=1.35+.12*Math.sin(t*91)+.09*Math.sin(t*217);
+    const length=Math.hypot(dx,dz);
+    if(length<.0001)continue;
+    // One side is undercut, the opposite verge creeps in. The width and the
+    // patches of exposed clay follow actual metres walked around each bend.
+    const left=1.36+.37*Math.sin(walked*.52)+.18*Math.sin(walked*1.17+.6);
+    const right=1.24+.31*Math.sin(walked*.34+1.8)+.21*Math.cos(walked*.92);
+    const width=Math.max(left,right)+unit;
     const pixel=(v:number)=>Math.max(0,Math.min(size-1,Math.floor(v/unit+size*.5)));
     for(let z=pixel(Math.min(az,frame.z)-width);z<=pixel(Math.max(az,frame.z)+width);z++){
       for(let x=pixel(Math.min(ax,frame.x)-width);x<=pixel(Math.max(ax,frame.x)+width);x++){
         const wx=(x+.5-size*.5)*unit-ax,wz=(z+.5-size*.5)*unit-az;
         const u=THREE.MathUtils.clamp((wx*dx+wz*dz)/Math.max(.000001,dx*dx+dz*dz),0,1);
-        const coverage=Math.round(255*(1-Math.hypot(wx-dx*u,wz-dz*u)/width));
+        const lateral=(wx*(-dz)+wz*dx)/length;
+        const verge=lateral<0?left:right;
+        const station=walked+length*u;
+        const wear=Math.max(0,1-Math.hypot(wx-dx*u,wz-dz*u)/verge);
+        if(wear===0)continue;
         const off=4*(z*size+x);
-        if(coverage>data[off]){data[off]=coverage;data[off+1]=Math.round(t*255);}
+        data[off]=Math.max(data[off],Math.round(wear*255));
+        // A heel cuts into the side of the camber. These broken streaks of
+        // clay sweep from one side to the other where the natural grade turns.
+        const seam=.42*Math.sin(station*.42+.7)+.24*Math.sin(station*.19);
+        const pocket=.62*Math.cos(station*.71-.21)+.38*Math.sin(station*1.23+.45);
+        const wetWidth=.12+.21*THREE.MathUtils.smoothstep(pocket,-.1,.72);
+        const slick=(1-THREE.MathUtils.smoothstep(Math.abs(lateral-seam),0,wetWidth))
+          *THREE.MathUtils.smoothstep(pocket,.02,.58)*THREE.MathUtils.smoothstep(wear,.06,.32);
+        data[off+1]=Math.max(data[off+1],Math.round(255*slick));
       }
     }
+    walked+=length;
     previous=frame;
   }
   const midX=Math.round(cookingFire.x/unit+size*.5),midZ=Math.round(cookingFire.z/unit+size*.5);

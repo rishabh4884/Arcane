@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { aimAssistRadius, chooseRayTarget, EYE_HEIGHT, forestLayout, GUARDIAN, intersectObstacle, intersectTerrain, moveOnGround, pathX, screenPointAtDepth, seededRandom, SPAWN, SPELL_RANGE, terrainHeight, WORLD_RADIUS } from '../src/world/spatial.ts';
+import { trailFrame, checkpointProgress } from '../src/world/journeyFrame.ts';
+import { soilSurface } from '../src/world/woodlandLayout.ts';
 
 const ray = (origin: number[], direction: number[]) => new THREE.Ray(new THREE.Vector3(...origin), new THREE.Vector3(...direction).normalize());
 
@@ -25,6 +27,19 @@ describe('physical woodland layout', () => {
     expect(distances.some((d) => d < 15)).toBe(true);
     expect(distances.some((d) => d > 20 && d < 50)).toBe(true);
     expect(distances.some((d) => d > 80)).toBe(true);
+  });
+
+  it('keeps the worn slope between the opening oaks under walking feet and cast impacts', () => {
+    for (let step = 0; step <= 32; step++) {
+      const frame = trailFrame(checkpointProgress(1 + step / 16));
+      for (const offset of [-.65, 0, .65]) {
+        const x = frame.x + offset * Math.cos(frame.heading);
+        const z = frame.z + offset * Math.sin(frame.heading);
+        const floor = soilSurface(x, z);
+        expect(Math.abs(floor - terrainHeight(x, z))).toBeLessThan(.004);
+        expect(intersectTerrain(ray([x, floor + 2, z], [0, -1, 0]), 5)).toBeCloseTo(2, 2);
+      }
+    }
   });
 
   it('grounds the clearing and changes smoothly through the hills', () => {

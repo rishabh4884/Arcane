@@ -7,11 +7,28 @@ export const canopyLight={
   uCanopyVP:{value:new THREE.Matrix4()},
   uHasCanopy:{value:0},
 };
-/** Flex the lowest roots along the local hillside, leaving the trunk vertical. */
+/** At the flared base, a bending root follows the actual triangle under it.
+ * One tangent plane can hang the tapered end in mid-air on convex banks. */
 export const seatRootsGLSL=`
-  float seatRoots(vec3 planted,vec3 origin,vec3 model,vec2 grade){
-    float toe=(1.-smoothstep(.09,1.24,model.y))*smoothstep(.34,1.36,length(model.xz));
-    return toe*dot(planted.xz-origin.xz,grade);
+  uniform sampler2D uSoilHeights;
+  float soilTriangle(vec2 planted) {
+    ivec2 last=textureSize(uSoilHeights,0)-1;
+    vec2 grid=clamp(planted+vec2(last)*.5,vec2(0.),vec2(last));
+    ivec2 cell=min(ivec2(floor(grid)),last-1);
+    vec2 uv=grid-vec2(cell);
+    float b=texelFetch(uSoilHeights,cell+ivec2(1,0),0).r;
+    float c=texelFetch(uSoilHeights,cell+ivec2(0,1),0).r;
+    if(uv.x+uv.y<=1.) {
+      float a=texelFetch(uSoilHeights,cell,0).r;
+      return a+(b-a)*uv.x+(c-a)*uv.y;
+    }
+    float d=texelFetch(uSoilHeights,cell+ivec2(1),0).r;
+    return b*(1.-uv.y)+c*(1.-uv.x)+d*(uv.x+uv.y-1.);
+  }
+  float seatRoots(vec2 planted,vec3 model,float baseSoil) {
+    float toe=(1.-smoothstep(.34,1.35,model.y))*smoothstep(.34,1.24,length(model.xz));
+    if(toe<=0.)return 0.;
+    return toe*(soilTriangle(planted)-baseSoil);
   }`;
 const size=1536;
 export const CANOPY_LIGHT_GLSL=`
@@ -37,21 +54,21 @@ export const CANOPY_LIGHT_GLSL=`
 
 /** The planted forest is static. Draw its light map once rather than paying for the
  * entire grove in the combat shadow pass. The second pass is reserved for moving bodies. */
-export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group) {
+export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group,soilHeights:THREE.Texture) {
   const stage=new THREE.Scene(),camera=new THREE.OrthographicCamera(-96,96,86,-86,1,360);
   const target=new THREE.Vector3(0,4,-9);
   camera.position.copy(target).addScaledVector(woodlandMoon,174);camera.lookAt(target);camera.updateMatrixWorld();
-  const ink=new THREE.ShaderMaterial({side:THREE.DoubleSide,
-    vertexShader:`attribute vec2 rootGrade;
+  const ink=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{uSoilHeights:{value:soilHeights}},
+    vertexShader:`attribute float baseSoil;
       ${seatRootsGLSL}
       void main(){vec4 p=vec4(position,1.);
       #ifdef USE_INSTANCING
         p=instanceMatrix*p;
-        p.y+=seatRoots(p.xyz,instanceMatrix[3].xyz,position,rootGrade);
+        if(baseSoil>-1000.) p.y+=seatRoots(p.xz,position,baseSoil);
       #endif
       gl_Position=projectionMatrix*modelViewMatrix*p;}`,
     fragmentShader:`void main(){float d=gl_FragCoord.z*255.;gl_FragColor=vec4(floor(d)/255.,fract(d),0.,1.);}`});
-  Object.assign(ink.defaultAttributeValues,{rootGrade:[0,0]});
+  Object.assign(ink.defaultAttributeValues,{baseSoil:[-1000]});
   const atlas=new THREE.WebGLRenderTarget(size,size,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
   const old=renderer.getRenderTarget(),shadows=renderer.shadowMap.autoUpdate;
   const xr=renderer.xr.enabled;

@@ -58,6 +58,16 @@ def build(d: TreeDesign) -> AssetSpec:
     s.limb(pts, radii=[(0, d.base * 1.08, d.base * 0.95), (0.08, d.base * 0.78, d.base * 0.7), (0.45, d.base * 0.58, d.base * 0.52),
                        (0.8, d.top * 1.35, d.top * 1.2), (1, d.top, d.top * 0.9)],
            square=[(0, d.square), (1, d.square - 0.2)], twist=[(0, 0), (1, d.twist)], up=(0, 0, 1), attr=bark, k=0.0, relief=d.plates)
+    if d.paint == 'oak' and d.crown:
+        # The bole divides inside the upper crown. Without this last lift the
+        # rounded end of the trunk is visible as a stump through the sky window.
+        centre = np.asarray(d.crown[0][0], float)
+        back = pts[-1]*.78 + pts[-2]*.22
+        halfway = pts[-1] + (centre-pts[-1])*.54 + [.21,0,-.10]
+        s.limb([back,pts[-1],halfway,centre], radii=[
+            (0,d.top*1.06,d.top*.96),(.36,d.top*.93,d.top*.89),
+            (.74,d.top*.62,d.top*.58),(1,d.top*.21,d.top*.20)],
+            up=(0,0,1),attr=bark,k=d.top*.45)
     # Each buttress splits into a buried toe. Keep air between the high flutes.
     for i in range(d.roots):
         a = i / d.roots * 2 * np.pi + rng.random() * 0.5
@@ -68,9 +78,21 @@ def build(d: TreeDesign) -> AssetSpec:
         rp = [dv * d.base * 0.4 + np.array([0, h0, 0]), dv * d.base * 1.15 + np.array([0, h0 * 0.4, 0]),
               dv * reach * .64 + np.array([0, .13, 0]) + side * .4, dv * reach + np.array([0, -.20, 0]) + side]
         w = d.base * (0.26 + rng.random() * 0.1)
+        if d.paint == 'oak':
+            # One long shoulder takes the lean, a second heel braces behind it.
+            # The intervening roots stay low in the bank, leaving an unbroken
+            # reading of the bole instead of a skirt of equally long claws.
+            load = {0: 1., d.roots // 2: .74}.get(i, .22 + .19*np.cos(a)**2)
+            h0 = d.base * (.57 + 1.35*load)
+            w *= .83 + .64*load
+            run = reach * (.56 + .59*load)
+            rp = [dv*d.base*.23 + [0,h0,0],
+                  dv*d.base*(.94+.15*load) + [0,h0*.47,0] + side*.18,
+                  dv*run*.69 + [0,.025+.12*load,0] + side*.61,
+                  dv*run + [0,-.27,0] + side]
         s.limb(rp, radii=[(0, w, w * 2.0), (0.35, w * 0.72, w * 1.2), (0.75, w * 0.42, w * 0.5), (1, w * 0.2, w * 0.2)],
                square=[(0, 2.6), (1, 2.2)], up=(0, 1, 0), attr=bark, k=d.base * .30, relief=d.plates)
-        if d.paint != 'birch' and i % 2 == 0:
+        if (d.paint == 'oak' and i in (0, d.roots // 2)) or (d.paint == 'dead' and i % 2 == 0):
             flank = np.array([-dv[2], 0, dv[0]]) * (1 if i % 4 else -1)
             toe = rp[2] + dv*.42 + flank*.32
             s.limb([rp[1], rp[2], toe, toe+dv*.63+flank*.52-[0,.27,0]],
@@ -99,14 +121,38 @@ def build(d: TreeDesign) -> AssetSpec:
                    attr=bark,up=out,k=.089)
     # Limbs reaching out, each with two branches; one may be snapped short.
     scaffolds = []
+    borne_crowns = set()
     for (y, a, ln, rise, r) in d.limbs:
         dv = np.array([np.cos(a), 0, np.sin(a)])
         t = y / d.height
         base = np.array([d.lean[0] * t * t, y, d.lean[1] * t * t]) + dv * d.top
         p1 = base + dv * ln * 0.45 + np.array([0, rise * 0.55, 0])
         p2 = base + dv * ln + np.array([0, rise, 0]) + np.array([-dv[2], 0, dv[0]]) * ln * 0.12
+        if d.paint == 'oak':
+            # A bough bears down just beyond the crotch, then turns toward the
+            # sky. The underside keeps its belly through the first third.
+            heel = base + dv*ln*.21 + np.array([0,rise*.12,0])
+            p1 += np.array([-dv[2],0,dv[0]])*ln*.10
+            # The leader first reaches out of the bole. It then bends up into
+            # the closest bank of leaves: its full-width end must never hang
+            # bare under an overhang when the player looks straight up.
+            bank = min(range(len(d.crown)), key=lambda i: np.linalg.norm(
+                (p2 - d.crown[i][0]) / d.crown[i][1]))
+            centre, spread = (np.asarray(v) for v in d.crown[bank])
+            tip = centre + .22*(p2-centre)/max(1., np.linalg.norm((p2-centre)/spread))
+            reach = tip - p2
+            if np.linalg.norm(reach) > .65:
+                path = [base,heel,p1,p2,p2+reach*[.46,.60,.46],tip]
+            else:
+                path = [base,heel,p1,tip]
+            borne_crowns.add(bank)
+        else:
+            path = [base,p1,p2]
         scaffolds.append((base, p1, p2, r))
-        s.limb([base, p1, p2], radii=[(0, r, r * 0.9), (0.5, r * 0.62, r * 0.58), (1, r * 0.22, r * 0.22)], up=(0, 1, 0), attr=bark, k=r * 0.7, relief=d.plates)
+        taper = [(0,r,r*.90),(.5,r*.62,r*.58),(1,r*.22,r*.22)]
+        if d.paint == 'oak':
+            taper = [(0,r,r*.90),(.37,r*.71,r*.66),(.72,r*.38,r*.34),(1,r*.095,r*.09)]
+        s.limb(path, radii=taper, up=(0, 1, 0), attr=bark, k=r * 0.7, relief=d.plates)
         # The raised grain runs down from the compression side of the joint.
         collar = base - np.array([0, r * 2.2, 0]) - dv * r * .47
         shoulder = base + dv * r * 1.42 + np.array([0, r * .26, 0])
@@ -117,6 +163,9 @@ def build(d: TreeDesign) -> AssetSpec:
             q0 = p1 + (p2 - p1) * (0.3 + j * 0.35)
             side = np.array([-dv[2], 0, dv[0]]) * (1 if j else -1)
             q1 = q0 + side * ln * 0.25 + dv * ln * 0.18 + np.array([0, ln * 0.22, 0])
+            if d.paint == 'oak' and not any(
+                    np.linalg.norm((q1-centre)/radii) < .68 for centre,radii in d.crown):
+                continue
             s.limb([q0, q1], radii=[(0, r * 0.36, r * 0.33), (1, r * 0.1, r * 0.1)], up=(0, 1, 0), attr=bark, k=r * 0.3)
     if d.broken:
         y, a = d.broken
@@ -132,7 +181,7 @@ def build(d: TreeDesign) -> AssetSpec:
     for ci, (centre, radii) in enumerate(d.crown):
         end = np.asarray(centre, float)
         lateral = np.linalg.norm(end[[0, 2]])
-        if lateral < 0.75:
+        if lateral < 0.75 or ci in borne_crowns:
             continue
         # Inherit an existing load-bearing limb. Starting every spray at the bole
         # made a second set of parallel struts in every view from underneath.
@@ -163,9 +212,16 @@ def build(d: TreeDesign) -> AssetSpec:
             # Vary the depth and stagger the fans; the sky shows between their lower tips.
             crown.ellipsoid(c + [0, .19*r[1], 0], r * [.71, .74, .69], leaf, k=min(r)*.18)
             direction = np.arctan2(c[2], c[0]) if ci else d.seed * .42
-            for j, (angle, reach, height, width) in enumerate([
-                    (-1.29,.59,-.18,.55),(-.57,.85,-.40,.46),(.09,.97,-.26,.52),
-                    (.86,.74,.01,.52),(2.15,.54,.31,.52),(3.26,.65,.13,.46)]):
+            # The oak crown is a sweep of three interlocking leaf banks. Its
+            # hanging hem runs outward in the limb's direction. Vary the break
+            # between banks per branch so the tree doesn't repeat a rosette.
+            if d.paint == 'oak':
+                fans = [(-1.08,.65,-.22,.69), (.14,.92,-.37,.62), (1.42,.54,.14,.55)]
+                direction += .35*np.sin(ci*1.72)
+            else:
+                fans = [(-1.29,.59,-.18,.55),(-.57,.85,-.40,.46),(.09,.97,-.26,.52),
+                        (.86,.74,.01,.52),(2.15,.54,.31,.52),(3.26,.65,.13,.46)]
+            for j, (angle, reach, height, width) in enumerate(fans):
                 a = direction + angle + .16*np.sin(ci*1.7 + j)
                 axis = np.array([np.cos(a), 0, np.sin(a)])
                 side = np.array([-axis[2], 0, axis[0]])
@@ -174,9 +230,18 @@ def build(d: TreeDesign) -> AssetSpec:
                 # birch carries smaller pendant fans on the drooping branchlets.
                 birch = d.paint == 'birch'
                 fan = r * [width*(.69 if birch else 1), .41+.10*np.cos(ci+j), width*.84]
-                crown.ellipsoid(tip, fan, leaf, k=min(fan)*.41)
-                knuckle = c + (tip-c)*.58 + [0,.12*r[1],0]
-                crown.ellipsoid(knuckle,fan*[1.02,.89,.93],leaf,k=min(fan)*.39)
+                if birch:
+                    crown.ellipsoid(tip, fan, leaf, k=min(fan)*.41)
+                    knuckle = c + (tip-c)*.58 + [0,.12*r[1],0]
+                    crown.ellipsoid(knuckle,fan*[1.02,.89,.93],leaf,k=min(fan)*.39)
+                else:
+                    # Each bank has a long axis of its own, a full shoulder and
+                    # a turned-under tip. The wide face reads on a lateral walk.
+                    bank_frame = np.column_stack([axis, [0,1,0], side])
+                    bank = [fan[0]*1.15,fan[1]*.94,fan[2]*.74]
+                    crown.ellipsoid(tip, bank, leaf, k=min(bank)*.45, rot=bank_frame)
+                    knuckle = c + (tip-c)*.51 + [0,.09*r[1],0]
+                    crown.ellipsoid(knuckle,fan*[1.08,1.08,1.02],leaf,k=min(fan)*.53)
                 small = tip + r*(axis*.23 + side*(.19 if j%2 else -.19)
                                      + [0,-.36 if birch else -.19,0])
                 crown.ellipsoid(small, fan*[.54,.87 if birch else .71,.58], leaf, k=min(fan)*.20)
@@ -185,8 +250,8 @@ def build(d: TreeDesign) -> AssetSpec:
             opening = c + r*[.78*np.cos(gap), -.59, .78*np.sin(gap)]
             crown.sub(Ellipsoid(opening, r*[.38,.28,.42]), k=min(r)*.09)
         # The edge breaks into clusters: deeper cells, then fine leafiness.
-        crown.displace(Relief(0.12, 1.1, 1.0, 'cells', 7))
-        crown.displace(Relief(0.04, 4.5, 1.0, 'cells', 13))
+        crown.displace(Relief(.063 if d.paint == 'oak' else .12, 1.1, 1.0, 'cells', 7))
+        crown.displace(Relief(.013 if d.paint == 'oak' else .04, 4.5, 1.0, 'cells', 13))
         parts.append(Part(crown, cell=d.crown_cell, faces=d.crown_faces))
     return AssetSpec(d.name, parts, lambda m: paint(m, d), texture=2048, bake_size=2048, height=d.height + 3, centre=d.height * 0.55,
                      extrusion=0.04, lods=d.lods, closeups=[('roots', 30, 0.8, 5.5, 50), ('bark', 10, 2.0, 2.2, 60)])
@@ -210,16 +275,30 @@ def paint(m: Surface, d: TreeDesign) -> Painted:
         c = hue_shift_shadow(c, crev * 0.8 + (1 - m.ao) * 0.6)
         c = mix(c, c * 1.8 + 0.04, crest * 0.6)
     else:
-        c = col * (0.8 + 0.4 * g[:, None])
-        c = hue_shift_shadow(c, crev * 0.75 + (1 - m.ao) * 0.6, toward=(0.08, 0.1, 0.08))
-        c = mix(c, c * 1.55 + srgb_to_linear(np.array([0.05, 0.05, 0.045])), crest * 0.55)
+        # Follow the twist of the bole with two broad brush faces. Curvature is
+        # only a small accent: baking every little hollow black makes a mottled
+        # trunk long before any camera-dependent lighting reaches the geometry.
+        t = np.clip(P[:,1]/d.height, 0, 1)
+        fibre = np.arctan2(P[:,2]-d.lean[1]*t*t,P[:,0]-d.lean[0]*t*t) - d.twist*t
+        raised_face = smoothstep(.08,.87,np.cos(2*fibre + .43*np.sin(P[:,1]*.74)))
+        roll = raised_face * (.47 + .53*smoothstep(.14,.84,m.ao))
+        c = col * (.94 + .13*g[:,None])
+        c *= 1. + np.outer(roll,[.27,.20,.11])
+        c = hue_shift_shadow(c, crev*.15+(1-m.ao)*.36, toward=(.12,.15,.18))
+        c = mix(c, c*1.18, crest*.18)
     moss_amt = smoothstep(0.1, 0.7, -N[:, 2] * 0.6 + N[:, 1] * 0.7 + (noise(P, 1.3, 3, 5) - 0.5) * 0.9) * (1 - smoothstep(1.0, 4.0, P[:, 1]))
     if d.paint == 'birch':
         moss_amt *= 0.4
     moss = srgb_to_linear(np.array([0.22, 0.29, 0.12])) * (0.75 + 0.5 * noise(P, 9, 2, 6))[:, None]
+    if d.paint == 'oak':
+        # A single moss seam occupies the upward-facing damp bank of the root.
+        # Its umber undertone keeps bark and moss related in the deep shade.
+        moss = srgb_to_linear(np.array([.238,.248,.155]))
+        seam = smoothstep(.42,.78,N[:,1]*.84 - N[:,2]*.36)
+        moss_amt *= seam * (1.-smoothstep(.50,2.15,P[:,1]))
     c = mix(c, moss, np.clip(moss_amt, 0, 1) * 0.9)
     lichen = smoothstep(0.7, 0.78, noise(P, 7, 2, 8)) * (1 - moss_amt)
-    c = mix(c, srgb_to_linear(np.array([0.5, 0.54, 0.42])), lichen * 0.55)
+    c = mix(c, srgb_to_linear(np.array([0.5, 0.54, 0.42])), lichen * (.10 if d.paint == 'oak' else .55))
     soil = 1 - smoothstep(-0.1, 0.35, P[:, 1])
     c = mix(c, srgb_to_linear(np.array([0.1, 0.08, 0.06])), soil * 0.85)
     if d.hollow is not None:

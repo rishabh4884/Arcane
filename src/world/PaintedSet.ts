@@ -8,8 +8,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from './LanternLighting.ts';
 import { type PaintCamera, viewLogScore } from './paintedShots.ts';
 import { forestLayout } from './spatial.ts';
+import { clayBounds, openingClayPaint } from './footwayPaint.ts';
 import { trailMask } from './journeyFrame.ts';
-import { paintedGround, rockPlacements, treePlacements } from './woodlandLayout.ts';
+import { GROUND, paintedGround, rockPlacements, treePlacements } from './woodlandLayout.ts';
 import { ForestTreeDetail } from './render/ForestTreeDetail.ts';
 import { forestPaint } from './render/ForestPaint.ts';
 import { INK } from './render/InkPaint.ts';
@@ -44,6 +45,7 @@ function slotUniforms() {
   return {
     tPaintA: { value: null as THREE.Texture | null }, tDepthA: { value: null as THREE.Texture | null }, uPaintVPA: { value: new THREE.Matrix4() }, uPaintCamA: { value: new THREE.Vector3() },
     tPaintB: { value: null as THREE.Texture | null }, tDepthB: { value: null as THREE.Texture | null }, uPaintVPB: { value: new THREE.Matrix4() }, uPaintCamB: { value: new THREE.Vector3() },
+    tClay:{value:null as THREE.Texture|null},uClayBounds:{value:clayBounds},
     tSward:{value:null as THREE.Texture|null},tTread:{value:null as THREE.Texture|null},uRoad:{value:0},uTrailSpan:{value:1},
     uMix: { value: 0 }, uDepthMax: { value: 400 }, uShotGround: { value: 0 },
   };
@@ -83,7 +85,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
     fragmentShader: /* glsl */`
       uniform sampler2D tPaintA; uniform sampler2D tDepthA; uniform mat4 uPaintVPA; uniform vec3 uPaintCamA;
       uniform sampler2D tPaintB; uniform sampler2D tDepthB; uniform mat4 uPaintVPB; uniform vec3 uPaintCamB;
-      uniform sampler2D tTread,tSward; uniform float uRoad,uTrailSpan;
+      uniform sampler2D tTread,tSward,tClay; uniform vec4 uClayBounds; uniform float uRoad,uTrailSpan;
       uniform float uMix; uniform float uDepthMax; uniform float uShotGround; uniform vec3 uFallback; uniform vec3 uTint; uniform float uTime;
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
@@ -154,22 +156,37 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           #if GROUND
             vec2 soil=vRestWorld.xz;
             vec4 trail=texture2D(tTread,soil/uTrailSpan+.5);
-            float hollow=psNoise(soil*.24+vec2(2.,13.))*.55+.45*(1.-smoothstep(-2.,2.,vRestWorld.y));
-            float mould=psNoise(soil*vec2(.92,.68)+.5*psNoise(soil*.27));
-            float sleeve=smoothstep(.055,.67,trail.r+(mould-.5)*.13)*uRoad;
-            vec3 earth=mix(vec3(.054,.034,.021),vec3(.081,.055,.033),mould);
-            earth=mix(earth,vec3(.042,.048,.035),hollow*.44+trail.g*.15);
+            float mould=psNoise(soil*vec2(.72,.52)+.49*psNoise(soil*.24));
+            float brush=psNoise(soil*mat2(.90,.34,-.47,1.38));
+            float sleeve=smoothstep(.015,.73,trail.r+(mould-.50)*.26+(brush-.5)*.10)*uRoad;
             float yard=smoothstep(.04,.96,trail.b+(mould-.5)*.24)*uRoad;
-            local=mix(vColor*(.71+.23*mould),earth,max(sleeve,yard));
+            // The damp middle of the footway shares a little of the wood's
+            // pigment. Compressed clay draws across it in broader dry planes.
+            vec3 bank=vColor*(.72+.23*mould);
+            vec3 loam=mix(bank*.65,vec3(.046,.031,.022),.67);
+            float scuff=smoothstep(.29,.70,.57*mould+.43*brush+.10*trail.r);
+            vec3 earth=mix(loam,vec3(.057,.039,.028),scuff);
+            local=mix(bank,earth,max(sleeve,yard));
             local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
             float contact=trail.a;
             local=mix(local,local*vec3(.38,.46,.43),smoothstep(.04,.85,contact));
-            // Shallow runs of standing water follow a worn shoulder. The dry
-            // islands split them where the tread crosses a rise.
-            float worn=abs(trail.r-.54+(mould-.5)*.23);
-            float basin=smoothstep(.43,.73,hollow)*smoothstep(.34,.65,mould);
-            float water=(1.-smoothstep(.025,.16,worn))*basin*uRoad*(1.-yard);
-            local=mix(local,vec3(.046,.062,.067)*(.68+.52*moon),water*.88);
+            // Moist clay shows a dark interior and one broken stroke of sky.
+            // Its reflection is directional and falls into shade under a bough.
+            float damp=trail.g*uRoad*(1.-yard);
+            float pool=smoothstep(.10,.58,damp+(brush-.52)*.10);
+            vec3 eyeDir=normalize(cameraPosition-vRestWorld);
+            float grazing=1.-max(0.,dot(eyeDir,normalize(vNormalW)));
+            float coolRim=smoothstep(.42,.73,damp)*(1.-smoothstep(.77,1.,damp));
+            coolRim*=smoothstep(.29,.55,brush)*(.19+.81*moon)*(.24+.76*grazing*grazing);
+            local=mix(local,vec3(.020,.023,.026)*(.68+.26*brush),pool*.86);
+            local+=vec3(.028,.040,.050)*coolRim;
+            vec2 clayUV=(soil-uClayBounds.xy)/uClayBounds.zw;
+            if(uRoad>.5 && all(greaterThanEqual(clayUV,vec2(0.))) && all(lessThanEqual(clayUV,vec2(1.)))){
+              vec3 slip=texture2D(tClay,clayUV).rgb;
+              local*=1.-.67*slip.g;
+              local+=slip.r*vec3(.055,.034,.017)*(.56+.44*brush);
+              local+=slip.b*vec3(.035,.066,.086)*(.28+.72*moon)*(.40+.60*grazing);
+            }
             // Blades spring from the shaded thatch of their own stand. Keep hoof-worn
             // clay exposed where a clump borders the walking line.
             float bed=texture2D(tSward,soil/uTrailSpan+.5).r*uRoad*(1.-.88*max(sleeve,yard));
@@ -264,10 +281,18 @@ export class PaintedSet {
   private region = '';
   private releaseCanopy?:()=>void;
   private disposed = false;
+  private readonly soilHeights: THREE.DataTexture;
   private readonly barkPaints: THREE.Texture[] = [];
   private readonly crownPaints=new Map<string,THREE.Texture>();
 
-  private constructor(private readonly name: string, private readonly gameplay: Painting, private readonly time: {value:number}) { this.group.name = 'Painted set'; }
+  private constructor(private readonly name: string, private readonly gameplay: Painting, private readonly time: {value:number}) {
+    this.group.name = 'Painted set';
+    const {positions}=paintedGround(), stride=GROUND.seg+1;
+    const height=new Float32Array(stride*stride);
+    for(let i=0;i<height.length;i++)height[i]=positions[i*3+1];
+    this.soilHeights=new THREE.DataTexture(height,stride,stride,THREE.RedFormat,THREE.FloatType);
+    this.soilHeights.needsUpdate=true;
+  }
 
   /** Load a painted set by name, or null if it has not been built. */
   static async load(name: string, renderer:THREE.WebGLRenderer,time:{value:number},sward?:THREE.Texture): Promise<PaintedSet | null> {
@@ -281,7 +306,7 @@ export class PaintedSet {
       set.slots.tSward.value=sward??null;
       set.manifest = Array.isArray(manifest) ? manifest : [];
       set.build(proxies.scene);
-      set.releaseCanopy=paintCanopyLight(renderer,set.group);
+      set.releaseCanopy=paintCanopyLight(renderer,set.group,set.soilHeights);
       set.assign(painting, painting, 0);
       return set;
     } catch (error) {
@@ -300,6 +325,7 @@ export class PaintedSet {
     };
     const sites = forestLayout();
     // The ground: the very terrain the creatures walk on.
+    this.slots.tClay.value=openingClayPaint();
     const mask=trailMask();
     this.slots.tTread.value=mask.texture;this.slots.uTrailSpan.value=mask.span;
     const gd = paintedGround();
@@ -338,6 +364,7 @@ export class PaintedSet {
     for (const [kind, list] of byKind) {
       const family=kind.split('_')[0];
       const treeMaterial=forestPaint(this.time,this.tint,'tree',family);
+      treeMaterial.uniforms.uSoilHeights={value:this.soilHeights};
       this.materials.push(treeMaterial);
       const profile=barkProfiles[kind as keyof typeof barkProfiles];
       if(profile){
@@ -498,7 +525,9 @@ export class PaintedSet {
     this.releaseCanopy?.();
     for(const texture of this.barkPaints)texture.dispose();
     for(const texture of this.crownPaints.values())texture.dispose();
+    this.soilHeights.dispose();
     this.slots.tTread.value?.dispose();
+    this.slots.tClay.value?.dispose();
     for (const trees of this.treeDetail) trees.dispose();
     for (const m of this.materials) m.dispose();
     for (const g of this.geometries) g.dispose();

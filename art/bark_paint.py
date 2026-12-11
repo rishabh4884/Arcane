@@ -101,7 +101,15 @@ def paint(name, design):
         # Individual plates with pointed, sometimes split ends. Start in a
         # local hollow. Follow its path while allowing the fibres to run out
         # and form a new plate farther up.
-        count = 165 if dead else 225
+        # An old oak has a handful of broad growth plates sweeping out of
+        # the compression side of a fork. Leave the other face of the bole
+        # almost unmarked. A dead snag keeps its splintered, finer grain.
+        if not dead:
+            wide = gaussian_filter(surface, (23, 29), mode=mode)
+            fold = np.clip(surface - wide, -.25, .25)
+            ink = np.clip((-fold-.020)*1.9, 0, .42)
+            raised = np.clip((fold-.035)*2.7, 0, .54)
+        count = 165 if dead else 46
         for _ in range(count):
             bottom = rng.uniform(-1.65, height)
             short = rng.random() < .56
@@ -127,7 +135,8 @@ def paint(name, design):
             spine += gaussian_filter1d(offsets[scores.argmax(axis=1)].astype(float), 8) / WIDTH * (.28 if short else 1.)
             delta = (x - spine[:, None] + .5) % 1 - .5
             taper = np.sin(np.pi * t[rows, None])**.68
-            width = rng.uniform(.0025, .0072) * (.14 + .86 * taper)
+            width = rng.uniform(.0025, .0072) if dead else rng.uniform(.004,.009)
+            width *= .14 + .86*taper
             # Widen and close the plate around a local sliver of exposed wood.
             split = np.maximum(0, np.sin(np.pi * (t[rows, None] - .10) / .65))
             branch = delta - width * (2.7 + 1.4 * np.sin(phase)) * split**1.8
