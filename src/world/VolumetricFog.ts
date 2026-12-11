@@ -1,10 +1,39 @@
 import * as THREE from 'three';
+import { airSections, AIR_SECTION_GLSL } from './render/AirVolume.ts';
+import { canopyLight, CANOPY_LIGHT_GLSL } from './render/CanopyLight.ts';
+import { INK } from './render/InkPaint.ts';
 import { seededRandom, terrainHeight } from './spatial.ts';
 import { createLanternUniform, LANTERN_GLSL, MIST_TINT, SPELL_LIGHTS, type LanternUniform } from './LanternLighting.ts';
+
+/** A tile of interlocking washes. Low frequencies carry the shapes, with one
+ * narrower broken edge. Mipmaps keep the drifting paint steady at a distance. */
+function mistWash() {
+  const size=128, grid=32, random=seededRandom(0x5fa746e);
+  const knots=Float32Array.from({length:grid*grid},random);
+  const sample=(x:number,y:number)=>{
+    const i=Math.floor(x),j=Math.floor(y);
+    const at=(u:number,v:number)=>knots[(v & (grid-1))*grid+(u & (grid-1))];
+    const fx=x-i,fy=y-j, t=fx*fx*(3-2*fx),u=fy*fy*(3-2*fy);
+    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(at(i,j),at(i+1,j),t),
+      THREE.MathUtils.lerp(at(i,j+1),at(i+1,j+1),t),u);
+  };
+  const paint=new Uint8Array(size*size);
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
+    const u=x/size*grid,v=y/size*grid;
+    const bend=sample(u,v)*.7;
+    paint[y*size+x]=Math.round(255*(.68*sample(u+bend,v)+.24*sample(2*u,2*v+bend)+.08*sample(4*u,4*v)));
+  }
+  const texture=new THREE.DataTexture(paint,size,size,THREE.RedFormat);
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;texture.needsUpdate=true;
+  return texture;
+}
 
 /** Several depth-separated, softly-lit fog volumes drift independently through the fixed forest. */
 export class VolumetricFog {
   readonly group=new THREE.Group();
+  private readonly wash=mistWash();
   private readonly time={value:0};
   private readonly motion={value:1};
   private readonly volume:THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>;
@@ -49,63 +78,57 @@ export class VolumetricFog {
       }
     }
     this.cloudCount=origins.length/4;
-    const source=new THREE.SphereGeometry(1,16,8),geometry=new THREE.InstancedBufferGeometry();
-    geometry.setIndex(source.index);geometry.setAttribute('position',source.getAttribute('position'));geometry.setAttribute('uv',source.getAttribute('uv'));
+    const geometry=airSections(8);
     geometry.setAttribute('fogOrigin',new THREE.InstancedBufferAttribute(new Float32Array(origins),4));
     geometry.setAttribute('fogSize',new THREE.InstancedBufferAttribute(new Float32Array(sizes),2));
-    geometry.setAttribute('fogShade',new THREE.InstancedBufferAttribute(new Float32Array(colors),1));geometry.instanceCount=this.cloudCount;
-    source.dispose();
+    geometry.setAttribute('fogShade',new THREE.InstancedBufferAttribute(new Float32Array(colors),1));
+    geometry.instanceCount=this.cloudCount;
     const material=new THREE.ShaderMaterial({
-      transparent:true,depthWrite:false,depthTest:true,side:THREE.FrontSide,uniforms:{uTime:this.time,uMotion:this.motion,uLanterns:this.lanterns,uMistTint:MIST_TINT,...SPELL_LIGHTS},
-      vertexShader:`attribute vec4 fogOrigin;attribute vec2 fogSize;attribute float fogShade;uniform float uTime;uniform float uMotion;
-        varying vec3 vLocal;varying vec3 vWorld;varying vec3 vScale;varying float vDepth;varying float vShade;
+      transparent:true,depthWrite:false,
+      uniforms:{uTime:this.time,uMotion:this.motion,uLanterns:this.lanterns,uMistTint:MIST_TINT,uWash:{value:this.wash},
+        uDaylight:INK.uDaylight,...SPELL_LIGHTS,...canopyLight},
+      vertexShader:`
+        attribute vec4 fogOrigin;attribute vec2 fogSize;attribute float fogShade;
+        uniform float uTime;uniform float uMotion;
+        varying vec3 local;varying vec3 world;varying vec3 eye;varying float spacing;varying float shade;
+        ${AIR_SECTION_GLSL}
         void main(){
-          vShade=fogShade; vLocal=position;
-          vScale=vec3(fogSize.x*.50,fogSize.y*.61,fogSize.x*(.27+.07*sin(fogOrigin.w)));
-          vec3 drift=vec3(sin(uTime*.07+fogOrigin.w)*1.5,.18*sin(uTime*.11+fogOrigin.w),0.)*uMotion;
-          vWorld=fogOrigin.xyz+drift+vScale*position;
-          vec4 mv=viewMatrix*vec4(vWorld,1.);vDepth=-mv.z;gl_Position=projectionMatrix*mv;
+          vec3 scale=vec3(fogSize.x*.50,fogSize.y*.61,fogSize.x*(.27+.07*sin(fogOrigin.w)));
+          vec3 axis=scale*vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
+          local=airSection(position,axis);
+          vec3 drift=vec3(sin(uTime*.07+fogOrigin.w)*1.5,.11*sin(uTime*.11+fogOrigin.w),0.)*uMotion;
+          world=fogOrigin.xyz+drift+scale*local;
+          eye=(viewMatrix*vec4(world,1.)).xyz;
+          spacing=2.*length(axis)/8.;
+          shade=fogShade;
+          gl_Position=projectionMatrix*vec4(eye,1.);
         }`,
-       fragmentShader:`varying vec3 vLocal;varying vec3 vWorld;varying vec3 vScale;varying float vDepth;varying float vShade;uniform float uTime;uniform vec3 uMistTint;
-         ${LANTERN_GLSL}
-        float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
-        float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
-        float fbm(vec2 p){float n=0.0,a=.55;for(int i=0;i<3;i++){n+=noise(p)*a;p=mat2(1.6,1.2,-1.2,1.6)*p+vec2(7.1,3.7);a*=.5;}return n;}
-         void main(){
-           // Reject fragments outside the visible depth band before evaluating layered noise.
-           if(vDepth>78.0||vDepth<2.0)discard;
-           vec3 direction=normalize(vWorld-cameraPosition);
-           vec3 ray=direction/vScale;
-           // The front surface passes the opaque depth test. The chord gives a
-           // thick core, thinning to nothing when the view grazes the bank.
-           float chord=max(0.,-2.*dot(vLocal,ray)/dot(ray,ray));
-           // Soften the intersection of the ellipsoid with the actual hillside.
-           // Depth testing alone cuts a crisp horizontal shelf through a bank.
-           vec2 xz=vWorld.xz;
-           float hills=sin(xz.x*.057)*1.6+sin(xz.y*.064+xz.x*.025)*1.3+cos(xz.x*.12-xz.y*.043)*.48;
-           float bed=hills*smoothstep(9.,25.,length(xz+vec2(0.,12.)));
-           float thickness=smoothstep(.25,9.,chord)*smoothstep(.03,.98,vWorld.y-bed);
-           if(thickness<.01)discard;
-           vec3 sampleAt=vWorld+direction*chord*.38;
-           float crest=clamp(.5+.5*(vLocal.y+ray.y*chord*.38),0.,1.);
-           float envelope=thickness*(1.-smoothstep(.62,1.,crest)*.66);
-           vec2 wind=vec2(uTime*.045,-uTime*.012);
-           vec2 flow=sampleAt.xz*vec2(.075,.085)+vec2(0.,sampleAt.y*.14)-wind;
-           vec2 warp=vec2(noise(flow*1.3+vec2(uTime*.05,0.)),noise(flow*1.3+vec2(4.2,uTime*.04)))-.5;
-           float billow=fbm(flow+warp*1.4)+.3*noise(flow*3.1-wind*1.7+warp);
-           float pocket=smoothstep(.25,.7,noise(sampleAt.xz*.03+vec2(11.3,4.7)-wind*.35));
-           float density=smoothstep(.28,.8,billow)*envelope*mix(.15,1.15,pocket);
-          float depth=1.0-smoothstep(44.,78.,vDepth);
-          float reveal=smoothstep(2.,8.,vDepth);
-          float alpha=density*depth*mix(.15,.36,smoothstep(12.,56.,vDepth))*reveal*mix(.5,1.25,vShade);
-          if(alpha<.009)discard;
-          vec3 shadowFog=vec3(.11,.17,.19)*uMistTint,litFog=vec3(.24,.31,.31)*uMistTint,moonFog=vec3(.30,.37,.42)*uMistTint;
-          float innerLight=crest*.16+pow(max(0.,sin(vWorld.x*.035+uTime*.05)),3.0)*.07;
-           float lantern=lanternIllumination(sampleAt);
-           vec3 color=mix(shadowFog,litFog,clamp(innerLight*vShade+.08,0.,.38));
-           // Moonlight silvers the upper edges of each bank; lanterns warm what is near them.
-           color=mix(color,moonFog,smoothstep(.45,1.0,crest)*.5*(1.0-density*.5))+vec3(.46,.24,.09)*lantern+spellIllumination(sampleAt)*.35;
-          gl_FragColor=vec4(color,alpha);
+      fragmentShader:`
+        varying vec3 local;varying vec3 world;varying vec3 eye;varying float spacing;varying float shade;
+        uniform float uTime;uniform float uDaylight;uniform vec3 uMistTint;uniform sampler2D uWash;
+        ${LANTERN_GLSL}
+        ${CANOPY_LIGHT_GLSL}
+        void main(){
+          float envelope=1.-smoothstep(.12,.98,dot(local,local));
+          float distanceToEye=length(eye);
+          envelope*=smoothstep(.3,3.5,distanceToEye)*(1.-smoothstep(46.,78.,distanceToEye));
+          if(envelope<.01)discard;
+          vec2 drift=vec2(.00069,-.00019)*uTime;
+          vec2 bank=world.xz*vec2(.0053,.0085)+world.y*vec2(.005,-.009)-drift;
+          float body=texture2D(uWash,bank).r;
+          float curl=texture2D(uWash,bank*2.1+vec2(.36,.21)+body*.028).r;
+          float billow=smoothstep(.21,.78,.72*body+.28*curl);
+          float crest=.5+.5*local.y;
+          float cotton=1.-smoothstep(.49+.26*billow,.98,crest);
+          float travel=spacing*distanceToEye/max(.05,-eye.z);
+          float alpha=1.-exp(-.041*travel*envelope*billow*cotton*shade);
+          if(alpha<.0008)discard;
+          float light=moonThroughWood(world);
+          vec3 unlit=mix(vec3(.032,.054,.063),vec3(.24,.31,.29),uDaylight);
+          vec3 lit=mix(vec3(.16,.223,.257),vec3(.57,.54,.42),uDaylight);
+          vec3 mist=mix(unlit,lit,light*(.22+.78*crest))*uMistTint;
+          mist+=vec3(.46,.24,.09)*lanternIllumination(world)+spellIllumination(world)*.35;
+          gl_FragColor=vec4(mist,alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -113,5 +136,5 @@ export class VolumetricFog {
     this.volume=new THREE.Mesh(geometry,material);this.volume.frustumCulled=false;this.volume.renderOrder=2;this.group.add(this.volume);
   }
   update(dt:number,_camera:THREE.Camera,reducedMotion:boolean):void{if(!reducedMotion)this.time.value+=dt;this.motion.value=reducedMotion?0:1;}
-  dispose():void{if(this.disposed)return;this.disposed=true;this.group.removeFromParent();this.volume.geometry.dispose();this.volume.material.dispose();}
+  dispose():void{if(this.disposed)return;this.disposed=true;this.group.removeFromParent();this.wash.dispose();this.volume.geometry.dispose();this.volume.material.dispose();}
 }

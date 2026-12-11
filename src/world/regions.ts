@@ -148,7 +148,7 @@ export const INK_LIGHT: Record<RegionKey, [string, string, string, string]> = {
 };
 
 export function paintedAir(key: RegionKey): string {
-  return key === 'edge' && PAINTED_WORLD ? '#3e5a56' : LOOKS[key].light.uAir!;
+  return key === 'edge' && PAINTED_WORLD ? '#293b40' : LOOKS[key].light.uAir!;
 }
 
 const MIST_TINTS: Record<RegionKey, string> = { edge: '#ffffff', fen: '#f2fff0', deeps: '#6f8a94', throne: '#e8e4f0', dawn: '#ffe6c4' };
@@ -186,8 +186,8 @@ export class Regions {
     const darken = 1 - spec.depth * 0.18;
     this.env.setTint(new THREE.Color(...look.trees).multiplyScalar(darken), new THREE.Color(look.distant).multiplyScalar(darken), new THREE.Color(look.ground).multiplyScalar(darken), new THREE.Color(...look.grass).multiplyScalar(darken), look.grassHeight);
     for (const [k, c] of Object.entries(look.light)) (FIGURE_LIGHT as Record<string, { value: THREE.Color }>)[k].value.set(c);
-    // In the painted Edge, figures sink into the painting's own air.
-    if (PAINTED_WORLD && spec.key === 'edge') FIGURE_LIGHT.uAir.value.set('#3e5a56');
+    // Figures and the far wood meet in the same colored air across a mood transition.
+    FIGURE_LIGHT.uAir.value.set(paintedAir(spec.key));
     if (PAINTED_WORLD) this.env.paintRegion(spec.key, darken);
     // The mist takes the region's air: near-black teal in the Deeps, warm and pale at dawn.
     MIST_TINT.value.set(MIST_TINTS[spec.key]);

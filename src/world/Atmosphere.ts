@@ -1,4 +1,6 @@
 import {CANOPY_LIGHT_GLSL,canopyLight,woodlandMoon} from './render/CanopyLight.ts';
+import { airSections, AIR_SECTION_GLSL } from './render/AirVolume.ts';
+import { INK } from './render/InkPaint.ts';
 import * as THREE from 'three';
 import { AUTHORED_WORLD, PAINTED_WORLD } from './authored.ts';
 import { LANTERN_GLSL, SPELL_LIGHTS, type LanternUniform, MIST_TINT } from './LanternLighting.ts';
@@ -172,33 +174,46 @@ export class FogWisps {
 export class MoonShafts {
   readonly group = new THREE.Group();
   private readonly material: THREE.ShaderMaterial;
-  private readonly geometry = new THREE.SphereGeometry(1, 16, 8);
+  private readonly geometry = airSections(8);
 
   constructor(time: { value: number }, motion: { value: number }) {
-
     this.material = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
-      uniforms: { ...canopyLight, uTime: time, uMotion: motion, uSeed: { value: 0 } },
-      vertexShader: `varying vec3 local; varying vec3 eyeLocal; varying float depth;
-        void main(){ local=position; eyeLocal=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;
-          vec4 mv=modelViewMatrix*vec4(position,1.);depth=-mv.z;gl_Position=projectionMatrix*mv; }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { ...canopyLight, uTime: time, uMotion: motion, uDaylight: INK.uDaylight, uSeed: { value: 0 } },
+      vertexShader: `
+        varying vec3 local; varying vec3 world; varying vec3 eye; varying float spacing;
+        ${AIR_SECTION_GLSL}
+        void main(){
+          vec3 axis=vec3(modelViewMatrix[0].z,modelViewMatrix[1].z,modelViewMatrix[2].z);
+          local=airSection(position,axis);
+          world=(modelMatrix*vec4(local,1.)).xyz;
+          eye=(viewMatrix*vec4(world,1.)).xyz;
+          spacing=length(axis)*2./8.;
+          gl_Position=projectionMatrix*vec4(eye,1.);
+        }`,
       fragmentShader: `
-        uniform float uTime; uniform float uMotion; uniform float uSeed;
-        varying vec3 local; varying vec3 eyeLocal; varying float depth;
-        uniform mat4 modelMatrix;
+        uniform float uTime; uniform float uMotion; uniform float uSeed; uniform float uDaylight;
+        varying vec3 local; varying vec3 world; varying vec3 eye; varying float spacing;
         ${CANOPY_LIGHT_GLSL}
         ${NOISE_GLSL}
         void main(){
-          vec3 ray=normalize(local-eyeLocal);
-          float chord=max(0.,-2.*dot(local,ray));
-          vec3 mid=local+ray*chord*.5;
-          float height=.5+mid.y*.5;
-          float edge=smoothstep(.08,1.8,chord)*smoothstep(0.,.28,height)*(1.-smoothstep(.76,1.,height));
-          vec2 dustCoord=mid.xz*3.+vec2(mid.y*uSeed,uTime*.075*uMotion);
-          float streak=.36+.64*aNoise(dustCoord);
-          float alpha=edge*streak*.052*smoothstep(2.,10.,depth);
-          alpha*=moonThroughWood((modelMatrix*vec4(mid,1.)).xyz);
-          gl_FragColor=vec4(vec3(.62,.74,.86),alpha);
+          float envelope=1.-smoothstep(.26,.95,dot(local,local));
+          float height=.5+.5*local.y;
+          envelope*=smoothstep(0.,.17,height)*(1.-smoothstep(.78,1.,height));
+          if(envelope<.012)discard;
+          float opening=moonThroughWood(world);
+          if(opening<.01)discard;
+          // A clear strip and a few soft streaks run the length of the
+          // opening. Passing branches interrupt the light at their own depth.
+          vec2 crossWind=local.xz*2.7+vec2(.14*local.y,uSeed);
+          float dust=aNoise(crossWind+vec2(uTime*.031*uMotion,0.));
+          float density=.0068*envelope*opening*smoothstep(.16,.86,dust);
+          float travel=spacing*length(eye)/max(.1,-eye.z);
+          float alpha=1.-exp(-density*travel);
+          vec3 scatter=mix(vec3(.25,.39,.52),vec3(.77,.64,.43),uDaylight);
+          gl_FragColor=vec4(scatter,alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     });
     const random = seededRandom(0x700d);
@@ -209,6 +224,7 @@ export class MoonShafts {
       Object.assign(material.uniforms,canopyLight);
       material.uniforms.uTime = time;
       material.uniforms.uMotion = motion;
+      material.uniforms.uDaylight = INK.uDaylight;
       material.uniforms.uSeed.value = random() * 50;
       const shaft = new THREE.Mesh(this.geometry, material);
       const height = 22 + random() * 8;

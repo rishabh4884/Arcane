@@ -157,29 +157,47 @@ export class ForestEnvironment {
         float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=n(p)*a;p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
         void main(){vec3 d=normalize(direction);
         float facing=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
-        float upper=smoothstep(-.08,.81,d.y);
-        vec3 dusk=vec3(.017,.031,.047)+.30*uAir+vec3(.013,.018,.021)*pow(facing,3.);
-        vec3 c=mix(dusk,vec3(.0008,.0015,.006),upper);
-        // Moon: a pale disc with a soft halo and a wide wash of cold light around it.
+        float upper=smoothstep(-.09,.77,d.y);
+        // The last light on the horizon belongs to the opening under the moon.
+        // The other side of the wood can lose its upper branches into the night.
+        vec3 dusk=vec3(.004,.009,.015)+.11*uAir+vec3(.008,.014,.020)*pow(facing,4.);
+        vec3 c=mix(dusk,vec3(.0013,.0025,.0062),upper);
         float m=dot(d,uMoon);
-        float disc=smoothstep(.99935,.99965,m);
-        float halo=pow(max(0.,m),420.)*.36+pow(max(0.,m),55.)*.068+pow(max(0.,m),8.)*.016;
-        vec2 moonUv=(d.xy-uMoon.xy)*90.;
-        float maria=.82+.18*n(moonUv*1.3+3.)*n(moonUv*2.7);
-        // Stars only in the open sky above, twinkling.
-        vec2 celestial=vec2(atan(d.x,-d.z),asin(clamp(d.y,-1.,1.)));
-        vec2 sp=celestial*51., cell=floor(sp);
-        vec2 offset=fract(sp)-.5-.68*(vec2(h(cell+1.),h(cell+2.))-.5);
-        float mag=pow(h(cell+9.),3.);
-        float rad=.024+.068*mag, aa=max(.016,min(.09,fwidth(sp.y)*.55));
-        float group=.41+.26*n(cell*.12)+.17*n(cell*.037+3.);
-        float star=step(group+.14,h(cell))*(1.-smoothstep(rad-aa,rad+aa,length(offset)))*(.12+.88*mag);
-        star*=(.93+.07*sin(uTime*(.55+h(cell+3.))+h(cell)*30.))*smoothstep(.035,.25,d.y);
-        // Thin clouds drifting across, silvered where they pass the moon.
-        vec2 cp=d.xz/max(d.y+.12,.05)*1.6+vec2(uTime*.012,uTime*.004);
-        float cloudMass=fbm(cp);
-        float cloud=smoothstep(.45,.85,cloudMass)*smoothstep(-.02,.25,d.y);
-        vec3 sky=c*mix(.72,1.0,smoothstep(-.12,.42,d.y));
+        vec3 east=normalize(cross(uMoon,vec3(0.,1.,0.)));
+        vec3 north=cross(east,uMoon);
+        vec2 lunar=vec2(dot(d,east),dot(d,north))/.024;
+        float radius=length(lunar),pen=max(.012,fwidth(radius));
+        float disc=(1.-smoothstep(1.-pen,1.+pen,radius))*step(0.,m);
+        vec3 face=vec3(lunar,sqrt(max(0.,1.-dot(lunar,lunar))));
+        float sunOnMoon=dot(face,vec3(-.74,.38,-.55));
+        float crescent=smoothstep(-.035-pen,.065+pen,sunOnMoon);
+        float halo=.095*pow(max(0.,m),590.)+.023*pow(max(0.,m),65.);
+        float maria=.91+.09*n(lunar*3.6+4.1);
+
+        // Give each ring of latitude fewer stars towards the pole. Wrap the
+        // catalogue at true north so a reverse walk sees one continuous sky.
+        const float tau=6.2831853;
+        float latitude=asin(clamp(d.y,-1.,1.)), row=floor(latitude*49.);
+        float slots=max(1.,floor(tau*49.*cos((row+.5)/49.)));
+        float longitude=fract(atan(d.x,-d.z)/tau+.5);
+        vec2 sp=vec2(longitude*slots+h(vec2(row,8.)),latitude*49.);
+        vec2 cell=vec2(mod(floor(sp.x),slots),row);
+        vec2 offset=fract(sp)-.5-.57*(vec2(h(cell+1.),h(cell+2.))-.5);
+        float mag=pow(h(cell+9.),4.);
+        float grouping=n(d.xz*8.+d.y*3.7);
+        float rad=.029+.099*mag, pixel=max(.018,49.*max(length(dFdx(d)),length(dFdy(d))));
+        float width=sqrt(rad*rad+.32*pixel*pixel);
+        float star=step(.81-.29*grouping,h(cell))*exp(-dot(offset,offset)/(width*width));
+        star*=rad*rad/(width*width)*(.17+.83*mag)*smoothstep(.03,.22,d.y);
+        star*=.96+.04*sin(uTime*(.35+h(cell+3.))+h(cell)*30.);
+
+        // Long cloud shoulders frame stretches of almost bare ink. Their
+        // broad lee sides and thin lit lips stay in place through a camera turn.
+        vec2 cp=d.xz/max(d.y+.17,.09);
+        vec2 swept=vec2(.91*cp.x+.42*cp.y,-.42*cp.x+.91*cp.y);
+        float cloudMass=fbm(swept*vec2(.83,2.05)+vec2(uTime*.006,uTime*.002));
+        float cloud=smoothstep(.40,.69,cloudMass)*smoothstep(-.04,.20,d.y);
+        vec3 sky=c*mix(.76,1.,smoothstep(-.14,.40,d.y));
         // Two banks of the stellar river bend across the vault. The lane
         // between them stays in ink. Anchor the brushwork to direction so
         // its shape is continuous across the back of the world as well.
@@ -192,13 +210,14 @@ export class ForestEnvironment {
         float lace=fbm(gas*vec2(6.,18.)+vec2(billow,2.8));
         float body=smoothstep(.27,.64,billow*.71+.29*lace);
         float bank=1.-smoothstep(.012,.051,abs(lane+.018-.026*(lace-.5)));
-        vec3 silver=mix(vec3(.035,.050,.082),vec3(.068,.048,.083),smoothstep(.22,.89,lace));
-        sky+=silver*veil*body*(1.-.83*bank)*elevation;
-        sky+=vec3(.53,.62,.8)*halo+mix(vec3(.58,.68,.94),vec3(.99,.84,.65),h(cell+14.))*star*(1.-cloud);
-        sky=mix(sky,vec3(.92,.95,.98)*maria,disc*(1.-cloud*.7));
-        float bankLight=smoothstep(.51,.58,cloudMass)*(1.-smoothstep(.58,.68,cloudMass));
-        vec3 cloudPaint=mix(vec3(.008,.014,.025),vec3(.041,.059,.087),bankLight*(.22+.65*facing));
-        sky=mix(sky,cloudPaint+vec3(.14,.18,.26)*halo,cloud*.78);
+        vec3 silver=mix(vec3(.013,.022,.041),vec3(.032,.022,.045),smoothstep(.22,.89,lace));
+        sky+=silver*veil*body*(1.-.91*bank)*elevation;
+        sky+=vec3(.36,.48,.66)*halo+mix(vec3(.55,.67,.88),vec3(.94,.78,.57),h(cell+14.))*star*(1.-cloud*.93);
+        vec3 earthshine=vec3(.019,.030,.046)+sky*.35;
+        sky=mix(sky,mix(earthshine,vec3(.84,.90,.96)*maria,crescent),disc);
+        float bankLight=smoothstep(.40,.49,cloudMass)*(1.-smoothstep(.50,.60,cloudMass));
+        vec3 cloudPaint=mix(vec3(.003,.006,.012),vec3(.028,.041,.062),bankLight*(.16+.84*pow(facing,3.)));
+        sky=mix(sky,cloudPaint+vec3(.085,.13,.20)*halo,cloud*.86);
         // Dawn belongs to the same painted air as the trees and cast, including sky newly exposed
         // by a travelling camera. Clouds remain broad shapes; no foreground is baked into them.
         float sunward=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
