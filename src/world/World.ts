@@ -26,6 +26,7 @@ import { CasterView, worldInputBlocked } from './CasterView.ts';
 import { SPELL_RANGE, chooseRayTarget, screenPointAtDepth, terrainHeight } from './spatial.ts';
 import { disposeGroup, type ScreenFeedback } from './vfx.ts';
 import { gladeLights,hearth,SPELL_LIGHT_COUNT } from './LanternLighting.ts';
+import { moonShadowWash } from './render/MoonShadow.ts';
 import type { CameraKey } from '../cutscene/Cutscene.ts';
 import { ArrivalSightline } from './arrivalSightline.ts';
 import { nearbyScenery, sceneryDistance } from '../cutscene/scenerySightline.ts';
@@ -76,7 +77,7 @@ function createMoonShadows(): THREE.Object3D[] {
   const p = geometry.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) p.setY(i, (PAINTED_WORLD?soilSurface:terrainHeight)(p.getX(i),p.getZ(i))+.012);
   geometry.computeVertexNormals();
-  const catcher = new THREE.Mesh(geometry, new THREE.ShadowMaterial({ color: "#16182a", opacity: 0.54, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const catcher = new THREE.Mesh(geometry, moonShadowWash());
   catcher.receiveShadow = true;
   catcher.renderOrder = 1;
   catcher.name = 'Moon shadow catcher';
