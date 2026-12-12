@@ -1,4 +1,5 @@
 import { fenWater, reedFans } from './fenWater.ts';
+import { caughtLeaves } from './clayShelves.ts';
 import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
 import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
 import { lastGrove } from './lastGrove.ts';
@@ -444,6 +445,32 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
   // margins over the measured hillside so a passing camera sees their thickness.
   const litterRandom=seededRandom(93078);
   const leafMould=['#8c6445','#a77d4e','#73503b','#71634b','#926c43'];
+  // The exposed leaves caught on the clay are close enough to see the
+  // stalk, alternating lobes and turned-up end of the central crease.
+  const oakMargin=[[0,.036,.036],[.14,.045,.043],[.22,.41,.31],[.31,.57,.64],
+    [.38,.42,.49],[.48,.88,.69],[.54,.94,.95],[.62,.63,.72],[.70,.77,.57],
+    [.75,.74,.82],[.82,.38,.54],[.91,.41,.31],[1,0,0]];
+  for(const [i,[x,z,angle,span,lift]] of caughtLeaves.entries()){
+    setPatch(x,z);
+    const dx=Math.cos(angle),dz=Math.sin(angle),bend=.23*Math.sin(i*3.76);
+    const first=vertices.length/3, flip=i%2===0?1:-1;
+    for(const [t,left,right] of oakMargin){
+      const row=vertices.length/3;
+      for(const side of t===1?[0]:[-left,0,right]){
+        const along=t*span,across=span*(bend*t*t+side*.26);
+        const px=x+dx*along-dz*across,pz=z+dz*along+dx*across;
+        const roll=.69*t**4+(.33+.20*flip*side)*Math.abs(side);
+        vertices.push(px,ground(px,pz)+.005+lift*roll,pz);
+        paint.set(leafMould[i%leafMould.length]).multiplyScalar(
+          t<.2?.54:side===0?.78:side*flip>0?1.23:.50);
+        colors.push(paint.r,paint.g,paint.b);
+      }
+      if(row!==first)for(let j=row;j<row+2;j++){
+        indices.push(j-3,j-2,t===1?row:j);
+        if(t<1)indices.push(j,j-2,j+1);
+      }
+    }
+  }
   for(const tree of [...treePlacements(),...lastGrove()]){
     const birch=tree.kind.startsWith('birch');
     const pockets=birch?2:3;

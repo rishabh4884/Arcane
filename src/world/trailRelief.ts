@@ -1,4 +1,5 @@
 import { cutFenBeds } from './fenBeds.ts';
+import { shelfRise } from './clayShelves.ts';
 import { stoneSites } from './forestSites.ts';
 import { openingBankWeight } from './openingBanks.ts';
 import { trailFrame, TRAIL_STATIONS } from './trailRoute.ts';
@@ -109,7 +110,9 @@ for(const {x,z,c,s,radius,width,rise} of turfBanks){
     turf[k]=Math.max(turf[k],rise*fullness*shoulder);
   }
 }
-for(let k=0;k<relief.length;k++)relief[k]+=turf[k];
+for(let k=0;k<relief.length;k++){
+  relief[k]+=turf[k]+shelfRise(k%span-half,Math.floor(k/span)-half);
+}
 cutFenBeds((x,z,height)=>{
   const k=(z+half)*span+x+half;
   relief[k]+=height*Math.min(1,Math.max(0,nearest[k]-1.7));

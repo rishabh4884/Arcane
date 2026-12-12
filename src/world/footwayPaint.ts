@@ -1,4 +1,5 @@
 import { banks } from './trailRelief.ts';
+import { paintShelves } from './clayShelves.ts';
 import { seededRandom, terrainHeight } from './spatial.ts';
 import { openingBankWeight } from './openingBanks.ts';
 import * as THREE from 'three';
@@ -64,10 +65,10 @@ export function clayBeds(): Slip[] {
     [18.46,19.23,.79,1.14,.51,.14,.11],
     [14.26,21.66,1.42,1.25,.46,-.17,.07],
     [13.51,22.06,1.25,.70,.25,-.13,.04],
-    [10.65,20.57,.43,1.20,.31,.17,.19],
-    [9.76,20.14,.79,.68,.22,-.13,.32],
-    [7.83,21.94,-.26,1.23,.53,.13,.06],
-    [7.38,22.23,-.46,.76,.33,.21,.13],
+    [11.26,19.95,-.46,1.24,.40,.27,.13],
+    [9.76,20.25,-.52,.70,.24,-.13,.21],
+    [7.84,22.28,.49,1.46,.62,-.11,.09],
+    [7.06,22.08,.16,.66,.26,.27,.13],
     [5.15,19.62,1.52,1.57,.59,-.24,.93],
     [4.78,19.42,1.13,.79,.31,.14,.48],
     [2.06,20.61,.15,.92,.34,.12,.14],
@@ -153,6 +154,7 @@ export function footwayPaint() {
     }
     c.restore();
   }
+  paintShelves(c);
   const texture = new THREE.CanvasTexture(canvas);
   texture.name='Painted slip and broken clay along the tread';
   texture.anisotropy=4;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/game/campaign';
 import { clayBeds, clayBounds } from '../src/world/footwayPaint';
+import { caughtLeaves, shelfRise } from '../src/world/clayShelves';
 import { trailMask } from '../src/world/journeyFrame';
 import { trailRelief, banks } from '../src/world/trailRelief';
 import { TRAIL_STATIONS, trailFrame } from '../src/world/trailRoute';
@@ -41,6 +42,26 @@ describe('bank, tread and damp clay',()=>{
     for(const [x,z] of beds) {
       expect(Math.abs(x)).toBeLessThan(clayBounds.z/2-1);
       expect(Math.abs(z)).toBeLessThan(clayBounds.w/2-1);
+    }
+  });
+  it('raises the two banks at the last flower without a step on the worn tread',()=>{
+    expect(shelfRise(11,20)).toBeGreaterThan(.05);
+    expect(shelfRise(8,22)).toBeGreaterThan(.06);
+    for(let z=14;z<=25;z++)for(let x=-8;x<=19;x++){
+      const onPath=banks.some(b=>(x-b.x)**2+(z-b.z)**2<.58**2);
+      const rise=shelfRise(x,z);
+      expect(rise).toBeGreaterThanOrEqual(0);
+      expect(rise).toBeLessThan(onPath?.03:.08);
+    }
+    for(const [x,z,,span] of caughtLeaves){
+      // Measure to the line, including the crossing between samples.
+      let gap=Infinity;
+      for(let i=1;i<banks.length;i++){
+        const a=banks[i-1],b=banks[i],dx=b.x-a.x,dz=b.z-a.z;
+        const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)));
+        gap=Math.min(gap,Math.hypot(x-a.x-t*dx,z-a.z-t*dz));
+      }
+      expect(gap-span*1.05).toBeGreaterThan(.2);
     }
   });
 });
