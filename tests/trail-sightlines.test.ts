@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { LEVELS } from '../src/game/campaign';
+import { LEVELS, trialLevel } from '../src/game/campaign';
 import type { ForestEnvironment } from '../src/world/ForestEnvironment';
 import { landmarkMatrix } from '../src/world/journeyFrame';
 import { ParticleSystem } from '../src/world/particles';
 import { regionFor, Regions } from '../src/world/regions';
 import { banks } from '../src/world/trailRelief';
-import { intersectObstacle, terrainHeight } from '../src/world/spatial';
+import { SPAWN, intersectObstacle, terrainHeight } from '../src/world/spatial';
 import { soilSurface } from '../src/world/woodlandLayout';
 
 // Overlap the walking volumes along the entire tread, including later bends
@@ -17,9 +17,9 @@ const walk = banks.map(({ x, z }, i) => {
   return { box, station: 1 + i / (banks.length - 1) * (LEVELS.length - 1) };
 });
 
-function firstObstruction(mesh: THREE.Mesh) {
+function firstObstruction(mesh: THREE.Mesh, samples = walk) {
   const bounds = new THREE.Box3().setFromObject(mesh);
-  const nearby = walk.filter(({ box }) => box.intersectsBox(bounds));
+  const nearby = samples.filter(({ box }) => box.intersectsBox(bounds));
   if (!nearby.length) return;
 
   // Check actual triangles. A shelter can put a rope across the trail with
@@ -39,6 +39,26 @@ function firstObstruction(mesh: THREE.Mesh) {
     }
   }
 }
+
+it.each(['hollow', 'widow'] as const)('frames the %s trial without planting a support in front of the actor', kind => {
+  const particles = new ParticleSystem(1);
+  const obstacles: ForestEnvironment['obstacles'] = [];
+  const site = new Regions({ obstacles } as ForestEnvironment, particles, particles);
+  const box = new THREE.Box3(
+    new THREE.Vector3(SPAWN.x - 2.6, -5, SPAWN.z - 10),
+    new THREE.Vector3(SPAWN.x + 2.6, 10, SPAWN.z),
+  );
+  try {
+    site.buildDressing(regionFor(trialLevel(kind)));
+    site.group.updateMatrixWorld(true);
+    const support = site.group.getObjectByName(kind === 'hollow' ? 'Bound hazel lantern forks' : 'Split hazel carrying the nursery silk');
+    expect(support).toBeInstanceOf(THREE.Mesh);
+    expect(firstObstruction(support as THREE.Mesh, [{ box, station: 0 }])).toBeUndefined();
+  } finally {
+    site.clear();
+    particles.dispose();
+  }
+});
 
 describe('walking through planted landmarks', () => {
   it.each(['stile', 'market', 'warcamp', 'bower', 'coils', 'loom', 'antlerhall', 'bellmeadow', 'bellfields', 'lastflower'] as const)('keeps the lane through %s clear', piece => {

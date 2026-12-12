@@ -43,7 +43,7 @@ export type SetPiece =
   | 'stile' | 'market' | 'warcamp' | 'bower' | 'chapel' | 'coils' | 'heartwood' | 'firstshade' | 'gallery' | 'lanterns' | 'coldfire'
   | 'orchard' | 'antlerhall' | 'loom' | 'bellmeadow' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
 
-export interface RegionSpec { key: RegionKey; depth: number; set?: SetPiece; seed: number; route?: 'aisle' | 'grove' | 'canopy' }
+export interface RegionSpec { key: RegionKey; depth: number; set?: SetPiece; seed: number; route?: 'aisle' | 'grove' | 'canopy'; trial?: boolean }
 
 const SETS: Partial<Record<number, SetPiece>> = {
   5: 'stile', 8: 'market', 9: 'warcamp', 10: 'bower', 15: 'chapel', 19: 'coils', 20: 'heartwood', 22: 'gallery',
@@ -58,7 +58,7 @@ export function regionFor(level: LevelDef): RegionSpec {
     ? level.name === 'The Wood Without Sky' || level.index % 4 === 3 ? 'canopy'
       : level.index % 3 === 0 ? 'grove' : 'aisle'
     : undefined;
-  return { key: CHAPTER_REGION[level.chapter], depth: (level.index - 1) / (last - 1), set, seed: level.id * 7919, route };
+  return { key: CHAPTER_REGION[level.chapter], depth: (level.index - 1) / (last - 1), set, seed: level.id * 7919, route, trial: level.trial };
 }
 
 /** Regions for cutscenes and the menu, by name. */
@@ -203,7 +203,7 @@ export class Regions {
   get key(): string { return this.current; }
 
   apply(spec: RegionSpec, prepared?: Regions): void {
-    const id = `${spec.key}:${spec.set ?? ''}:${spec.seed}:${spec.route ?? ''}`;
+    const id = `${spec.key}:${spec.set ?? ''}:${spec.seed}:${spec.trial ? 'trial' : spec.route ?? ''}`;
     if (id === this.current && prepared === this.borrowed) return;
     this.clear();
     this.current = id;
@@ -244,7 +244,9 @@ export class Regions {
       build.call(this, rng, spec.depth);
       if (PAINTED_WORLD) this.dropProps();
     }
-    if (spec.set) this.set(spec.set, rng);
+    // The fixed practice camera looks straight down the centre of the glade.
+    // Keep its foreground clear while retaining each creature's own scenery.
+    if (spec.set) this.set(spec.set, rng, spec.trial && PAINTED_WORLD ? soilSurface : terrainHeight, undefined, spec.trial);
     if (spec.route) this.trail(spec, spec.route, rng);
     if (DRAWN_LOOK) drawn(this.group);
   }
@@ -649,7 +651,7 @@ export class Regions {
     this.particles.emit({...particle,x:p.x,y:p.y,z:p.z});
   }
 
-  private set(piece: SetPiece, rng: () => number, ground = terrainHeight, planted?:THREE.Matrix4): void {
+  private set(piece: SetPiece, rng: () => number, ground = terrainHeight, planted?:THREE.Matrix4, trial=false): void {
     // Only landmarks placed on the playable trail participate in steering.
     // The same models can also be built in a film's own coordinate system.
     const footprint=(x:number,z:number,radius:number,height:number)=>{
@@ -704,7 +706,7 @@ export class Regions {
         break;
       }
       case 'loom': {
-        const loom=widowLoom(ground,rng,7);
+        const loom=widowLoom(ground,rng,7,trial);
         for(const foot of loom.feet)footprint(foot.x,foot.z,foot.radius,foot.height);
         this.group.add(loom.supports,loom.lattice,loom.leads,loom.remnants);
         this.animated.push(loom.update);
@@ -746,7 +748,7 @@ export class Regions {
         break;
       }
       case 'lanterns':
-        lanternWalk(this.group,ground,fn=>this.animated.push(()=>fn(this.env.time.value)));
+        lanternWalk(this.group,ground,fn=>this.animated.push(()=>fn(this.env.time.value)),trial);
         break;
       case 'coldfire':
         coldFireGlade(this.group,ground,fn=>this.animated.push(()=>fn(this.env.time.value)));

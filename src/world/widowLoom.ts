@@ -56,10 +56,12 @@ function threads(data: ReturnType<typeof layer>, name:string, time:{value:number
   return lines;
 }
 
-export function widowLoom(ground:(x:number,z:number)=>number,rng:()=>number,count:number){
+export function widowLoom(ground:(x:number,z:number)=>number,rng:()=>number,count:number,trial=false){
   const feet:{x:number,z:number,radius:number,height:number}[]=[];
   const wood=new Paint(), silk=[layer(),layer(),layer()];
-  for(const [w,[x,z,yaw,r,height,lift,drop,turns]] of sites.slice(0,count).entries()){
+  const spans=sites.slice(0,count);
+  if(trial && spans.length)spans[0]=[5.6,8.7,-.75,2.25,3.2,.42,.82,0];
+  for(const [w,[x,z,yaw,r,height,lift,drop,turns]] of spans.entries()){
     const centre=new THREE.Vector3(x,ground(x,z)+height,z);
     const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
     const back=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));

@@ -15,10 +15,11 @@ function spill(slot:number,source:THREE.Object3D,strength:number){
 
 /** Shoulder stations in the landmark's planted frame. The outstretched fork and the
  * empty cage are part of the same shelter; open tread passes between the stations. */
-export function lanternWalk(group:THREE.Group,ground:Ground,animate:(motion:Motion)=>void) {
+export function lanternWalk(group:THREE.Group,ground:Ground,animate:(motion:Motion)=>void,trial=false) {
   const timber=new Paint();
   const posts=[
-    {x:4.22,z:26.65,turn:2.87,h:5.55,slot:0}, {x:-.15,z:10.37,turn:3.48,h:6.25,slot:1},
+    {x:4.22,z:26.65,turn:2.87,h:5.55,slot:0},
+    trial ? {x:-5.3,z:8.1,turn:.28,h:4.9,slot:1} : {x:-.15,z:10.37,turn:3.48,h:6.25,slot:1},
     {x:-20.86,z:-2.39,turn:.3,h:4.9,slot:2}, {x:5.75,z:-5.35,turn:3.05,h:4.25,slot:-1},
   ];
   posts.forEach(({x,z,turn,h,slot},i)=>{
