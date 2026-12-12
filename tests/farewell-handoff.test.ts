@@ -39,6 +39,8 @@ describe('a story body on the combat field',()=>{
     expect(world(staff).distanceTo(foot)).toBeLessThan(.001);
     expect(world(figure.bones.handR).distanceTo(wrist)).toBeLessThan(.015);
     expect(figure.group.getWorldScale(new THREE.Vector3()).y).toBeCloseTo(1);
+    expect(figure.u.uGroundY.value).toBeCloseTo(terrainHeight(5.2,-4.3),4);
+    expect(figure.u.uHeight.value).toBeCloseTo(figure.design.height,4);
     enc.stop();expect(figure.group.parent).toBe(shot.root);
     shot.dispose();stage.field!.dispose();enc.dispose();
   });

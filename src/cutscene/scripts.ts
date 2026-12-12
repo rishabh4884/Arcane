@@ -853,7 +853,7 @@ const ENDING: Script = {
       if (t > 20 + i * 0.5 && g.overrides.dissolve === 1) { delete g.overrides.dissolve; g.awaken(1.1); }
       const a = t * 0.9 + i * 1.57;
       const p = new THREE.Vector3(Math.cos(a) * 1.7, 0, -7.5 + Math.sin(a) * 1.7);
-      g.group.position.set(p.x, terrainHeight(p.x, p.z), p.z);
+      g.group.position.set(p.x, s.ground(p.x, p.z), p.z);
       const ga = s.actors.get(`g${i}`)!;
       ga.input.velocity.set(-Math.sin(a) * 1.5, 0, Math.cos(a) * 1.5);
       ga.input.faceYaw = Math.atan2(ga.input.velocity.x, ga.input.velocity.z);
@@ -867,7 +867,10 @@ const ENDING: Script = {
       if (t > 22 + i * 0.6 && b.overrides.dissolve === 1) { delete b.overrides.dissolve; b.awaken(0.8); }
       s.travel(`b${i}`, [-5 + i * 2.5, -4 + Math.sin(i * 2) * 2], [-4 + i * 2.2 + Math.sin(i) * 2, -6 - (i % 2) * 2], 24 + i * 0.6, 30 + i);
     }
-    if (Math.random() < 0.5 && t > 18) s.stage.particles.emit({ x: (Math.random() - 0.5) * 24, y: terrainHeight(0, -8) + 0.5 + Math.random() * 3, z: -8 + (Math.random() - 0.5) * 16, vx: 0, vy: 0.2, vz: 0, color: new THREE.Color(Math.random() < 0.5 ? '#fff3a8' : '#d4ff9a'), size: 0.06, sizeEnd: 0.01, ttl: 2, drag: 1, style: 'glow' });
+    if (t > 18 && Math.random() < 0.5) {
+      const x=(Math.random()-.5)*24,z=-8+(Math.random()-.5)*16;
+      s.stage.particles.emit({ x, y: s.ground(x,z)+.5+Math.random()*3, z, vx: 0, vy: 0.2, vz: 0, color: new THREE.Color(Math.random() < 0.5 ? '#fff3a8' : '#d4ff9a'), size: 0.06, sizeEnd: 0.01, ttl: 2, drag: 1, style: 'glow' });
+    }
   },
 };
 

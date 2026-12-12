@@ -94,6 +94,7 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
     light:(p,...rest)=>base.light(place(p),...rest),
     illuminate:(slot,p,...rest)=>base.illuminate(slot,place(p),...rest),
     field:{
+      worldY(y){return y*scale+origin.y;},
       aim(eye,look){if(orbit)orbitLens(eye,look,orbit);},
       landmark(name){
         let mark:THREE.Vector3|undefined;

@@ -187,6 +187,15 @@ export class Shot {
           extra?.(anim);fall.act(anim,this.entrance);
         }});
       }else a.figure.update(dt,a.input);
+      // The rig acts in the shot's frame. Mist and the edge of a dissolve
+      // compare against world-space vertices once the field is placed back
+      // on the trail. On a downhill kill that difference can cover a gnome.
+      const worldY=this.stage.field?.worldY;
+      if(worldY){
+        const u=a.figure.u;
+        u.uGroundY.value=worldY(a.input.groundY);
+        u.uHeight.value=a.figure.design.height*a.figure.group.scale.y*(worldY(1)-worldY(0));
+      }
       a.figure.lift.position.y += a.hover;
     }
     this.afterPose?.();

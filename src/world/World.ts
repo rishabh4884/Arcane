@@ -91,7 +91,13 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   particles: Pick<Particles,'emit'|'burst'>;
   mist: Pick<Particles,'emit'|'burst'>;
-  field?: {ground(x:number,z:number):number; landmark?(name:string):THREE.Vector3|undefined; aim?(eye:THREE.Vector3,look:THREE.Vector3):void;begin():void;finish():void;dispose():void};
+  field?: {
+    ground(x:number,z:number):number;
+    worldY?(stageY:number):number;
+    landmark?(name:string):THREE.Vector3|undefined;
+    aim?(eye:THREE.Vector3,look:THREE.Vector3):void;
+    begin():void;finish():void;dispose():void;
+  };
   light(position: THREE.Vector3, color: THREE.Color, intensity: number, duration: number, distance?: number): void;
   illuminate(slot: number, position: THREE.Vector3, color: THREE.Color, level: number, radius: number): void;
   shake(amount: number): void;
