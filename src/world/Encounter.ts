@@ -2009,6 +2009,7 @@ export class Encounter {
         crown.y += (.35 + room * 1.15) * a.figure.group.scale.y;
       } else if (!head) crown.y += a.spec.height * a.figure.group.scale.y + (a.spec.hover ? a.altitude : 0) + .16;
       return { id: a.id, crown, elder: a.elder, name: a.elder ? `Elder ${a.spec.name.replace(/^The /, '')}` : a.spec.name,
+        radius: a.spec.radius * a.figure.group.scale.x, covered: !a.inClear,
         health: a.state.health, maximum: a.state.maxHealth, state: a.state.pose, progress: a.state.progress };
     });
     this.indicators.update(dt, this.camera, enemies, paused, reducedMotion);
