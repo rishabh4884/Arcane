@@ -1,16 +1,18 @@
 # Arcane — handoff for the next agent
 
-## Current handoff · 12 December 2026
+## Current handoff · 13 December 2026
 
 Keep the work local until Rishabh explicitly authorizes a push. Make each major commit under his configured author and committer identity alone. The earlier push instructions below are historical.
 
 The approved night illustration is the reference for value, form and focus. Look at the small cool edge on the goblin and the root, the broad dark bough behind him, the quiet tread and the distant blue opening. Recreate that relationship in each place's own light. Preserve the painted cast and the clean character shading.
 
-The world remains first. Read the [12 December review](CAMPAIGN_ART_AUDIT.md). The return from the bell field through 44–48, the Seed Gate near the market, the Hollow's invitation and the slope beneath the dawn reunion have a new pass. Preserve the green cloak, warm human face, dark cap on the Herald, hand catch for Grael and clean painted characters.
+The world remains first. Read [The Lantern Road review](CAMPAIGN_ART_AUDIT.md). The birches, fen banks, chapel, ribs, bower, brood silk, hornbeam hall and late meadows have a new pass. Test the ground warnings in combat and the Widow with her surviving eggs through the end of the fight. Preserve the Wanderer's long green cloak, warm human face, dark cap on the Herald, hand catch for Grael and clean painted characters.
 
-Resume at the group of pale trees and the open horizon seen west of the gate. Follow the weaker stretches around 13–22 through the exposed meadow into the fen. Check whether the same light actually lands on the banks, the distant crowns, the grass and a moving creature. Look through the fork behind the goblins, along the gate road in reverse, and across the camp from the far side. Watch for hard grass silhouettes, dark lumps beyond the trunks and the repeated silhouette of the hollow oak. Walk the exposure change around 38–40, inspect the web supports at 33 from the side and check the reveal into 45 in combat. Continue the sky and world work before further individual character revisions.
+Continue at the divided sightline on the way into 45 and the crowded slope at 47. Compare with the goblin under the fork at 1. Walk both ways past the last flower, watch the raised verge against the soil and vary the repeated oak silhouettes where they still compete with actors. Check off-center boss finishes, including Gorrik's dropped club and the Herald's planted staff, through the full farewells with dialogue and sound. The scheduled review films cover particular angles and timings.
 
-The latest local review is **The Last Grove.html** in the same folder as the earlier gallery. It has 23 pairs and four linked movies. The closing film uses the encounter's actual Hollow, the in-game wave skip and a scheduled replay with sound cues rendered separately from the game engine. The other three are silent. Test more killing positions and the full unskipped transition before signing off the ending. The world still needs an uninterrupted sound and motion review across the route.
+The latest local review is **The Lantern Road.html** in `~/.codex/visualizations/2026/11/21/01a1fd50-db96-73c2-b56f-e563e283982c/`. It contains paired views and seven linked films. Keep the movies beside the page. The four trail walks and the Herald are silent. The Widow and ground attacks have isolated timed game sounds.
+
+An earlier review is **The Last Grove.html** in the same folder as the earlier gallery. It has 23 pairs and four linked movies. The closing film uses the encounter's actual Hollow, the in-game wave skip and a scheduled replay with sound cues rendered separately from the game engine. The other three are silent. Test more killing positions and the full unskipped transition before signing off the ending. The world still needs an uninterrupted sound and motion review across the route.
 
 The local review folder has **Night in the Hushwood.html** and three silent walks. Use the menu or arrows to switch views, and hold Space with focus outside the controls for the earlier image. Each comparison names its place. The gallery contains actual game captures from successive changes. The 33-second bell road walk includes the new stones and the return angle.
 
