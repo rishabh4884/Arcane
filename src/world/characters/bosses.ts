@@ -1138,8 +1138,8 @@ function buildRegal(b: Body, look: RegalLook): void {
         const p0: V3 = [x * (1.62 + dx), 3.38, 0.97 + dz], p1: V3 = [x * (1.62 + dx * 1.4), 3.38 - len * 0.38, 1.0 + dz * 1.3], p2: V3 = [x * (1.62 + dx * 1.8), 3.38 - len * 0.72, 1.05 + dz * 1.7], p3: V3 = [x * (1.6 + dx * 2), 3.38 - len, 1.1 + dz * 2];
         const side = x > 0 ? 'L' : 'R';
         const base = 'digit' + digit + side, tip = 'tip' + digit + side;
-        if (!living) b.bone(base,H,p0,p1).bone(tip,base,p1,p3);
-        const fingerBones = living ? [H] : [base,tip];
+        b.bone(base,H,p0,p1).bone(tip,base,p1,p3);
+        const fingerBones = [base,tip];
         digit++;
         s.chain([p0, p1, p2, p3], [0.06, 0.045, 0.035, living ? 0.008 : 0.029], { ...digitSurface, color: handColor, bones: fingerBones, blend: 0.03 });
         for (const k of [p1, p2]) s.blob(k, [0.055, 0.05, 0.055], { ...digitSurface, color: handColor, bones: fingerBones, blend: 0.03 });

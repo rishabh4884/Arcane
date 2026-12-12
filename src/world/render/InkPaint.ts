@@ -156,8 +156,17 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
         float facing = clamp(dot(n, V), 0.0, 1.0);
         float rimAmt = (1.0 - facing) * clamp(dot(n, uMoonDir) * 0.8 + 0.45, 0.0, 1.0);
         float rim = smoothstep(0.47, 0.6, rimAmt + brush * 0.03);
-        col = mix(col, base * 0.35 + uRimColor * 0.62, rim * 0.8);
         float moon=moonThroughWood(vWorld+n*.12);
+        #ifndef INK_TEXTURED
+          // Velvet takes a narrow, cool return. A bent sleeve used to
+          // pick up as much white as the edge of polished metal.
+          if(abs(vSurf.x-14.)<.1){
+            float velvet=1.-smoothstep(.01,.065,dot(base,vec3(.26,.61,.13)));
+            rim*=mix(1.,(.11+.32*moon)*(1.-smoothstep(.12,.43,facing)),velvet);
+          }
+          if(vSurf.x>13.9)rim*=smoothstep(.045,.60,vWorld.y-uGroundY);
+        #endif
+        col = mix(col, base * 0.35 + uRimColor * 0.62, rim * 0.8);
         col*=mix(vec3(.69,.74,.85),vec3(1.0),moon);
         col*=skyUnderBoughs(vWorld,moon,.35*(1.-uDaylight));
         float lamp=lanternIllumination(vWorld,n);

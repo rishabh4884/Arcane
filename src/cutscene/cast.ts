@@ -329,21 +329,7 @@ export function hangingLantern(chain = 2): { group: THREE.Group; pivot: THREE.Ob
   };
 }
 
-/** A throne grown from roots. */
-export function rootThrone(): THREE.Group {
-  const group = new THREE.Group();
-  const bark = '#2b2119';
-  const add = (pts: V3[], r: number[]) => group.add(mesh(tube(pts, r, { radial: 9, wobble: 0.2 }), bark, { rough: 0.95 }));
-  add([[-1.8, 0, 0.6], [-1.6, 1.4, 0.4], [-1.5, 3.0, 0.2], [-1.2, 5.5, -0.1], [-0.6, 7.5, -0.3]], [0.5, 0.42, 0.34, 0.22, 0.05]);
-  add([[1.8, 0, 0.6], [1.6, 1.4, 0.4], [1.5, 3.0, 0.2], [1.2, 5.5, -0.1], [0.6, 7.5, -0.3]], [0.5, 0.42, 0.34, 0.22, 0.05]);
-  add([[-1.6, 2.6, 0.9], [0, 2.4, 1.2], [1.6, 2.6, 0.9]], [0.35, 0.45, 0.35]);
-  add([[-1.3, 0.2, -0.8], [-0.6, 3.5, -0.9], [0, 6.8, -1.0], [0.6, 3.5, -0.9], [1.3, 0.2, -0.8]], [0.4, 0.35, 0.3, 0.35, 0.4]);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU;
-    add([[Math.cos(a) * 1.6, 0.3, Math.sin(a) * 1.4], [Math.cos(a) * 2.6, 0.12, Math.sin(a) * 2.3], [Math.cos(a) * 3.6, 0.02, Math.sin(a) * 3.2]], [0.3, 0.18, 0.04]);
-  }
-  return group;
-}
+export { rootThrone } from './rootThrone.ts';
 
 /** A spread of small flowers that can bloom outward from a point. */
 export function flowerField(center: THREE.Vector3, radius: number, count: number, ground: (x: number, z: number) => number): { mesh: THREE.InstancedMesh; set(t: number, time?: number): void } {

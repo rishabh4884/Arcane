@@ -836,7 +836,7 @@ export class World {
     const key=regionFor(stop).set;
     if(!key)return [];
     const matrix=landmarkMatrix(stop);
-    const centre=new THREE.Vector3(0,0,key==='chapel'?0:-12).applyMatrix4(matrix);
+    const centre=new THREE.Vector3(0,0,key==='chapel'?0:key==='throne'?-22:-12).applyMatrix4(matrix);
     return [{stop,key,matrix,centre}];
   });
   private placeTrailLandmark(site:(typeof this.landmarkSites)[number]):Regions {

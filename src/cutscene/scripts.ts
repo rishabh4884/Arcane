@@ -9,8 +9,9 @@ import { bump, smooth, TAU, type Anim } from '../world/rig/Rig.ts';
 import { terrainHeight } from '../world/spatial.ts';
 import { animateCreatureProjectile, createCreatureProjectile } from '../world/fx/creatureProjectiles.ts';
 import { glowSprite } from '../world/vfx.ts';
-import { bloomkin, BLOOMKIN_COATS, butterflies, flowerField, KINDLER_HANDS, lanternFlower, rootThrone, WARDEN } from './cast.ts';
+import { bloomkin, BLOOMKIN_COATS, butterflies, flowerField, KINDLER_HANDS, lanternFlower, WARDEN } from './cast.ts';
 import type { CameraKey, Script, Shot, V3 } from './Cutscene.ts';
+import { seatRobe } from './seatRobe.ts';
 import { plantHand } from './reach.ts';
 import { BOSS_STORIES } from './bossStories.ts';
 
@@ -666,39 +667,95 @@ const KINDLER: Script = {
 
 /* ═══════════════════════════════════ THE UNLIT KING ═══════════════════════════════════ */
 
+const seatedCloth=new WeakMap<Shot,ReturnType<typeof seatRobe>>();
 const KING: Script = {
   id: 'king', region: 'throne', duration: 31, mood: 'throne',
   camera: [
-    { t: 0, p: G(0, 1.3, 8), l: G(0, 5, -16), fov: 50 },
-    { t: 9, p: G(-1.2, 1.2, 2), l: G(0, 6, -16), fov: 46, ease: 'linear' },
-    { t: 15, p: G(-0.6, 1.4, -4), l: G(0, 8.6, -15.4), fov: 40 },
-    { t: 22, p: G(0.4, 5.2, -9.4), l: G(0, 6.6, -15), fov: 34 },
-    { t: 31, p: G(0, 1.85, 6), l: G(0, 6, -16), fov: 58 },
+    // From the last warm pool, cross slowly into his shade. Stay below the
+    // outstretched palm until the final wide lets us see how far he has come.
+    { t: 0, p: G(2.14, 1.58, 7), l: G(-.94, 4.17, -16), fov: 37 },
+    { t: 8.7, p: G(1.26, 1.78, -1.15), l: G(-.44, 4.37, -16), fov: 38 },
+    { t: 13.8, p: G(1.25, 1.58, -2.8), l: G(0, 5.60, -14.6), fov: 46 },
+    { t: 17.2, p: G(1.56, 2.42, -4.2), l: G(0, 6.65, -13.8), fov: 44 },
+    { t: 22, p: G(.96, 5.87, -7.7), l: G(0, 7.13, -13.56), fov: 34 },
+    { t: 25.8, p: G(1.87, 5.74, -5.72), l: G(-.59, 6.84, -13.26), fov: 36 },
+    { t: 31, p: G(.91, 1.85, 5.52), l: G(0, 5.12, -14), fov: 44 },
   ],
-  title: { at: 16, until: 22, name: 'The Hollow', subtitle: 'Who Forgot the Way Home' },
+  sounds:[{at:10.32,kind:'bone-creak'}],
+  title: { at: 16, until: 21, name: 'The Hollow', subtitle: 'Who Forgot the Way Home' },
   lines: [
-    { at: 4, until: 8, speaker: 'The Hollow', text: 'So. The last of them.' },
+    { at: 4, until: 8, speaker: 'The Hollow', text: 'There you are. I counted one too few.' },
     { at: 14.5, until: 18.5, text: 'The light in his chest is warm. The air around it is bitter cold.', kind: 'caption' },
+    { at: 23.2, until: 27.3, speaker: 'The Hollow', text: 'Come here, little light. You’ll be safe with the others.' },
   ],
   build(s) {
-    const throne = rootThrone();
-    throne.position.copy(s.at(0, -17));
-    throne.scale.setScalar(1.15);
-    s.add(throne);
-    s.actor('king', UNLIT_KING, 0, -16, 0, 0, 0.5);
+    seatedCloth.set(s,seatRobe(s,s.actor('king', UNLIT_KING, 0, -16, 0, 0, 0.5)));
   },
   tick(s, t) {
-    // Seated on the throne, then rising to his full height; at last he holds out a hand.
-    const sit = 1 - smooth(9, 16, t);
-    const reach = smooth(23, 26, t);
-    const a = s.actors.get('king');
-    if (a) a.input.extra = (an) => an.rig.rotPair('thigh', -1.35 * sit).rotPair('knee', 1.4 * sit).pos('hips', 0, -1.6 * sit, -0.4 * sit).rot('spine', 0.15 * sit)
-      .rot('shoulderR', -1.2 * reach, 0, -0.1 * reach).rot('elbowR', -0.3 * reach).rot('handR', -0.5 * reach);
-    s.act('king', 'idle');
-    const k = s.get('king');
-    k.overrides.eyes = 0.7 + smooth(9, 16, t) * 0.6 + Math.sin(t * 2) * 0.1;
-    if (t > 15.6 && t < 15.75) { s.stage.shake(0.4); s.stage.flash('#ffe7a3', 0.15); }
-    s.stage.illuminate(0, v(G(0, 6.3, -15.2)), new THREE.Color('#ffe7a3'), 0.7 + smooth(9, 16, t), 8);
+    const king=s.get('king'), actor=s.actors.get('king')!;
+    const notice=smooth(1.73,3.64,t), listen=bump(4.14,7.63,t);
+    const brace=bump(8.4,12.86,t), rise=smooth(10.18,14.15,t),sit=1-rise;
+    const step=bump(12.76,15.78,t), settle=bump(15.31,16.83,t);
+    const offer=smooth(22.04,25.17,t), palm=smooth(23.25,25.91,t);
+    const gather=smooth(26.52,28.44,t);
+    const z=-16+1.48*smooth(9.42,13.64,t)+.62*smooth(13.61,15.63,t);
+    king.group.position.copy(s.at(-.13*step,z));
+    actor.input.continuous=true;
+    // His ear follows the sound, then he bears down on the living arms
+    // of the seat. The hips come forward under the chest before he rises.
+    actor.input.extra=({rig:r})=>{
+      r.rotPair('thigh',-1.23*sit).rotPair('knee',1.31*sit)
+        .scl('kneeL',0,.08*sit,0).scl('kneeR',0,.08*sit,0)
+        .pos('hips',-.065*brace,-1.60*sit-.16*brace-.09*settle,-.4*sit)
+        .rot('hips',0,-.08*step,.042*brace)
+        .rot('thighL',-.23*step).rot('kneeL',.32*step)
+        .rot('thighR',.18*step).rot('kneeR',.07*step)
+        .rot('spine',.09*sit+.31*brace-.045*step+.078*settle,.096*step-.11*offer)
+        .rot('neck',.14*(1-notice)-.14*brace-.07*offer)
+        .rot('head',.19*(1-notice)-.09*listen-.18*brace,-.23*(1-notice),.11*listen)
+        .rot('cape1',-.23*brace+.09*step).rot('cape2',.17*step-.10*settle);
+      for(const side of ['L','R']){
+        const pressure=bump(side==='L'?8.9:8.2,side==='L'?13.4:12.6,t);
+        const sign=side==='L'?1:-1;
+        // Let each shoulder blade slide down and out. Otherwise his
+        // inhalation lifts the heels of both hands clear of the roots.
+        r.pos('shoulder'+side,sign*.125*sit,-.145*sit+.075*pressure,.087*sit)
+          .rot('shoulder'+side,.12*sit+.14*pressure,0,sign*.062*pressure)
+          .rot('elbow'+side,-.13*sit+.21*pressure).rot('wrist'+side,-.30*sit+.10*pressure);
+        // His claws hang over the lip. The last two trail the others off
+        // the bark, then close first as the invitation becomes a demand.
+        for(let i=0;i<5;i++){
+          const digit=i===4?.55:1;
+          const close=smooth(26.43-i*.13,27.8-i*.13,t);
+          const clasp=digit*(.24*(1-smooth(10.64+i*.09,11.74+i*.09,t))
+            +(side==='R'?.55*close-.15*palm:0));
+          r.rot('digit'+i+side,-clasp,0,sign*(i-1.86)*.054*(side==='R'?palm-.81*close:0))
+            .rot('tip'+i+side,-clasp*.85);
+        }
+      }
+      r.rot('shoulderR',-.91*offer+.12*gather,-.04*offer,-.14*offer)
+        .rot('elbowR',-.15*bump(22.46,25.83,t)-.22*gather)
+        .rot('wristR',-.10*palm+.17*gather,-.46*palm,.41*palm)
+        .rot('handR',-.16*palm+.14*gather);
+    };
+    s.afterPose=()=>{
+      seatedCloth.get(s)?.(1-smooth(15.8,17.7,t));
+      for(const side of ['L','R'] as const){
+        const sign=side==='L'?1:-1;
+        const release=side==='L'?smooth(11.21,12.84,t):smooth(10.79,12.27,t);
+        if(release<1)plantHand(king,side,s.at(2.69*sign,-14.94,2.19),
+          s.at(3.2*sign,-16.82,3.71),1-release,new THREE.Vector3(0,-.07,.02));
+      }
+      if(offer>0)plantHand(king,'R',s.at(-1.21-.145*gather,z+3.33-.34*gather,5.89-.14*gather),
+        s.at(-2.58,z+1,4.72),offer);
+    };
+    s.act('king','idle');
+    s.look('king',s.at(-2+2*notice,3,1.9));
+    king.overrides.eyes=.41+.46*notice+.43*rise+.065*Math.sin(t*2);
+    if(t>15.57)s.cue('weight',()=>s.stage.shake(.19));
+    const pulse=bump(12.8,17.8,t);
+    s.stage.illuminate(0,s.at(0, z+1.07+.68*brace,6.3-1.6*sit-.32*brace),
+      new THREE.Color('#ffe7a3'),.58+.67*rise+.64*pulse,8);
   },
 };
 

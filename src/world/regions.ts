@@ -254,7 +254,7 @@ export class Regions {
     // The two ranks straddle the real trail. The memory keeps its own stage.
     if (piece === 'antlerhall') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(-11,0,0));
     if (piece==='chapel') this.footings=chapelFootings(matrix);
-    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','bellmeadow'].includes(piece) ? soilSurface : terrainHeight;
+    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','bellmeadow','throne'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground,matrix);
     if (DRAWN_LOOK) drawn(this.group);
@@ -819,9 +819,13 @@ export class Regions {
         break;
       }
       case 'throne': {
-        const throne = rootThrone();
-        throne.position.set(0, ground(0, -32), -32);
-        throne.scale.setScalar(1.5);
+        // The traveller's seat is the same object on the return walk
+        // and in the film. The combat lane ends in front of its toes.
+        const along=planted?-22:-17, size=planted?1.60:1.15;
+        const floor=ground(0,along);
+        const throne=rootThrone((x,z)=>(ground(x*size,along+z*size)-floor)/size);
+        throne.position.set(0,floor,along);
+        throne.scale.setScalar(size);
         this.add(throne);
         break;
       }
