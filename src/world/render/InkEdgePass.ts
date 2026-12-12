@@ -27,37 +27,44 @@ export class InkEdgePass extends Pass {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null }, tNormal: { value: this.target.texture }, tDepth: { value: this.target.depthTexture },
+        tSceneDepth: { value: null },
         uTexel: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.1 }, uFar: { value: 200 },
         uInk: INK.uInk, uWeight: { value: 1.0 }, uDrawing: INK.uDrawing,
       },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: /* glsl */`
         #include <packing>
-        uniform sampler2D tDiffuse; uniform sampler2D tNormal; uniform sampler2D tDepth;
+        uniform sampler2D tDiffuse; uniform sampler2D tNormal; uniform sampler2D tDepth; uniform sampler2D tSceneDepth;
         uniform vec2 uTexel; uniform float uNear; uniform float uFar; uniform vec3 uInk; uniform float uWeight; uniform float uDrawing;
         varying vec2 vUv;
-        float viewZ(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar); }
-        float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+        // The normal override sees neither trees outside the ink layer nor
+        // fragments discarded by a dissolving figure. Both ends of a stroke
+        // must be on the visible surface. Allow for depth quantisation and
+        // the different matrix multiplication order of the prop shader.
+        bool visibleAt(vec2 uv, float z) {
+          float sceneZ = -perspectiveDepthToViewZ(texture2D(tSceneDepth, uv).x, uNear, uFar);
+          return abs(z - sceneZ) <= max(0.002, z * 0.0005);
+        }
         void main() {
           vec4 base = texture2D(tDiffuse, vUv);
           float d0 = texture2D(tDepth, vUv).x;
-          // Only where a drawn figure is (or borders one).
+          if (d0 > 0.9999) { gl_FragColor = base; return; }
+          float dc = -perspectiveDepthToViewZ(d0, uNear, uFar);
+          if (dc >= 30.0 || !visibleAt(vUv, dc)) { gl_FragColor = base; return; }
           vec2 o = uTexel * uWeight;
-          float dc = viewZ(vUv);
           vec3 n0 = texture2D(tNormal, vUv).xyz * 2.0 - 1.0;
           float edge = 0.0;
-          float figure = 0.0;
           for (int i = 0; i < 4; i++) {
             vec2 off = i == 0 ? vec2(o.x, 0.0) : i == 1 ? vec2(-o.x, 0.0) : i == 2 ? vec2(0.0, o.y) : vec2(0.0, -o.y);
             float dn = texture2D(tDepth, vUv + off).x;
-            figure = max(figure, step(dn, 0.9999));
+            float zn = -perspectiveDepthToViewZ(dn, uNear, uFar);
+            if (dn > 0.9999 || !visibleAt(vUv + off, zn)) continue;
             vec3 n1 = texture2D(tNormal, vUv + off).xyz * 2.0 - 1.0;
-            float zn = viewZ(vUv + off);
             // A fold: the surface turns sharply.
             float fold = smoothstep(0.5, 0.9, 1.0 - dot(n0, n1));
             // An overlap: one part in front of another (depth jumps relative to distance).
             float overlap = smoothstep(0.08, 0.2, abs(zn - dc) / max(dc, 0.5));
-            edge = max(edge, max(fold, overlap) * step(d0, 0.9999) * step(dn, 0.9999));
+            edge = max(edge, max(fold, overlap));
           }
           // Lines lighten with distance: a small far figure keeps its silhouette, not its folds.
           float fade = 1.0 - smoothstep(9.0, 30.0, dc);
@@ -101,6 +108,7 @@ export class InkEdgePass extends Pass {
     this.scene.background = background;
     this.scene.fog = fog;
     this.material.uniforms.tDiffuse.value = readBuffer.texture;
+    this.material.uniforms.tSceneDepth.value = readBuffer.depthTexture;
     this.material.uniforms.uNear.value = cam.near;
     this.material.uniforms.uFar.value = cam.far;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);

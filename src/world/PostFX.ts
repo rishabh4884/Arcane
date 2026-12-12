@@ -152,8 +152,10 @@ export class PostFX {
   private readonly celLight: CelLightPass | null = null;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, enabled = true, authored = false, drawn = false) {
-    // The scene renders into a target that keeps its depth, so the depth of field can read it.
+    // Let the ink pass read the depth already drawn by the full scene.
+    // EffectComposer clones this target for the alternating read buffer.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    if (drawn) target.depthTexture = new THREE.DepthTexture(1, 1);
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
     // Drawn figures: ink the folds and overlaps inside their silhouettes.
