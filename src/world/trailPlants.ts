@@ -1,4 +1,5 @@
-import { fungalShade, fungusVertices, plantFungus, type FungalSite, type Fungus } from './trailFungi.ts';
+import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
+import { fungalDrifts, sedgeDrifts } from './understoryDrifts.ts';
 import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
@@ -77,6 +78,14 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
           exposed*=smoothstep(.25,.83,sweep);
           c*=mix(vec3(.40,.43,.53),vec3(.72,.72,.76),exposed);
           catchLight*=.35+.65*exposed;
+        }
+        else{
+          // Shelter the foot under the cap. Save the cool edge for gills
+          // exposed through a real break in the crown.
+          float neck=smoothstep(.05,.66,tip);
+          c*=mix(vec3(.21,.24,.30),vec3(.66,.69,.72),neck);
+          c*=mix(.55,1.,smoothstep(-.45,.24,normal.y));
+          catchLight*=neck*.76;
         }
         c+=pigment*catchLight*tip*vec3(.23,.25,.32);
         c+=pigment*(spellIllumination(world,normal)+vec3(1.55,.85,.27)*lanternIllumination(world,normal));
@@ -178,9 +187,16 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     tri(lobe,tip,crease,color,.84);tri(toe,crease,right,color,1.07);tri(right,crease,tip,color,1.02);
   };
   const ledges=PAINTED_WORLD?stoneBeds(forestLayout()):[];
-  const mouldRandom=seededRandom(47332);
+  function setPatch(x:number,z:number){
+    const key=Math.floor(x/16)+','+Math.floor(z/16);
+    let patch=patches.get(key);
+    if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
+    vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
+    return patch;
+  }
   for(let i=0;i<950;i++){
     const p=(i+rng()*.8)/950, level=LEVELS[Math.round(p*(LEVELS.length-1))];
+    if(level.chapter>2)break;
     const frame=trailFrame(p), side=rng()<.5?-1:1;
     const bank=(1.6+Math.pow(rng(),1.5)*4.8)*side;
     let x=frame.x+Math.cos(frame.heading)*bank,z=frame.z+Math.sin(frame.heading)*bank;
@@ -205,10 +221,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
       z=bed.z+reach*Math.sin(angle);
     }
     const y=ground(x,z)-.013;
-    const key=Math.floor(x/16)+','+Math.floor(z/16);
-    let patch=patches.get(key);
-    if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
-    vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
+    setPatch(x,z);
     const opening=p<2.6/(LEVELS.length-1);
     const turn=rng()*Math.PI*2,scale=(.46+rng()*.67)*(.73+.27*Math.min(1,Math.abs(bank)/3.5));
     if(level.chapter===1||level.chapter===2){
@@ -279,51 +292,63 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
             j%3?'#465746':'#636f51',.35+.13*Math.abs(fan),.21*Math.sin(a));
         }
       }
-    }else if(level.chapter===3){
-      const damp=Math.sin(.21*x+.13*z)+.64*Math.cos(z*.31)-.21*y;
-      const hollow=Math.sin(x*.43+z*.16)*Math.cos(z*.33);
-      const kind:Fungus=damp>.61&&hollow>-.08?'trumpet':damp<.28||i%4===0?'bolete':'bonnet';
-      const count=kind==='bolete'?2+i%2:kind==='trumpet'?3+i%3:4+i%2;
+    }
+  }
+
+  // Each seam has one mature pocket, a folded herb at one end and a loose
+  // drift of mould against the stems. Other stretches can recede into shadow.
+  const mouldRandom=seededRandom(47332);
+  for(const {plants,angle} of fungalDrifts(ground)){
+    const {x,z,height}=plants[0];
+    for(const plant of plants){
+      setPatch(plant.x,plant.z).fungi.push(plant);
+      sward?.plant(plant.x,plant.z,angle,.19+plant.width*1.42,.13+plant.width*1.24);
+    }
+    setPatch(x,z);
+    const cs=Math.cos(angle),sn=Math.sin(angle);
+    for(let j=0;j<plants.length+6;j++){
+      const u=(mouldRandom()-.5)*height*10,v=(mouldRandom()-.6)*height*4.8;
+      const px=x+u*cs-v*sn,pz=z+u*sn+v*cs;
+      const length=.086+.151*mouldRandom();
+      fallenLeaf(px,pz,angle+2.7*mouldRandom(),length,length*.26,.024+.03*mouldRandom(),
+        j%3===0?'#80573f':j%3===1?'#68513c':'#745237');
+    }
+    const fx=x+sn*height*1.69,fz=z-cs*height*1.69;
+    for(let j=0;j<6;j++){
+      const a=angle-.12-.47*j+.33*mouldRandom();
+      const rx=fx+.042*Math.cos(a),rz=fz+.042*Math.sin(a);
+      const spread=height*(.73+mouldRandom());
+      leaf(rx,ground(rx,rz)-.013,rz,a,spread,height*(.54+.51*mouldRandom()),
+        .22*height,j===1?'#677652':'#415345',.34,.24*Math.sin(a),.23);
+    }
+  }
+
+  // A whole stand shares the direction of the last gale. Fresh low leaves
+  // bend out from the protected side. Only the old culms keep their husks.
+  const windSeed=seededRandom(12331);
+  for(const {x,z,height:h,angle,ears} of sedgeDrifts()){
+    setPatch(x,z);
+    sward?.plant(x,z,angle,.31+1.37*h,.16+.74*h);
+    const pigment=windSeed()<.48?'#686847':'#576044';
+    for(let j=0;j<7;j++){
+      const fan=(j-3)*.51+.39*windSeed(),a=angle+fan;
+      const rx=x+.049*Math.cos(a),rz=z+.049*Math.sin(a);
+      const low=.34+.46*Math.abs(Math.sin(fan*.81));
+      const length=h*(low+.84*windSeed());
+      const rise=h*(1.58-low)*(.59+.55*windSeed());
+      leaf(rx,ground(rx,rz)-.024,rz,a,length,rise,.017+.048*h,
+        j===1?'#817352':pigment,.2+.50*low,.24*Math.sin(fan));
+    }
+    if(ears){
+      const lean=angle+.36*windSeed(),a=Math.cos(lean),b=Math.sin(lean);
+      const stalk=leaf(x,ground(x,z)-.016,z,lean,h*.69,h*1.36,.012,'#807255',.14,.19);
       for(let j=0;j<5;j++){
-        // Four draws per fruit keep the rest of the established trail planted
-        // on the same marks when the composition of a colony changes.
-        const a=turn+j*2.4,rx=rng(),rz=rng(),growth=rng(),girth=rng();
-        if(j>=count)continue;
-        const radius=kind==='bonnet'?.49:kind==='bolete'?.66:.53;
-        const tx=x+Math.cos(a)*rx*radius,tz=z+Math.sin(a)*rz*radius;
-        const age=(i+j*2)%3;
-        const height=scale*(.16+growth*.24)*(age===0?.61:age===1?.84:1)*(kind==='bonnet'?1.08:1);
-        patch.fungi.push({kind,x:tx,y:ground(tx,tz),z:tz,height,width:height*(.84+.36*girth),
-          turn:a+girth*1.92,age});
-      }
-      // Small groups of curled leaves and moss occupy the sheltered shoulder.
-      // Leave the space between colonies free for the tread to show through.
-      const drift=turn+.48;
-      for(let j=0;j<4+i%5;j++){
-        const along=(mouldRandom()-.5)*1.16,across=(mouldRandom()-.5)*.63;
-        const px=x+along*Math.cos(drift)-across*Math.sin(drift);
-        const pz=z+along*Math.sin(drift)+across*Math.cos(drift);
-        const span=.12+.18*mouldRandom();
-        fallenLeaf(px,pz,drift+.9*(mouldRandom()-.5),span,span*.25,.03+.04*mouldRandom(),
-          j%3===0?'#a27a50':j%3===1?'#78654c':'#805a40');
-      }
-      if(i%3===0){
-        const px=x+.38*Math.cos(drift),pz=z+.38*Math.sin(drift);
-        for(let j=0;j<6;j++){
-          const a=drift+j*1.07,rx=px+.06*Math.cos(a),rz=pz+.06*Math.sin(a);
-          leaf(rx,ground(rx,rz)-.008,rz,a,.13+.08*mouldRandom(),.06+.07*mouldRandom(),.027,'#738051');
-        }
-      }
-    }else{
-      sward?.plant(x,z,turn,.37+.40*scale,.22+.26*scale);
-      // Last year's sedges bend in the same wind. Only a few heads keep their husks.
-      for(let j=0;j<5;j++){
-        const a=turn+j*1.22,h=scale*(.28+rng()*.91),len=(.29+.035*j)*scale;
-        const stem=leaf(x,y,z,a,len,h*.83,j%2?.023:.012,j%2?'#7d795f':'#756c58',.43,.19*Math.sin(a));
-        if(j%2===0)for(let k=0;k<3;k++){
-          const u=.57+.14*k,[px,py,pz]=stem(u),sign=k%2===0?1:-1;
-          leaf(px,py,pz,a+sign*.57,.093*scale,.079*scale,.020*scale,'#a18b68',.73,sign*.32);
-        }
+        const u=.65+j*.068,[px,py,pz]=stalk(u);
+        const side=j%2?1:-1;
+        const finish=1-j*.112;
+        const reach=.149*finish*h;
+        seedSpike(t=>[px+t*reach*(a-side*b*.71),py+t*reach*(1.14-.26*t),pz+t*reach*(b+side*a*.71)],
+          .026*finish*h,'#a28d61');
       }
     }
   }
@@ -339,10 +364,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
       const radial=tree.scale*(1.1+litterRandom()*1.2);
       const cx=tree.x+radial*Math.cos(azimuth),cz=tree.z+radial*Math.sin(azimuth);
       if(yardRadius(cx,cz)<1)continue;
-      const key=Math.floor(cx/16)+','+Math.floor(cz/16);
-      let patch=patches.get(key);
-      if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
-      vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
+      setPatch(cx,cz);
       for(let j=0;j<9;j++){
         const turn=azimuth+.8+litterRandom()*3;
         const x=cx+(litterRandom()-.5)*1.15,z=cz+(litterRandom()-.5)*.87;
@@ -367,10 +389,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
   }
   // The leading stones catch a pocket of fallen leaves on the lee side.
   for(const {x,z,scale,yaw} of ledges){
-    const key=Math.floor(x/16)+','+Math.floor(z/16);
-    let patch=patches.get(key);
-    if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
-    vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
+    setPatch(x,z);
     const bearing=-yaw+1.7+Math.cos(z);
     if(scale>1){
       // Broad hart's-tongue leaves in the notch behind a broken ledge.

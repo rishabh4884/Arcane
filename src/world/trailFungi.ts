@@ -11,18 +11,18 @@ type Ring = readonly [height:number, radius:number, pigment:string, fluting?:num
 const forms:Record<Fungus,readonly Ring[]>={
   // Each section runs from the buried foot up the underside, over the lip
   // and back into the crown. A trumpet has a hollow throat sunk into the cup.
-  trumpet:[[-.12,.18,'#60452d'],[.10,.15,'#886540'],[.48,.13,'#a27843',.24],
-    [.65,.24,'#a77d4b',.76],[.80,.55,'#9c754b',1],[.96,.80,'#ab8051',.82],
-    [1.02,.83,'#bd9862',.21],[1.04,.74,'#ac8053'],[.89,.45,'#a0723a'],
-    [.77,.21,'#8e6032'],[.74,.06,'#775438']],
-  bolete:[[-.11,.20,'#655240'],[.09,.26,'#8b7658'],[.30,.30,'#ac9470'],
-    [.56,.20,'#a68963'],[.64,.16,'#877451'],[.66,.45,'#92815c'],
-    [.70,.79,'#a99a64'],[.75,.92,'#9b8059'],[.83,.94,'#85573b'],
-    [1.02,.76,'#8c5838'],[1.15,.46,'#976543'],[1.19,.10,'#996b45']],
-  bonnet:[[-.09,.10,'#494451'],[.13,.09,'#5d5660'],[.69,.055,'#85797d'],
-    [.83,.068,'#a3948f',.48],[.77,.28,'#93838e',1],[.73,.49,'#94828a',.78],
-    [.77,.52,'#837079',.36],[.86,.43,'#71606c'],[1.04,.24,'#6c5663'],
-    [1.10,.12,'#79616b'],[1.12,.038,'#826d72']],
+  trumpet:[[-.20,.19,'#3d3024'],[.10,.16,'#64462d'],[.48,.12,'#8c603a',.19],
+    [.65,.23,'#94613b',.67],[.79,.55,'#8c643c',1],[.94,.81,'#9c6b38',.68],
+    [1.02,.88,'#cea05b',.18],[1.04,.78,'#ae763c'],[.87,.45,'#895327'],
+    [.60,.17,'#603a24'],[.55,.05,'#402722']],
+  bolete:[[-.19,.26,'#433424'],[.09,.32,'#735238'],[.32,.30,'#9b7c56'],
+    [.54,.22,'#94754b'],[.63,.19,'#5a3f2c'],[.60,.48,'#805d3c'],
+    [.65,.80,'#a78b5f'],[.71,.92,'#b7905f'],[.78,.94,'#6b3626'],
+    [.97,.80,'#824530'],[1.12,.49,'#9f6040'],[1.17,.11,'#955236']],
+  bonnet:[[-.20,.12,'#302833'],[.13,.09,'#59505c'],[.69,.051,'#776877'],
+    [.83,.06,'#a1838e',.48],[.77,.28,'#907285',1],[.70,.52,'#82647a',.78],
+    [.74,.54,'#b79b99',.28],[.84,.44,'#765973'],[1.03,.26,'#5f4260'],
+    [1.15,.13,'#826175'],[1.18,.04,'#926a7c']],
 };
 
 interface CapShape { positions:number[]; colors:number[]; indices:number[]; distant:number[] }
@@ -31,23 +31,30 @@ const models=new Map<string,CapShape>();
 function model(kind:Fungus,age:number):CapShape {
   const key=kind+age, cached=models.get(key);
   if(cached)return cached;
-  const rows=forms[kind], sectors=kind==='trumpet'?32:kind==='bonnet'?24:20;
+  const rows=forms[kind], sectors=kind==='trumpet'?32:kind==='bonnet'?24:28;
   const phase=age*2.03+.43,young=age===0;
   const positions:number[]=[],colors:number[]=[],indices:number[]=[];
   const pigments=rows.map(row=>new THREE.Color(row[2]));
   for(let row=0;row<rows.length;row++){
     const [height,radius,,gills=0]=rows[row];
-    const cap=radius>.32||row>=rows.length-3;
+    const cap=row>=(kind==='trumpet'?3:kind==='bonnet'?4:5);
     const lean=(kind==='bonnet'?.28:kind==='trumpet'?.19:.09)*Math.max(height,0)**1.6;
     for(let j=0;j<sectors;j++){
       const a=j/sectors*Math.PI*2;
       const roll=.56*Math.cos(3*a+phase)+.29*Math.sin(5*a+.8)+.15*Math.sin(2*a-phase*.5);
       const fold=.5+.5*Math.cos(a*sectors/2+height*.85);
-      const width=radius*(young&&cap?.80:1)*(1+(.12*Math.sin(a+phase)+.053*Math.sin(4*a+.9))*radius);
-      const margin=kind==='trumpet'?.22:kind==='bonnet'?.13:.064;
-      const y=height+margin*roll*radius**1.7-(young&&cap?.10*radius:0)-gills*fold*.047;
+      const chipped=kind==='bolete'&&age===2?Math.max(0,Math.cos(a*2+.8))**19:0;
+      const width=radius*(young&&cap?.78:1)*(1+(.11*Math.sin(a+phase)+.046*Math.sin(4*a+.9)
+        -.11*chipped)*radius);
+      const margin=kind==='trumpet'?.20:kind==='bonnet'?.12:.072;
+      const tilt=cap?(.06+age*.039)*radius*Math.cos(a+.5*phase):0;
+      const y=height+tilt+margin*roll*radius**1.7-(young&&cap?.16*radius:0)-gills*fold*.036;
       positions.push(lean+Math.cos(a)*width,y,.047*height*height+Math.sin(a)*width*(1-.075*Math.cos(phase)));
-      const stain= cap ? .96+.085*roll+.065*Math.cos(a*2+height*4) : .95+.06*Math.cos(a*4-phase*.65);
+      // A single broad dry brush turns over the cap. The edge breaks
+      // on a lifted lobe, leaving the far cheek in one darker value.
+      const stroke=Math.sin(a*2+phase+height*1.6)+.48*roll;
+      const bank=THREE.MathUtils.smoothstep(stroke,.36,.74);
+      const stain=cap?.76+.14*roll+.40*bank+.15*chipped:.88+.06*Math.cos(a*4-phase*.65);
       const tone=stain*(1-gills*fold*.48);
       const color=pigments[row];
       colors.push(color.r*tone,color.g*tone,color.b*tone);
@@ -98,10 +105,10 @@ export function fungalShade(sites:FungalSite[],ground:(x:number,z:number)=>numbe
   const vertices:number[]=[],coords:number[]=[],indices:number[]=[];
   const away=new THREE.Vector2(-woodlandMoon.x,-woodlandMoon.z).normalize();
   for(const plant of sites){
-    const first=vertices.length/3, width=plant.width*(plant.kind==='bonnet'?.60:1);
+    const first=vertices.length/3, width=plant.width*(plant.kind==='bonnet'?.6:1);
     // An extra section through the foot keeps the short shadow seated across
     // a change of grade. The two brush shapes share this small piece of soil.
-    for(const along of [-1.18,0,1.36,2.94]){
+    for(const along of [-1.18,0,.95,1.8,2.68,3.95]){
       for(const across of [-1.32,1.32]){
         const u=along*plant.height,v=across*width;
         const x=plant.x+away.x*u-away.y*v,z=plant.z+away.y*u+away.x*v;
@@ -109,7 +116,7 @@ export function fungalShade(sites:FungalSite[],ground:(x:number,z:number)=>numbe
         coords.push(across,along);
       }
     }
-    for(let row=0;row<3;row++){
+    for(let row=0;row<5;row++){
       const i=first+row*2;
       indices.push(i,i+1,i+2,i+1,i+3,i+2);
     }
@@ -129,7 +136,7 @@ export function fungalShade(sites:FungalSite[],ground:(x:number,z:number)=>numbe
       ${fractureMask}
       void main(){if(insideFracture(soil.xz))discard;
         float foot=1.-smoothstep(.08,.89,length(footprint));
-        float cap=1.-smoothstep(.35,1.20,length(vec2(footprint.x,(footprint.y-1.33)*.76)));
+        float cap=1.-smoothstep(.37,1.20,length(vec2(footprint.x,(footprint.y-2.35)*.77)));
         float dark=.78*foot+.42*cap*moonThroughWood(soil+vec3(0.,.08,0.));
         gl_FragColor=vec4(mix(vec3(1.),vec3(.16,.22,.29),dark),1.);}`
   });
