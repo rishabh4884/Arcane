@@ -21,11 +21,12 @@ export const SPELL_LIGHT_COUNT = 4;
 /** Centre and strength of the visible goblin hearth. It stays independent of cast slots. */
 export const hearth={value:new THREE.Vector4(0,0,0,0)};
 // Three copper lanterns and two low blue fires in the Deeps, then the
-// Matron's supper lamp. A light is active only while its source is present.
+// Matron's supper lamp and the last flower. Each follows a visible source.
 export const BOWER_LAMP = 5;
+export const FLOWER_LAMP = 6;
 /** World centre and breadth of the belly of the cauldron below this lamp. */
 export const supperPot = {value:new THREE.Vector4()};
-const gladeCount = BOWER_LAMP + 1;
+const gladeCount = FLOWER_LAMP + 1;
 export const gladeLights={value:Array.from({length:gladeCount},()=>new THREE.Vector4(0,0,0,0))};
 export const SPELL_LIGHTS = {
   uGladeLights:gladeLights,
@@ -56,11 +57,13 @@ export const SPELL_LIGHT_GLSL = `
       vec3 delta=surface-lamp.xyz;
       float d2=dot(delta,delta);
       bool copper=i<3||i==${BOWER_LAMP};
-      float falloff=max(0.,1.-d2/(copper?14.:5.2));
+      bool pollen=i==${FLOWER_LAMP};
+      float falloff=max(0.,1.-d2/(pollen?7.5:copper?14.:5.2));
       float hood=copper?1.-smoothstep(.08,.75,delta.y):1.;
       float facing=dot(normal,-delta)*inversesqrt(max(.001,d2));
       float plane=mix(.15,1.,smoothstep(-.42,.72,facing));
-      light+=(copper?vec3(1.48,.65,.20):vec3(.17,.64,.79))*falloff*falloff*hood*plane*lamp.w;
+      vec3 pigment=pollen?vec3(1.26,.68,.24):copper?vec3(1.48,.65,.20):vec3(.17,.64,.79);
+      light+=pigment*falloff*falloff*hood*plane*lamp.w;
     }
     return light;
   }

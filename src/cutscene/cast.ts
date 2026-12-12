@@ -217,7 +217,7 @@ function mesh(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, 
   return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.8, metalness: o.metal ?? 0, emissive: o.emissive ?? '#000000' }));
 }
 
-/** A lantern-flower: a drooping stem with a bud of five petals that can open and shine. */
+/** A young lantern-flower. Two whorls open around the hanging stamens. */
 export function lanternFlower(height = 0.9) {
   const group = new THREE.Group();
   const stemPts: V3[] = [[0, 0, 0], [0.03, height * 0.5, 0.0], [0.08, height * 0.9, 0.06], [0.12, height, 0.14]];
@@ -229,10 +229,16 @@ export function lanternFlower(height = 0.9) {
     leaf.rotation.set(0.3, s * 0.5, s * 1.08);
     group.add(leaf);
   }
-  const head = new THREE.Group();
-  head.position.set(0.12, height, 0.14);
-  head.rotation.x = 0.35;
-  group.add(head);
+  const flower=lanternBloom(height);
+  flower.blossom.position.set(.12,height,.14);
+  group.add(flower.blossom);
+  return {group,...flower};
+}
+
+/** Shared by the young shoots, Grael's gift and the last old plant on the road. */
+export function lanternBloom(height:number) {
+  const head=new THREE.Group();
+  head.rotation.x=.35;
   head.name='Lantern-flower corolla';
   // Three pointed sepals clasp the longer outer petals. Six pollen sacs hang
   // inside the bell; their ochre shapes stay readable when the lamp is cold.
@@ -269,7 +275,7 @@ export function lanternFlower(height = 0.9) {
   });
   const nectar=new THREE.Color('#ffb85a');
   return {
-    group, blossom:head,
+    blossom:head,
     set(open:number,glow:number,time=0,carried=0){
       const o=clamp(open);
       for(const [i,{blade,outer,turn}] of petals.entries()){

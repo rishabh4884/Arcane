@@ -6,7 +6,7 @@ import { fungalDrifts, sedgeDrifts } from './understoryDrifts.ts';
 import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
-import { trailFrame, cookingFire, yardRadius } from './journeyFrame.ts';
+import { trailFrame, cookingFire, flowerBank, yardRadius } from './journeyFrame.ts';
 import { chapelVerge } from './chapelBank.ts';
 import type { SwardBed } from './swardBed.ts';
 import { GROUND, paintedGround, soilSurface, treePlacements } from './woodlandLayout.ts';
@@ -368,6 +368,27 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         const reach=.149*finish*h;
         seedSpike(t=>[px+t*reach*(a-side*b*.71),py+t*reach*(1.14-.26*t),pz+t*reach*(b+side*a*.71)],
           .026*finish*h,'#a28d61');
+      }
+    }
+  }
+  // The surviving plant grows from a crescent of spent leaves. Tuck
+  // short, folded shoots in its lee, keeping the opening toward the road.
+  const spent=seededRandom(9614);
+  sward?.plant(flowerBank.x,flowerBank.z,-.31,1.47,.86);
+  for(const [dx,dz,h,count] of [[.25,.35,.28,6],[-.64,.19,.25,4],[.68,.12,.16,3],
+    [-.84,.75,.32,6],[-1.54,.41,.22,3],[1.25,.24,.13,3],[.25,-.45,.12,2]]){
+    const cx=flowerBank.x+dx,cz=flowerBank.z+dz;
+    sward?.plant(cx,cz,-.42,.36+h,.24+h);
+    for(let j=0;j<count;j++){
+      const x=cx+.84*(spent()-.5),z=cz+.47*(spent()-.5);
+      setPatch(x,z);
+      const a=spent()*3.7-.71;
+      fallenLeaf(x,z,a,.13+spent()*.15,.056,.027+spent()*.045,j%3?'#775237':'#978253');
+      const rise=h*(.56+.51*spent());
+      for(let k=0;k<5;k++){
+        const lean=a+(k-2)*.89;
+        leaf(x,ground(x,z)-.017,z,lean,rise*(.56+spent()),rise*(.78+.54*spent()),rise*.132,
+          k===1?'#85804b':'#526043',.33+.24*spent(),.29*Math.sin(lean));
       }
     }
   }

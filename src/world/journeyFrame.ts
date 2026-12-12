@@ -44,6 +44,10 @@ export const cookingFire=new THREE.Vector3(0,0,-22).applyMatrix4(yard);
 const yardX=new THREE.Vector3().setFromMatrixColumn(yard,0).normalize();
 const yardZ=new THREE.Vector3().setFromMatrixColumn(yard,2).normalize();
 
+export const flowerBankZ=-24;
+export const flowerBank=new THREE.Vector3(0,0,flowerBankZ)
+  .applyMatrix4(landmarkMatrix(LEVELS.find(stop=>stop.legacyId===36)!));
+
 /** An uneven apron of trampled earth between the fire, shelters and entrance.
  * Values below one are inside. All overlapping turns share this footprint. */
 export function yardRadius(x:number,z:number):number{

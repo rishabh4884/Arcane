@@ -6,6 +6,7 @@ import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { mothBower } from './bower.ts';
+import { lastFlower } from './lastFlower.ts';
 import { alderBells, bellMeadow, crookedStile } from './roadside.ts';
 import { antlerWalk } from './hornbeam.ts';
 import { fenRibs } from './fenRibs.ts';
@@ -257,7 +258,7 @@ export class Regions {
     // The two ranks straddle the real trail. The memory keeps its own stage.
     if (piece === 'antlerhall') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(-11,0,0));
     if (piece==='chapel') this.footings=chapelFootings(matrix);
-    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','loom','bellmeadow','throne'].includes(piece) ? soilSurface : terrainHeight;
+    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','loom','bellmeadow','origin','lastflower','throne'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground,matrix);
     if (DRAWN_LOOK) drawn(this.group);
@@ -802,12 +803,9 @@ export class Regions {
         break;
       }
       case 'lastflower': {
-        const f = lanternFlower(1);
-        f.group.scale.setScalar(4);
-        f.group.position.set(0, ground(0, -24), -24);
-        f.set(1, 1);
+        const f=lastFlower(ground,!!planted);
         this.add(f.group);
-        this.animated.push((t) => f.set(1, 0.8 + Math.sin(t * 1.5) * 0.2));
+        this.animated.push(f.update);
         break;
       }
       case 'throne': {
