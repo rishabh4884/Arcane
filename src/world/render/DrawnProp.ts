@@ -32,7 +32,7 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
   const s = source as THREE.MeshStandardMaterial;
   const emissive = s.emissive ? s.emissive.clone().multiplyScalar(s.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
   const m = new THREE.ShaderMaterial({
-    defines: { PROP_MAP: s.map ? 1 : 0 },
+    defines: { PROP_MAP: s.map ? 1 : 0, LIVING_WOOD: s.userData.livingWood ? 1 : 0 },
     vertexColors: !!s.vertexColors,
     transparent: s.transparent,
     depthWrite: s.depthWrite,
@@ -88,6 +88,19 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
         // The brush, stuck to the thing: every band edge broken into painted strokes.
         float brush = ipFbm(vWorld * 2.6) - 0.5;
         float t = dot(n, uFillDir) * 0.5 + 0.5 + brush * 0.15;
+        float shade=moonThroughWood(vWorld+n*.09);
+        #if LIVING_WOOD
+        // Long turning planes need a broader return than the hard cel
+        // breaks of a prop. The bark carries the crease, the light rolls
+        // across it. Reserve thin silver for an exposed upper edge.
+        vec3 halfLight=mix(uShadeColor,uMidColor,.24);
+        vec3 col=base*mix(halfLight,mix(uMidColor,uLitColor,.65*smoothstep(.68,.96,t)),smoothstep(.33,.69,t));
+        col*=mix(vec3(.55,.66,.8),vec3(.89,.89,.86),shade);
+        col*=skyUnderBoughs(vWorld,shade,.56);
+        float key=shade*smoothstep(.14,.79,dot(n,uMoonDir)+brush*.09);
+        float rim=(1.-smoothstep(.07,.34,dot(n,V)))*smoothstep(-.18,.6,n.y);
+        col+=key*(base*vec3(.20,.24,.29)+uRimColor*rim*uRimStrength);
+        #else
         float aa = max(fwidth(t), 0.002);
         float lit = smoothstep(0.5 - aa * 1.5, 0.5 + aa * 1.5, t);
         float slim = smoothstep(0.12, 0.35, length(fwidth(n)));
@@ -96,8 +109,8 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
         float facing = clamp(dot(n, V), 0.0, 1.0);
         float rim = smoothstep(0.5, 0.56, (1.0 - facing) * clamp(dot(n, uMoonDir) * 0.8 + 0.45, 0.0, 1.0));
         col = mix(col, base * 0.35 + uRimColor * 0.62, rim * uRimStrength);
-        float shade=moonThroughWood(vWorld+n*.09);
         col*=mix(vec3(.61,.70,.81),vec3(1.),shade);
+        #endif
         col+=base*lanternIllumination(vWorld,n)*vec3(1.42,.69,.25);
         col += base * spellIllumination(vWorld,n) * 1.2;
         col += uEmissive;

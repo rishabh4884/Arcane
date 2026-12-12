@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mulberryStem, rootShadow } from './pollard.ts';
 import { Paint } from './landmarkArt.ts';
 import { lathe, tube, type V3 } from './rig/Body.ts';
 import { INK } from './render/InkPaint.ts';
@@ -88,6 +89,7 @@ function thread(planted:boolean) {
  * broken side still reaches towards its twin across the clearing. */
 export function mothBower(ground:Soil,rng:()=>number,planted:boolean) {
   const group=new THREE.Group(), wood=new Paint(), time={value:0};
+  const prints:number[][]=[];
   const feet:{x:number;z:number;radius:number;height:number}[]=[];
   group.name='The Matron’s mulberries';
   const silk=thread(planted), skin=cases(time,planted);
@@ -104,25 +106,20 @@ export function mothBower(ground:Soil,rng:()=>number,planted:boolean) {
       [x-side*.33,y+h-2.17,z],[x-side*2.65,y+h-.28,z+.49],[x-side*4.28,y+h,z+.79],
       [x-side*7.14,y+h-.94,z+1.58]];
     const branch=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
-    wood.add(tube(points,[1,.68,.51,.42,.30,.21,.039],{radial:9,segments:36,wobble:.075}),'#564030');
+    const {g,toe}=mulberryStem(branch,ground,i);
+    wood.painted(g);prints.push(toe);
     if(i===1 && lamp){
       // The lamp in the close shot hangs to the left of her bowls.
       // Carry that patch of warm colour back to the trail after the cut.
       const fork=branch.getPointAt(.165),hook:V3=[x+3.15,y+4.28,z-1.51];
       wood.add(tube([fork.toArray(),[x+.65,y+3.55,z-.76],
         [x+1.81,y+4.19,z-1.06],hook,[x+3.51,y+4.50,z-1.55]],
-        [.31,.24,.18,.106,.03],{radial:8,segments:19}),'#624534');
+        [.55,.305,.178,.106,.03],{radial:8,segments:19}),'#6a503c');
       lamp.group.name='Supper lantern';
       lamp.flame.name='Supper wick';
       lamp.group.position.set(...hook);
       lamp.group.scale.setScalar(1.78);
       group.add(lamp.group);
-    }
-    for(let j=0;j<4;j++){
-      const a=j*1.57+i*.68,r=2.52-.33*(j%3),u=Math.cos(a)*r,v=Math.sin(a)*r;
-      wood.add(tube([[x+.22*side,y+1.86,z-.2],[x+u*.31,y+.48,z+v*.31],
-        [x+u*.68,ground(x+.68*u,z+.68*v)+.11,z+v*.68],[x+u,ground(x+u,z+v)-.11,z+v]],
-        [.36,.39,.19,.027],{radial:7,segments:12,flatten:{axis:[0,1,0],amount:.24}}),'#473528');
     }
     const elbow=branch.getPointAt(.45), elbowY=elbow.y;
     wood.add(tube([elbow.toArray(),[x+1.54*side,elbowY+1.9,z-1.14],[x+2.27*side,elbowY+2.24,z-1.39],
@@ -133,7 +130,7 @@ export function mothBower(ground:Soil,rng:()=>number,planted:boolean) {
     // A hanging case and its whole length of thread pivot at the same
     // point on the curve used to sweep the actual limb.
     for(let j=0;j<(i<2?5:4);j++){
-      const u=.623+j*.086+.014*Math.sin(j*2+i);
+      const u=.662+j*.076+.014*Math.sin(j*2+i);
       const anchor=branch.getPointAt(u),hang=2.8+rng()*2.1;
       const joint=new THREE.Group();joint.position.copy(anchor);
       joint.name='Silk fastening';
@@ -153,7 +150,8 @@ export function mothBower(ground:Soil,rng:()=>number,planted:boolean) {
   }
   const trees=wood.mesh('Mulberry forks');
   (trees.material as THREE.Material).userData.paintedRim=.044;
-  trees.castShadow=true;group.add(trees);
+  (trees.material as THREE.Material).userData.livingWood=true;
+  trees.castShadow=true;group.add(trees,rootShadow(prints,ground));
   const pot={x:planted ? -8.23 : -2.8,z:-8.5,radius:.84,height:.97};
   group.add(supper(ground,time,pot.x,pot.z));
   const belly=new THREE.Vector3(pot.x,ground(pot.x,pot.z)+.52,pot.z);

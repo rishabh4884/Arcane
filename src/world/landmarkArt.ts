@@ -7,6 +7,12 @@ type Ground = (x:number,z:number)=>number;
 /** Batch the painted cuts of a landmark, keeping their individual colours and normals. */
 export class Paint {
   private parts: THREE.BufferGeometry[] = [];
+  /** A sculpt whose washes were already laid in along its growth lines. */
+  painted(geometry:THREE.BufferGeometry):void {
+    if(!geometry.index){this.parts.push(geometry);return;}
+    this.parts.push(geometry.toNonIndexed());
+    geometry.dispose();
+  }
   add(geometry:THREE.BufferGeometry, pigment:string, wetLine?:number):void {
     const g=geometry.index ? geometry.toNonIndexed() : geometry;
     if(g!==geometry) geometry.dispose();

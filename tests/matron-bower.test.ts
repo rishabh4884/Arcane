@@ -8,6 +8,30 @@ import { SCRIPTS } from '../src/cutscene/scripts';
 import type { Stage } from '../src/world/World';
 
 describe('the Matron’s clearing', () => {
+  it('roots the six trunks and their contact shadows on a sloping bank',()=>{
+    const ground=(x:number,z:number)=>.20*x-.13*z+.35*Math.sin(x+z);
+    const bower=mothBower(ground,mulberry(10),true);
+    const trees=bower.group.getObjectByName('Mulberry forks') as THREE.Mesh;
+    const shadow=bower.group.getObjectByName('Mulberry earth') as THREE.Mesh;
+    const pos=shadow.geometry.getAttribute('position');
+    let error=0;
+    for(let i=0;i<pos.count;i++){
+      error=Math.max(error,Math.abs(pos.getY(i)-ground(pos.getX(i),pos.getZ(i))-.015));
+    }
+    expect(error).toBeLessThan(.00001);
+    const p=trees.geometry.getAttribute('position');
+    for(const {x,z} of bower.feet.slice(0,6)){
+      const depths=[0,0,0,0];
+      for(let i=0;i<p.count;i++){
+        const u=p.getX(i),v=p.getZ(i);
+        if(Math.hypot(u-x,v-z)>3.5)continue;
+        const quadrant=Number(u>x)+2*Number(v>z);
+        depths[quadrant]=Math.max(depths[quadrant],ground(u,v)-p.getY(i));
+      }
+      expect(Math.min(...depths)).toBeGreaterThan(.12);
+    }
+  });
+
   it('casts from the moving wick onto a pot that stays put on the bank',()=>{
     const bower=mothBower((x,z)=>.04*x-.09*z,mulberry(10),true);
     const mark=bower.group.getObjectByName('Supper lantern')!;
