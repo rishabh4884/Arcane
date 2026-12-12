@@ -212,14 +212,27 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             vec3 litter=mix(vec3(.077,.056,.032),vec3(.116,.084,.050),smoothstep(-.12,.21,fold));
             local=mix(local,litter,leaf*(.32+.41*mould)*(1.-.37*bed));
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));
+            // Sunlight comes back to the live terrain. Keep the root pockets
+            // cool and the little path through the flowering banks warm.
+            if(uDaylight>0.){
+              float drift=smoothstep(.32,.68,.62*mould+.38*brush+.09*slope);
+              vec3 meadow=mix(vec3(.095,.126,.064),vec3(.233,.234,.083),drift);
+              float track=max(.72*yard,sleeve)*(1.-.45*contact);
+              vec3 morning=mix(meadow,vec3(.29,.189,.103)*(.78+.42*scuff),track);
+              morning*=mix(vec3(.44,.57,.54),vec3(1.44,1.24,.89),moon);
+              morning*=1.-.60*contact-.16*bed;
+              morning=mix(morning,vec3(.17,.216,.19),damp*.51);
+              morning=mix(morning,litter*1.7,leaf*.52);
+              local=mix(local,morning,uDaylight);
+            }
           #endif
-          local*=mix(vec3(.51,.59,.74),vec3(1.07,1.13,1.27),moon);
+          local*=mix(mix(vec3(.51,.59,.74),vec3(1.07,1.13,1.27),moon),vec3(1.),uDaylight);
           local*=skyUnderBoughs(vRestWorld,moon,1.-uDaylight);
           float air = (1.0 - exp(-max(length(vRestWorld - cameraPosition) - 8.0, 0.0) / 62.0)) * 0.92;
           local = mix(local, uAir, min(air, 0.88));
           float coverage = clamp(w * 8.0, 0.0, 1.0);
           #if GROUND
-            coverage *= uShotGround;
+            coverage *= uShotGround*(1.-uDaylight);
             // The old plates have their own sun and their own shadows.
             // Borrow their pigment and broken brushwork at night without
             // letting them erase the relief and light of the living set.
@@ -229,8 +242,8 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
               vec3 dye=projected/max(.004,luma);
               float wash=.68+.78*smoothstep(.008,.19,luma);
               vec3 stained=mix(local,dye*dot(local,weights),.39)*wash;
-              projected=mix(stained,projected,uDaylight);
-              coverage*=mix(.68,1.,uDaylight);
+              projected=stained;
+              coverage*=.68;
             }
           #endif
           vec3 col = mix(local, projected, coverage) * uTint * cloudShade(vRestWorld);

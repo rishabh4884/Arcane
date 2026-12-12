@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { seededRandom } from '../world/forestSites.ts';
 
 /** A cupped petal with a narrow attachment, rolled lip and a soft central fold.
  * +Y points from the calyx to its tip; the two skins join around the rim. */
@@ -40,25 +40,113 @@ export function petalGeometry(length: number, width: number, curl = 0.08, rows =
   return g;
 }
 
-/** A small complete woodland bloom, including its stem, cup and five overlapping petals. */
+/** A low wood anemone. The swept leaves and copper eye read from above,
+ * the bent neck and tilted bowl in profile. One skin catches light on
+ * either face so a whole hillside can flower in a single instanced draw. */
 export function fieldFlowerGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const stem = new THREE.CylinderGeometry(0.007, 0.012, 0.18, 5, 2).translate(0, 0.09, 0);
-  stem.deleteAttribute('uv');
-  const green = new THREE.Color('#526140');
-  stem.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({length:stem.attributes.position.count}, () => [green.r, green.g, green.b]).flat(), 3));
-  parts.push(stem);
-  for (let i = 0; i < 5; i++) {
-    const g = petalGeometry(0.11, 0.045, 0.025, 5, 3);
-    g.rotateX(1.05 + (i % 2) * 0.13).rotateY(i * Math.PI * 2 / 5).translate(0, 0.18, 0);
-    parts.push(g);
+  const pos:number[]=[], rgb:number[]=[], idx:number[]=[];
+  const {sin,cos,PI}=Math;
+  const paint=new THREE.Color();
+  const vertex=(x:number,y:number,z:number,hue:string,value=1)=>{
+    paint.set(hue).multiplyScalar(value);
+    pos.push(x,y,z);rgb.push(paint.r,paint.g,paint.b);
+  };
+  // A leaf folds about a bright midrib and rolls back at the tip. Each
+  // successive pair of petals is on a different tier of the same cup.
+  type Row=[reach:number,lift:number,width:number,crease:number,sweep:number,dye:string];
+  function fan(x:number,y:number,z:number,angle:number,rows:Row[],bloom=false){
+    const c=cos(angle),s=sin(angle);
+    for(let j=0;j<rows.length;j++){
+      const [r,h,w,fold,twist,hue]=rows[j];
+      for(let i=-1;i<=1;i++){
+        const dx=c*r-s*(w*i+twist),dz=s*r+c*(w*i+twist);
+        const rise=bloom ? .33*dx-.22*dz : 0;
+        vertex(x+dx,y+h+rise+Math.abs(i)*fold,z+dz,hue,i===0?1:i<0?.59:.85);
+        if(i===1||!j)continue;
+        const k=pos.length/3-1;
+        idx.push(k-3,k-2,k,k-2,k+1,k);
+      }
+    }
   }
-  const cup = new THREE.SphereGeometry(0.024, 7, 4).scale(1, 0.5, 1).translate(0, 0.185, 0);
-  cup.deleteAttribute('uv');
-  const ochre = new THREE.Color('#b99848');
-  cup.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({length:cup.attributes.position.count}, () => [ochre.r, ochre.g, ochre.b]).flat(), 3));
-  parts.push(cup);
-  const geometry = mergeGeometries(parts)!;
-  for (const p of parts) p.dispose();
-  return geometry;
+  function rings(rows:[number,number,number,number,string][],n:number){
+    for(let j=0;j<rows.length;j++){
+      const [x,y,z,r,hue]=rows[j],base=pos.length/3;
+      for(let i=0;i<n;i++){
+        const a=i*2*PI/n;
+        vertex(x+r*cos(a),y,z+r*sin(a),hue,.83+.17*cos(a));
+        if(j){
+          const k=base+i,l=base+(i+1)%n;
+          idx.push(k-n,k,l-n,l-n,k,l);
+        }
+      }
+    }
+  }
+  rings([[0,-.03,0,.012,'#222d21'],[-.015,.055,.005,.009,'#465330'],
+    [-.011,.124,.015,.007,'#748243'],[.031,.195,.01,.005,'#768846'],
+    [.037,.239,0,.013,'#657134']],5);
+  for(let i=0;i<6;i++){
+    const r=.115+.036*sin(i*4.25),h=.050+.08*(i%3)/2;
+    fan(0,.002,0,i*2.4,[
+      [0,-.016,.005,.002,0,'#242c1f'],[r*.34,h*.73,.021,-.004,0,'#3c532d'],
+      [r*.67,h,.036,-.013,.009,'#708941'],[r,h*.68,.003,.001,.025,'#9ba960'],
+    ]);
+  }
+  for(const a of [.62,3.96])fan(-.011,.121,.014,a,[
+    [0,0,.003,0,0,'#364125'],[.035,.034,.018,-.007,0,'#758b47'],
+    [.080,.038,.004,.003,-.013,'#9da855'],
+  ]);
+  for(let i=0;i<6;i++){
+    const inner=i%2===1, r=(inner?.079:.096)*(1+.068*cos(i*4.6));
+    const lift=(inner?.057:.036)+.009*sin(i*3.91);
+    fan(.037,.226,0,i*PI/3+.07*sin(i*5),[
+      [0,0,.006,.003,0,'#92633c'],[r*.33,.006,.021,.005,0,'#dda855'],
+      [r*.64,lift*.56,.037,.009,.003,inner?'#faddb2':'#dcbaa2'],
+      [r*.86,lift*.94,.034,.004,.012,'#ffefda'],[r,lift,.012,-.002,.018,'#fffaef'],
+    ],true);
+  }
+  rings([[.037,.212,0,.007,'#655d24'],[.037,.232,0,.022,'#a96124'],
+    [.037,.246,0,.019,'#ffbe36'],[.037,.25,0,.001,'#ffdb70']],6);
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  g.setIndex(idx);g.computeVertexNormals();
+  return g;
+}
+
+/** Lay the flowers down in loose ribbons. A small family shares its
+ * pigment, wind phase and bloom time. Sparse outriders soften the verge.
+ * The central patch stays low where the dancers pass. */
+export function meadow(center:THREE.Vector3,radius:number,count:number,ground:(x:number,z:number)=>number){
+  const rand=seededRandom(9139+count);
+  const dyes=['#fffbe4','#ffdd99','#f6bdaf','#f5e2ef','#fff5d8','#ffc68b'].map(x=>new THREE.Color(x));
+  const {sin,cos,PI}=Math, smooth=THREE.MathUtils.smoothstep;
+  const spots=[];
+  const span=Math.min(1,radius/12),dance=radius>10;
+  while(spots.length<count){
+    const a=rand()*2*PI;
+    const d=Math.sqrt(rand())*radius*(.84+.13*sin(a*4+.37)+.076*sin(a*7-.58)+.05*rand());
+    const x=d*cos(a),z=d*sin(a);
+    const slope=.62*sin(x*.42+z*.14)+.34*(rand()-.5);
+    const family=1+Math.floor(rand()*9);
+    const hue=dyes[Math.floor(rand()*dyes.length)];
+    const delay=.04*rand();
+    for(let j=0;j<family&&spots.length<count;j++){
+      const r=span*.53*Math.sqrt(j),turn=2.4*j+a;
+      let dx=x+r*cos(turn),dz=z+r*(cos(turn)*slope+.47*sin(turn));
+      if(dance && Math.hypot(dx,(dz+1.45)*1.12)<2.58){
+        // Split the seed drift around the worn dance circle. The two
+        // banks bracket the low shot, keeping the middle of it clear.
+        if(dx>.06){ dx=3.48+.59*dx;dz=-1.53+.56*dz; }
+        else { dx=-.75+.51*dx;dz=1.65+.35*dz; }
+      }
+      const distance=Math.hypot(dx,dz),edge=smooth(distance,.68*radius,1.1*radius);
+      const aisle=dance?smooth(Math.hypot(dx,(dz+1.35)*1.12),1.78,3.6):1;
+      const size=(1.04+.61*rand())*(1-.55*edge)*(.73+.27*aisle)*(1-.046*j);
+      const px=center.x+dx,pz=center.z+dz;
+      spots.push({x:px,y:ground(px,pz),z:pz, height:size*(.75+.51*rand()),width:size,
+        angle:turn+.48*rand(), phase:.51*dx+.84*dz+.43*rand(),
+        color:rand()<.84?hue:dyes[0], delay:Math.min(.82,.72*distance/radius+delay+.07*rand())});
+    }
+  }
+  return spots;
 }

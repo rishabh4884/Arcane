@@ -1,6 +1,6 @@
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
-import { fieldFlowerGeometry, petalGeometry } from './botany.ts';
+import { fieldFlowerGeometry, meadow, petalGeometry } from './botany.ts';
 import { buildTraveller } from './wanderer.ts';
 import { ellipsoid, lathe, tube, type Body, type V3 } from '../world/rig/Body.ts';
 import { Sculpt } from '../world/rig/Sculpt.ts';
@@ -334,25 +334,25 @@ export { rootThrone } from './rootThrone.ts';
 /** A spread of small flowers that can bloom outward from a point. */
 export function flowerField(center: THREE.Vector3, radius: number, count: number, ground: (x: number, z: number) => number): { mesh: THREE.InstancedMesh; set(t: number, time?: number): void } {
   const geometry = fieldFlowerGeometry();
-  const material = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide});
+  material.userData.paintedRim=.14;
   const im = new THREE.InstancedMesh(geometry, material, count);
-  const palette = ['#ffd6f0', '#fff3a8', '#bfe8ff', '#ffb3c4', '#d8ffb0', '#ffffff', '#ffcf7a'].map((c) => new THREE.Color(c));
-  const spots: Array<{ x: number; y: number; z: number; d: number; s: number; r: number }> = [];
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * radius;
-    const x = center.x + Math.cos(a) * d, z = center.z + Math.sin(a) * d;
-    spots.push({ x, y: ground(x, z), z, d, s: 0.6 + Math.random() * 0.9, r: Math.random() * TAU });
-    im.setColorAt(i, palette[i % palette.length]);
-  }
+  const spots=meadow(center,radius,count,ground);
+  spots.forEach((spot,i)=>im.setColorAt(i,spot.color));
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
   const sway = new THREE.Euler();
   const set = (t: number, time = 0) => {
+    im.visible=t>0;
     spots.forEach((s, i) => {
-      const k = clamp((t * radius * 1.2 - s.d) / 3);
+      const k = smooth(s.delay,s.delay+.17,t);
       p.set(s.x, s.y, s.z);
-      sway.set(Math.sin(time * 1.2 + s.x * 0.3 + s.z * 0.2) * 0.08 * k, s.r, Math.sin(time * 0.9 + s.r) * 0.06 * k);
+      const wind=Math.sin(time*1.67-s.phase);
+      const gust=smooth(-.35,.97,Math.cos(time*.73-.48*s.phase));
+      sway.set(.039*wind,s.angle,-(.042+.119*gust)*wind);
       q.setFromEuler(sway);
-      sc.setScalar(Math.max(0.0001, k * s.s * 1.6));
+      const width=Math.max(.0001,k*k*s.width);
+      sc.set(width,Math.max(.0001,k*s.height),width);
       im.setMatrixAt(i, m.compose(p, q, sc));
     });
     im.instanceMatrix.needsUpdate = true;
