@@ -1365,6 +1365,48 @@ export class Encounter {
         break;
       }
     }
+    // A line of stationary casters can form a wall on their firing radius.
+    // Walk around the whole rank to a free bearing, instead of repeatedly
+    // reversing between two adjacent shoulders. Keep the escape in view.
+    if (spec.role === 'melee' && clear && inView && distance > spec.range) {
+      const front = this.viewForward;
+      const centre = Math.atan2(dx * front.z - dz * front.x, -dx * front.x - dz * front.z);
+      const limit = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect) * .91;
+      const stop = spec.range - .05;
+      // Expand only the connected interval covering the direct approach.
+      // Repeat for shoulders encountered out of order in the actor list.
+      let left = 0, right = 0;
+      for (let pass = 0; pass < this.actors.length; pass++) {
+        const before = right - left;
+        for (const other of this.actors) {
+          if (other === a || !other.state.alive || other.state.pose === 'walk' || other.altitude > spec.height) continue;
+          const q = other.figure.group.position;
+          const x = q.x - this.camera.position.x, z = q.z - this.camera.position.z;
+          const reach = Math.hypot(x, z);
+          const width = spec.radius + other.spec.radius + .34;
+          if (reach < .01 || reach >= distance || distance - reach > width + 1.25 || reach + width <= stop) continue;
+          const angle = Math.atan2(dx * z - dz * x, -dx * x - dz * z);
+          // A moth hovering beside the caster only blocks the part of
+          // its footprint that actually overlaps the melee approach.
+          const span = reach * reach > width * width + stop * stop ? Math.asin(width / reach)
+            : Math.acos(THREE.MathUtils.clamp((stop * stop + reach * reach - width * width) / (2 * reach * stop), -1, 1));
+          if (angle + span < left || angle - span > right) continue;
+          left = Math.min(left, angle - span);
+          right = Math.max(right, angle + span);
+        }
+        if (before === right - left) break;
+      }
+      if (right > left) {
+        const leftOpen = left >= centre - limit, rightOpen = right <= centre + limit;
+        if (leftOpen || rightOpen) {
+          lateral = leftOpen && (!rightOpen || -left < right) ? -1 : 1;
+        } else {
+          // With a full front row, hold in sight until a place opens.
+          lateral = THREE.MathUtils.clamp(centre * 3, -1, 1);
+        }
+        forward = .22;
+      }
+    }
     let vx = dx * forward + sideX * lateral, vz = dz * forward + sideZ * lateral;
     if(!clear && this.sight && !this.level?.trial && distance<22){
       if(!a.opening || a.opening.distanceToSquared(p)<1){
