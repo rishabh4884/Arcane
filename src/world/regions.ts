@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { mothBower } from './bower.ts';
 import { alderBells, bellMeadow, crookedStile, antlerWalk } from './roadside.ts';
+import { fenRibs } from './fenRibs.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
 import { heraldPerch, Paint } from './landmarkArt.ts';
@@ -716,28 +717,9 @@ export class Regions {
         break;
       }
       case 'coils': {
-        // A half-buried river skeleton. The vertebrae follow a bend in the old bed.
-        // Paired ribs have eroded at different heights on the two banks.
-        const ribs:THREE.BufferGeometry[]=[],joints:THREE.BufferGeometry[]=[],silt:THREE.BufferGeometry[]=[];
-        for(let i=0;i<10;i++){
-          const u=i/9,z=-30+i*2.05,cx=-.9+1.4*Math.sin(u*3.7);
-          const breadth=2.35+Math.sin(u*Math.PI)*1.95;
-          const y=ground(cx,z);
-          joints.push(ellipsoid([cx,y+.12,z],[.56,.37,.8],{widthSegments:12,heightSegments:8}));
-          joints.push(tube([[cx,y+.15,z],[cx+.12,y+.65,z-.22],[cx+.14,y+.78,z-.41]],[.19,.14,.055],{radial:7}));
-          for(const side of [-1,1]){
-            const lean=(rng()-.5)*.64, ex=cx+side*breadth, broken=rng()<.28;
-            const h=(broken?.68:1.7)+rng()*.72;
-            const bed=ground(ex,z);
-            const base:V3=[cx+side*.32,y+.05,z];
-            const foot:V3=[ex-.24*side,bed+.06,z+.45];
-            ribs.push(tube([base,[cx+side*breadth*.66,y-.08,z+.45],foot,
-              [ex+side*.11,bed+h*.64,z+lean],[ex-side*(broken?.12:.9),bed+h,z+lean-.34]],
-              [.32,.25,.21,.15,broken?.09:.025],{radial:10,segments:24,flatten:{axis:[0,0,1],amount:.28}}));
-            silt.push(ellipsoid([foot[0],bed-.02,foot[2]],[.61,.22,.74],{widthSegments:12,heightSegments:7}));
-          }
-        }
-        this.merged(joints,std('#817a69'));this.merged(ribs,std('#a19981'));this.merged(silt,std('#555b46'));
+        const ribs = fenRibs(ground);
+        for(const foot of ribs.feet)footprint(foot.x,foot.z,foot.radius,foot.height);
+        this.add(ribs.mesh);
         break;
       }
       case 'firstshade':
