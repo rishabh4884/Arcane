@@ -22,7 +22,7 @@ import type { EmberContact } from './rig/emberBrand.ts';
 import { BOSS_SNARE_SECONDS, SNARE_RADIUS, SNARE_SECONDS, snareCinch, snareWrapTime, type SnareCatch } from '../spells/snare.ts';
 import { EnemyIndicators } from '../ui/EnemyIndicators.ts';
 import { createCreatureProjectile, animateCreatureProjectile, type ProjectileStyle } from './fx/creatureProjectiles.ts';
-import { disposeWarning, traceArc, warningArc, warningPath, type Warning } from './fx/attackWarning.ts';
+import { disposeWarning, traceArc, tracePath, warningArc, warningPath, type Warning } from './fx/attackWarning.ts';
 import { waveFront, advanceWave, groundGrowth, liftGrowth, brokenEarth, earthHeight, type WaveSurface } from './fx/groundAttacks.ts';
 import { crossWard, WARD_RADIUS, type Ward } from './ward.ts';
 
@@ -136,6 +136,7 @@ const PLAYER_GROUND = new THREE.Vector3();
 const MELEE_EXTENSION = .4;
 const STAR_REACH = 2.2;
 const SPIKE_HALF_WIDTH = .72;
+const RUSH_CONTACT = 1.5;
 const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
 const COLORS: Record<ProjectileStyle, string> = {
@@ -1428,11 +1429,12 @@ export class Encounter {
     if (attack.type === 'spikes' || attack.type === 'charge') {
       const to = PLAYER_GROUND.clone();
       if (attack.type === 'spikes') a.spikeTarget = to;
-      const width = attack.type === 'spikes' ? SPIKE_HALF_WIDTH * 2 : a.spec.radius * 1.6;
+      const width = attack.type === 'spikes' ? SPIKE_HALF_WIDTH * 2 : (a.spec.radius + RUSH_CONTACT)*2;
       const color = new THREE.Color(BOSS_COLOR[a.kind] ?? '#ff8a5a');
       const mesh = warningPath(p, to, width, color, attack.type);
+      if (attack.type === 'charge') mesh.material.uniforms.uTracks.value = a.spec.radius*1.6/width;
       this.group.add(mesh);
-      this.hazards.push({ kind: 'telegraph', object: mesh, age: 0, life: attack.windup, origin: p.clone(), dir: new THREE.Vector3(), reach: p.distanceTo(to), speed: 0, damage: 0, hit: true, color, source: a });
+      this.hazards.push({ kind: 'telegraph', object: mesh, age: 0, life: attack.windup, origin: p.clone(), dir: to.clone().sub(p), reach: p.distanceTo(to), speed: 0, damage: 0, hit: true, color, source: a });
     }
   }
 
@@ -1560,7 +1562,7 @@ export class Encounter {
       moveOnGround(p, r.dir.x * step, r.dir.z * step, this.obstacles);
       p.y -= EYE_HEIGHT;
     }
-    if (!r.hit && distance < a.spec.radius + 1.5) {
+    if (!r.hit && distance < a.spec.radius + RUSH_CONTACT) {
       r.hit = true;
       if (this.damage(r.remainder ?? a.state.damage, a.kind, p) > 0) this.recoil(a, a.boss ? 5 : 16);
       this.groundBurst(p.clone(), new THREE.Color(BOSS_COLOR[a.kind] ?? '#c9b48a'), a.boss ? 1 : 0.5);
@@ -1839,7 +1841,16 @@ export class Encounter {
           continue;
         }
         const progress = h.source.state.progress;
-        const { uniforms } = (h.object as Warning).material;
+        const path = h.object as Warning;
+        const { uniforms } = path.material;
+        const from = h.source.figure.group.position;
+        const to = h.source.state.attack.type === 'spikes' && h.source.spikeTarget ? h.source.spikeTarget : PLAYER_GROUND;
+        if (Math.hypot(h.origin.x-from.x,h.origin.z-from.z) > .005 ||
+            Math.hypot(h.origin.x+h.dir.x-to.x,h.origin.z+h.dir.z-to.z) > .005) {
+          tracePath(path,from,to);
+          h.origin.copy(from);
+          h.dir.subVectors(to,from);
+        }
         uniforms.uAlpha.value = THREE.MathUtils.smoothstep(progress, 0, .26) * (.5 + .33*progress);
         uniforms.uProgress.value = progress;
         continue;

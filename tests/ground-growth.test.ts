@@ -33,7 +33,7 @@ describe.each([true,false])('growth in the earth (hand = %s)', hand => {
   });
 
   it('breaks the actual hill and leaves the open fissure free of floating growth', () => {
-    const mesh = new THREE.Mesh(groundGrowth(hand));
+    const mesh = new THREE.Mesh(groundGrowth(hand),new THREE.MeshBasicMaterial());
     mesh.position.set(-37,0,29);
     mesh.userData.base = earthHeight(-37,29);
     mesh.userData.along = 4;

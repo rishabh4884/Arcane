@@ -89,6 +89,19 @@ describe('painted ground warnings', () => {
       expect(state.pose).toBe('windup');
       const lane = encounter.group.getObjectByName('Charge path') as Warning;
       expect(lane.material.uniforms.uProgress.value).toBeCloseTo(state.progress);
+      camera.position.x += .65;
+      camera.updateMatrixWorld();
+      advance(1);
+      const {position,uv} = lane.geometry.attributes;
+      const end = new THREE.Box3();
+      for(let i=0; i<position.count; i++) {
+        if (uv.getX(i)===1) end.expandByPoint(new THREE.Vector3().fromBufferAttribute(position,i));
+      }
+      const target = end.getCenter(new THREE.Vector3());
+      expect(target.x).toBeCloseTo(camera.position.x,5);
+      expect(target.z).toBeCloseTo(camera.position.z,5);
+      const span = end.getSize(new THREE.Vector3());
+      expect(Math.hypot(span.x,span.z)/2).toBeCloseTo(state.spec.radius+1.5,5);
       const disposed = vi.spyOn(lane.geometry,'dispose');
       expect(state.interrupt()).toBe(true);
       advance(1);

@@ -38,12 +38,19 @@ const arc = `
 const lane = `
   float x = vUv.x;
   float wave = sin(x*21. + sin(x*32.));
-  float d = abs(vUv.y*2. - 1. + .045*wave);
+  float side = vUv.y*2. - 1.;
+  float d = abs(side + (uSpikes ? .045 : .004)*wave);
   float run = smoothstep(.25, 1., .5 + .5*cos(11.*x - 9.*uProgress));
-  float wash = 1. - smoothstep(.03, .98, d);
-  float seam = uSpikes ? .075 + .045*wave : .58 + .035*wave;
-  float stroke = 1. - smoothstep(.008, .045 + .035*run, abs(d - seam));
-  float weight = (.22*wash + (.38+.30*run)*stroke)*smoothstep(0., .12, x);
+  float aspect = uSpikes ? 1. : uTracks;
+  float wash = 1. - smoothstep(.03, .98, d/aspect);
+  float pressure = smoothstep(-.63,.68,sin(x*15. + sign(side)*1.55 + wave*.35));
+  float seam = uSpikes ? .075 + .045*wave : .65 - .32*x*x + .031*wave;
+  float grain = abs(d/aspect - seam);
+  float stroke = 1. - smoothstep(.004, .035 + .062*pressure + .45*fwidth(grain), grain);
+  float edge = 1. - smoothstep(.002, .008 + .037*pressure, abs(.96 - abs(side)));
+  float spread = (uSpikes ? 0. : .018)*(1.-smoothstep(.64,1.,abs(side)));
+  float weight = (spread + .12*wash + (.028+.115*pressure)*edge +
+                  (.17+.21*run+.26*pressure)*stroke)*smoothstep(0., .12, x);
   float light = .75 + .35*run;
 `;
 
@@ -52,7 +59,7 @@ function paint(color: THREE.ColorRepresentation, path?: 'charge' | 'spikes'): TH
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
     uniforms: {
       uColor: { value: new THREE.Color(color) }, uFracture: fracture,
-      uProgress: { value: 0 }, uAlpha: { value: 0 }, uSpikes: { value: path === 'spikes' },
+      uProgress: { value: 0 }, uAlpha: { value: 0 }, uSpikes: { value: path === 'spikes' }, uTracks: { value: 1 },
     },
     vertexShader: `
       varying vec2 vUv, vGround;
@@ -63,7 +70,7 @@ function paint(color: THREE.ColorRepresentation, path?: 'charge' | 'spikes'): TH
       }`,
     fragmentShader: `
       uniform vec3 uColor;
-      uniform float uAlpha, uProgress;
+      uniform float uAlpha, uProgress, uTracks;
       uniform bool uSpikes;
       varying vec2 vUv, vGround;
       ${fractureMask}
@@ -103,18 +110,29 @@ export function traceArc(mesh: Warning, centre: THREE.Vector3, radius: number, p
 
 export function warningPath(from: THREE.Vector3, to: THREE.Vector3, width: number, color: THREE.Color, path: 'charge' | 'spikes'): Warning {
   const length = Math.hypot(to.x - from.x, to.z - from.z);
-  const geometry = new THREE.PlaneGeometry(1, 1, Math.max(1, Math.ceil(length*5)), Math.ceil(width*5));
-  const {position, uv} = geometry.attributes;
+  const geometry = new THREE.PlaneGeometry(1, width, Math.max(1, Math.ceil(length*5)), Math.ceil(width*5));
+  (geometry.attributes.position as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+  const mesh = new THREE.Mesh(geometry, paint(color, path));
+  mesh.name = path === 'charge' ? 'Charge path' : 'Breaking soil';
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  tracePath(mesh,from,to);
+  return mesh;
+}
+
+/** A charging creature follows the caster through the windup. A growing
+ * root keeps the spot it marked. Refit the same surface if either end moves. */
+export function tracePath(mesh: Warning, from: THREE.Vector3, to: THREE.Vector3) {
+  const {position, uv} = mesh.geometry.attributes;
+  const width = mesh.geometry.parameters.height;
+  const length = Math.hypot(to.x - from.x, to.z - from.z);
   const dx = (to.x-from.x)/Math.max(length,.001), dz = (to.z-from.z)/Math.max(length,.001);
   for (let i = 0; i < position.count; i++) {
     const along = length*uv.getX(i), across = width*(uv.getY(i)-.5);
     const x = from.x + along*dx - across*dz, z = from.z + along*dz + across*dx;
     position.setXYZ(i, x, ground(x,z)+lift, z);
   }
-  const mesh = new THREE.Mesh(geometry, paint(color, path));
-  mesh.name = path === 'charge' ? 'Charge path' : 'Breaking soil';
-  mesh.renderOrder = 3;
-  return mesh;
+  position.needsUpdate = true;
 }
 
 export function disposeWarning(mesh: Warning): void {
