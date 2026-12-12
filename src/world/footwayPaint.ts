@@ -10,9 +10,10 @@ export const clayBounds = new THREE.Vector4(-48, -48, 96, 96);
 const sweeps = [
   // x, z, direction, length, width, turn, water retained
   [-36.60, 30.98, -.63, 1.28, .41, .13, .08],
-  [-37.76, 29.35, -.41, .82, .29, -.13, .35],
+  [-37.76, 29.35, -.41, .82, .29, -.13, .12],
   [-38.04, 27.88, -.37, 1.64, .57, -.18, .16],
-  [-37.65, 26.07, -1.05, 1.36, .45, .21, .91],
+  [-39.54, 27.38, -.71, 1.47, .64, .12, .92],
+  [-37.65, 26.07, -1.05, 1.36, .45, .21, .21],
   [-38.70, 24.85, -.49, 1.17, .34, -.23, .40],
   [-38.25, 23.03, -.71, .77, .22, .13, .12],
   [-39.11, 21.04, -.82, 1.64, .58, .17, .28],
@@ -121,11 +122,29 @@ export function footwayPaint() {
       c.quadraticCurveTo(.22,turn+.12,.04,.17);
       c.quadraticCurveTo(-.23,.31,-.52,.025); c.fill();
       if (lip===0 && water>.30) {
+        if(water>.66){
+          // A shallow bed of rainwater. Split the reflection where silt
+          // has slid in at the low side and keep a dark shelf behind it.
+          const pool=c.createLinearGradient(-.37,-.16,.12,.18);
+          pool.addColorStop(0,'rgb(0,32,0)');
+          pool.addColorStop(.62,'rgb(0,29,40)');
+          pool.addColorStop(1,'rgb(0,8,19)');
+          c.fillStyle=pool;
+          c.beginPath();c.moveTo(-.49,.09);
+          c.lineTo(-.19,-.02);c.lineTo(-.24,-.083);
+          c.bezierCurveTo(-.07,-.08,.02,.017,.37,-.066);
+          c.quadraticCurveTo(.31,.072,.045,.112);
+          c.lineTo(.105,.192);c.lineTo(-.14,.16);
+          c.quadraticCurveTo(-.28,.225,-.49,.09);c.fill();
+        }
         c.fillStyle='rgb(0,0,'+Math.round(245*water)+')';
         c.beginPath(); c.moveTo(-.42,.083); c.quadraticCurveTo(-.18,.224,.112,.064);
         c.lineTo(.027,.168);c.lineTo(-.083,.164);
         c.quadraticCurveTo(-.28,.27,-.42,.083); c.fill();
         if (water>.66) {
+          c.beginPath();c.moveTo(-.24,.128);c.lineTo(-.15,.012);
+          c.lineTo(.02,.035);c.lineTo(.094,.01);c.lineTo(-.004,.088);
+          c.lineTo(.057,.102);c.lineTo(-.146,.159);c.closePath();c.fill();
           c.beginPath();c.moveTo(-.16,.253);c.lineTo(.053,.19);
           c.lineTo(-.02,.25); c.lineTo(-.078,.235);c.closePath();c.fill();
         }

@@ -2,7 +2,7 @@ import { fenWater, reedFans } from './fenWater.ts';
 import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
 import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
 import { lastGrove } from './lastGrove.ts';
-import { bentGrass, fungalDrifts, sedgeDrifts } from './understoryDrifts.ts';
+import { bentGrass, fungalDrifts, sedgeDrifts, woodRushes } from './understoryDrifts.ts';
 import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
@@ -413,6 +413,31 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         leaf(x,ground(x,z)-.017,z,lean,rise*(.56+spent()),rise*(.78+.54*spent()),rise*.132,
           k===1?'#85804b':'#526043',.33+.24*spent(),.29*Math.sin(lean));
       }
+    }
+  }
+  // Three long arching leaves, a new folded shoot and a short return
+  // on the sheltered side. The tallest blade carries a worn straw lip.
+  // Follow the ground at the foot even where the root lifts the bank.
+  const rush=seededRandom(14777);
+  for(const {x,z,angle,height:h} of woodRushes()){
+    if(yardRadius(x,z)<1.14)continue;
+    setPatch(x,z);
+    const hand=rush()<.5?-1:1;
+    sward?.plant(x,z,angle,h*1.65,h*.92);
+    for(const [j,[offset,reach,rise,droop]] of [
+      [-.53,1.38,.91,.68],[.06,1.54,1.33,.47],[.49,1.04,1.12,.56],
+      [.81,.47,.68,.22],[2.81,.76,.78,.58],
+    ].entries()){
+      const a=angle+hand*(offset+.17*rush());
+      const px=x+.053*Math.cos(a),pz=z+.053*Math.sin(a);
+      const len=h*reach*(.81+.31*rush());
+      leaf(px,ground(px,pz)-.015,pz,a,len,h*rise*(.92+.2*rush()),h*(.074+.02*rush()),
+        j===1?'#a69e67':j===3?'#75864e':'#718054',droop,.14*hand,.045);
+    }
+    for(let i=0;i<4;i++){
+      const a=angle+hand*(.25+1.37*rush());
+      const span=h*(.36+.27*rush()),r=h*(.13+.82*rush());
+      fallenLeaf(x+r*Math.cos(a),z+r*Math.sin(a),a+2.25,span,span*.34,span*.21,i<2?'#8c5f36':'#70502e');
     }
   }
   // Fallen oak and birch leaves bank against the planted wood. Curl the

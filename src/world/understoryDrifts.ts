@@ -25,6 +25,46 @@ function clearPockets(){
   };
 }
 
+/** Wood-rush takes hold in the gaps between the oak buttresses.
+ * Bearings are in the local XZ section at the foot of the two models.
+ * A positive Three.js yaw turns +X toward -Z. */
+export function woodRushes(){
+  const roots=[...treePlacements(),...lastGrove()];
+  const gaps:Record<string,number[]>={
+    oak_edge_a:[.86,1.80,2.82,3.84,4.81,6.08],
+    oak_edge_b:[.78,2.06,3.37,4.48,5.87],
+  };
+  const clear=clearPockets(),plants=[];
+  for(const tree of roots){
+    const hollows=gaps[tree.kind];
+    if(!hollows||Math.hypot(tree.x,tree.z)>54)continue;
+    const random=seededRandom(Math.round(tree.x*3317+tree.z*9127)>>>0);
+    const sides=[];
+    for(const bearing of hollows){
+      const a=bearing-tree.yaw, span=tree.scale*(1.37+.17*random());
+      const x=tree.x+span*Math.cos(a), z=tree.z+span*Math.sin(a);
+      if(!clear(x,z,.18))continue;
+      // Prioritise the near shoulder while leaving open tongues of soil.
+      let distance=7;
+      for(const b of banks)distance=Math.min(distance,Math.hypot(x-b.x,z-b.z));
+      if(distance>=7)continue;
+      sides.push({x,z,a,score:distance+random()*1.4});
+    }
+    sides.sort((a,b)=>a.score-b.score);
+    for(const [i,{x,z,a}] of sides.slice(0,random()<.38?2:1).entries()){
+      const height=(i===0?.47:.26)*(.82+.37*random());
+      plants.push({x,z,angle:a+(random()>.5?.70:-.70),height});
+    }
+  }
+  // Water from the first hollow oak drains across the footway into
+  // a second stand. Only a pair of young crowns grow on that low side.
+  for(const tuft of [
+    {x:-40.38,z:28.83,height:.45,angle:-.23},
+    {x:-40.92,z:28.55,height:.24,angle:-1.03},
+  ]) if(clear(tuft.x,tuft.z,.18))plants.push(tuft);
+  return plants;
+}
+
 /** Sweeps of bent grass share the crest of the raised soil. A few stay
  * upright and go to seed on the lee side. Leave breaks between patches. */
 export function bentGrass(){

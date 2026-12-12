@@ -4,7 +4,7 @@ import { forestLayout } from '../src/world/forestSites';
 import { stoneBeds } from '../src/world/render/StoneBank';
 import { fungalShade, fungusVertices, plantFungus } from '../src/world/trailFungi';
 import { banks,turfRise } from '../src/world/trailRelief';
-import { bentGrass, fungalDrifts, sedgeDrifts } from '../src/world/understoryDrifts';
+import { bentGrass, fungalDrifts, sedgeDrifts, woodRushes } from '../src/world/understoryDrifts';
 import { soilSurface, treePlacements } from '../src/world/woodlandLayout';
 
 type Site = { x:number; z:number };
@@ -15,6 +15,7 @@ describe('mushroom colonies and sedge stands',()=>{
   const fruit = colonies.flatMap(drift=>drift.plants);
   const sedges = sedgeDrifts();
   const oats=bentGrass();
+  const rushes=woodRushes();
 
   it('carries the meadow on raised earth and leaves every stretch of tread at its original height',()=>{
     expect(oats.some(p=>p.ears)).toBe(true);
@@ -25,10 +26,12 @@ describe('mushroom colonies and sedge stands',()=>{
   it('keeps the same growth on the return walk and leaves every bend clear',()=>{
     expect(colonies).toEqual(fungalDrifts(soilSurface));
     expect(sedges).toEqual(sedgeDrifts());
+    expect(rushes).toEqual(woodRushes());
+    expect(rushes.some(p=>gap(p,{x:-35.58,z:28.47})<.2)).toBe(true);
     expect(new Set(fruit.map(p=>p.kind))).toEqual(new Set(['bonnet','bolete','trumpet']));
     expect(sedges.some(p=>p.ears)).toBe(true);
     const trees=forestLayout(), roots=[...treePlacements(trees),...lastGrove()], stones=stoneBeds(trees);
-    for(const p of [...sedges,...fruit,...oats]){
+    for(const p of [...sedges,...fruit,...oats,...rushes]){
       // Measure all nearby legs of the walk, especially the one behind the plant.
       expect(banks.every(b=>gap(p,b)>.9*Math.max(b.left,b.right))).toBe(true);
       expect(roots.every(t=>gap(p,t)>t.scale)).toBe(true);

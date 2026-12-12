@@ -178,7 +178,11 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             float damp=trail.g*uRoad*(1.-yard);
             vec3 loam=mix(bank*.65,vec3(.031,.023,.019),.67);
             float scuff=smoothstep(.36,.59,.56*mould+.44*brush+.08*trail.r+slope*.85);
+            // Where the tread has rubbed the cool mould away, a warmer
+            // ground shows through even in the shade. Leave the verge dark.
+            float heel=smoothstep(.24,.90,sleeve)*(1.-.81*yard)*(1.-.66*damp);
             vec3 earth=mix(loam,vec3(.044,.031,.022),scuff);
+            earth+=vec3(.034,.012,.002)*heel*(.27+.73*brush);
             earth=mix(earth,earth*vec3(.64,.70,.84),damp);
             local=mix(bank,earth,max(sleeve,yard));
             local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
@@ -189,10 +193,10 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
               vec3 slip=texture2D(tClay,clayUV).rgb*(1.-yard);
               float grazing=1.-max(0.,dot(normalize(cameraPosition-vRestWorld),normalize(vNormalW)));
               local*=1.-.91*slip.g;
-              local+=slip.r*vec3(.038,.026,.015)*(.55+.45*brush);
+              local+=slip.r*vec3(.064,.034,.015)*(.55+.45*brush);
               // A thin facet of reflected sky breaks on the sunken side.
               float glint=smoothstep(.035,.46,slip.b)*(.62+.38*slip.b);
-              local+=glint*vec3(.047,.092,.141)*(.28+.72*moon)*(.30+.70*grazing);
+              local+=glint*vec3(.059,.106,.159)*(.48+.52*moon)*(.30+.70*grazing);
             }
             // Blades spring from the shaded thatch of their own stand. Keep hoof-worn
             // clay exposed where a clump borders the walking line.
