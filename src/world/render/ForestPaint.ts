@@ -8,10 +8,10 @@ import { wakeWind, wakeWindGLSL } from '../fx/wakeWind.ts';
 
 /** Paint belongs to the wood, not to a camera. Broad cool shadows, warm lit planes and restrained
  * leaf marks share the cast's light while keeping the background's softer edge hierarchy. */
-export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, surface: 'tree' | 'stone' | 'prop' | 'glow',family='oak'): THREE.ShaderMaterial {
+export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, surface: 'tree' | 'stone' | 'outcrop' | 'prop' | 'glow',family='oak'): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'Surface-painted forest', vertexColors: true,
-    defines: { BIRCH:family==='birch'?1:0, SNAG:family==='snag'?1:0, TREE: surface === 'tree' ? 1 : 0, STONE: surface === 'stone' ? 1 : 0, LUMINOUS: surface === 'glow' ? 1 : 0 },
+    defines: { BIRCH:family==='birch'?1:0, SNAG:family==='snag'?1:0, TREE: surface === 'tree' ? 1 : 0, OUTCROP: surface === 'outcrop' ? 1 : 0, STONE: surface === 'stone' ? 1 : 0, LUMINOUS: surface === 'glow' ? 1 : 0 },
     uniforms: {uCrown:{value:null},uBark:{value:null},uBole:{value:new THREE.Vector3(0,0,1)},uHasBark:{value:0},...INK, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uWakeWind: wakeWind, uAir: FIGURE_LIGHT.uAir, uTime: time, uTint: tint},
     vertexShader: /* glsl */`
       ${wakeWindGLSL}
@@ -24,6 +24,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         ${seatRootsGLSL}
       #endif
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW;
+      #if OUTCROP
+        varying float vExposure;
+      #endif
       varying float vLeaf;
       uniform float uTime;
       void main() {
@@ -56,8 +59,10 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           vec2 shove = rootShock((modelMatrix * instanceMatrix[3]).xz);
           #if TREE
             world.xz += shove * clamp(position.y * 0.047, 0.0, 0.56);
-          #elif STONE
-            world.y += length(shove) * 0.18 / max(1.0, length(instanceMatrix[0].xyz));
+          #elif OUTCROP
+            float size=length(instanceMatrix[0].xyz);
+            vExposure=smoothstep(.44,1.09,size);
+            world.y+=length(shove)*.18*min(1.,size)/max(1.,size);
           #endif
         #endif
         #if TREE
@@ -80,6 +85,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         uniform sampler2D uBark,uCrown;
         uniform vec3 uBole;
         uniform float uHasBark,uDaylight;
+      #endif
+      #if OUTCROP
+        varying float vExposure;
       #endif
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uLitColor; uniform vec3 uMidColor;
       uniform vec3 uShadeColor; uniform vec3 uRimColor; uniform vec3 uAir; uniform vec3 uTint;
@@ -226,6 +234,41 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           col+=base*lit*exposure*mix(vec3(.33,.32,.34),vec3(.19,.24,.20),leaf);
           col+=uRimColor*(rim*lit*exposure*readable)*mix(.088,.024,leaf);
           col*=1.-.17*retreat;
+        #elif OUTCROP
+          // Draw the strike of the rock in its sculpt. Only the broken upper
+          // plane picks up the colour of an opening in the leaves.
+          vec3 plane=normalize(cross(dFdx(vWorld),dFdy(vWorld)));
+          n=normalize(mix(n,plane,.29*readable));
+          // A cluster of short dry strokes scumbles across a turning face.
+          // Follow the angle of the stone. Leave its broad base undisturbed.
+          vec3 q=vec3(vModel.x,vModel.y-.18*vModel.x+.13*vModel.z,vModel.z);
+          float dry=ipNoise(q*vec3(3.7,11.,4.3)+3.8);
+          float face=ipNoise(q*vec3(1.46,2.55,1.72)+5.4);
+          float lift=smoothstep(.18,.56,vModel.y)*readable*(.24+.76*vExposure);
+          float stroke=smoothstep(.49,.56,.56*dry+.44*face)*lift;
+          base*=1.+lift*(smoothstep(.41,.56,face)*.27-.14);
+          base=mix(base,base*1.37+vec3(.027,.019,.009),stroke);
+          // The chalky lip on one cheek turns back into the fissure at the
+          // shoulder. Break the stroke where the darker moss comes over it.
+          float split=vModel.x+.16+.33*(q.y-.5)-.26*abs(q.y-.74)
+                    -.52*abs(vModel.z+.34)+.046*dry;
+          float aa=max(.004,fwidth(split));
+          float band=lift*vExposure*smoothstep(-.14,.33,-vModel.z)
+                    *smoothstep(.15,.53,face+.2*dry)*(1.-smoothstep(.82,1.,q.y));
+          float ink=1.-smoothstep(.003,.009+aa,abs(split));
+          float lip=1.-smoothstep(.006,.026+aa,abs(split-.022));
+          base+=band*lip*vec3(.094,.074,.051);
+          base*=1.-.83*band*ink;
+          // A shadow pocket under the jutting edge and a weathered upper plane.
+          base*=mix(.71,1.05,smoothstep(-.06,.55,n.y));
+          float fill=dot(n,uFillDir)+.06*brush;
+          float halfTone=smoothstep(-.27,.19,fill);
+          vec3 shade=mix(uShadeColor,uMidColor,.16);
+          vec3 col=base*mix(shade,uMidColor,halfTone)*vec3(.70,.74,.74);
+          float open=moonThroughWood(vWorld+n*.065);
+          float high=smoothstep(.19,.65,dot(n,uMoonDir)+.07*brush);
+          col+=base*open*high*vec3(.28,.35,.40);
+          col*=mix(.52,1.,smoothstep(.0,.38,vModel.y));
         #else
           float light=dot(n,uFillDir)*.5+.5+brush*.07;
           float aa=max(fwidth(light)*1.5,.035);

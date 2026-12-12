@@ -10,7 +10,8 @@ import { ArtResources } from './storybook.ts';
 import { forestLayout, intersectObstacle, intersectTerrain, pathX, seededRandom, terrainHeight, type Obstacle } from './spatial.ts';
 import { Woodland } from './Woodland.ts';
 import { PaintedSet } from './PaintedSet.ts';
-import { gateSite, rockPlacements } from './woodlandLayout.ts';
+import { stoneObstacles } from './render/StoneBank.ts';
+import { gateSite } from './woodlandLayout.ts';
 import { HERALD_STARS_GLSL } from './render/HeraldStars.ts';
 import { woodedHorizon } from './render/WoodedHorizon.ts';
 import { INK } from './render/InkPaint.ts';
@@ -129,7 +130,7 @@ export class ForestEnvironment {
     const sites = forestLayout();
     const start = this.obstacles.length;
     for (const t of sites) this.obstacles.push({ ...t, radius: t.scale * 0.66, height: t.scale * 12 });
-    for (const r of rockPlacements(sites)) this.obstacles.push({ x: r.x, z: r.z, radius: r.scale[0] * 0.7, height: r.scale[1] * 0.9 });
+    this.obstacles.push(...stoneObstacles(sites));
     const gate = gateSite();
     for (const side of [-1, 1]) this.obstacles.push({ x: gate.x + Math.cos(gate.yaw) * gate.span * side, z: gate.z - Math.sin(gate.yaw) * gate.span * side, radius: 0.75, height: 6.5 });
     const added = this.obstacles.length - start;

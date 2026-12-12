@@ -10,6 +10,8 @@ import { INK } from './render/InkPaint.ts';
 import { CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
 import { LANTERN_GLSL,groveLamps,SPELL_LIGHTS } from './LanternLighting.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
+import { forestLayout } from './forestSites.ts';
+import { stoneBeds } from './render/StoneBank.ts';
 import { PAINTED_WORLD } from './authored.ts';
 import { seededRandom, terrainHeight } from './spatial.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
@@ -175,6 +177,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     tri(toe,left,crease,color,.67);tri(left,lobe,crease,color,.78);
     tri(lobe,tip,crease,color,.84);tri(toe,crease,right,color,1.07);tri(right,crease,tip,color,1.02);
   };
+  const ledges=PAINTED_WORLD?stoneBeds(forestLayout()):[];
   const mouldRandom=seededRandom(47332);
   for(let i=0;i<950;i++){
     const p=(i+rng()*.8)/950, level=LEVELS[Math.round(p*(LEVELS.length-1))];
@@ -190,6 +193,16 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
       const bankAngle=bearing+.27*Math.sin(bearing*4);
       x=cookingFire.x+Math.cos(bankAngle)*(4.85+.45*Math.sin(i));
       z=cookingFire.z+Math.sin(bankAngle)*(4.63+.44*Math.cos(i));
+    }
+    // Push the stand to the edge. Preserve the seed sequence downstream.
+    for(const bed of ledges){
+      const dx=x-bed.x,dz=z-bed.z, reach=bed.scale*.90+.29;
+      if(Math.abs(dx)>reach||Math.abs(dz)>reach)continue;
+      const d=Math.hypot(dx,dz);
+      if(d>=reach)continue;
+      const angle=Math.atan2(dz,dx);
+      x=bed.x+reach*Math.cos(angle);
+      z=bed.z+reach*Math.sin(angle);
     }
     const y=ground(x,z)-.013;
     const key=Math.floor(x/16)+','+Math.floor(z/16);
@@ -350,6 +363,32 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
             j%3===0?'#67774b':'#526647',.26+.18*Math.abs(spread),.22*Math.sin(a),.32);
         }
       }
+    }
+  }
+  // The leading stones catch a pocket of fallen leaves on the lee side.
+  for(const {x,z,scale,yaw} of ledges){
+    const key=Math.floor(x/16)+','+Math.floor(z/16);
+    let patch=patches.get(key);
+    if(!patch){patch={vertices:[],colors:[],indices:[],fungi:[]};patches.set(key,patch);}
+    vertices=patch.vertices;colors=patch.colors;indices=patch.indices;
+    const bearing=-yaw+1.7+Math.cos(z);
+    if(scale>1){
+      // Broad hart's-tongue leaves in the notch behind a broken ledge.
+      const a=-yaw-1.31+.24*Math.cos(x);
+      const fx=x+scale*.79*Math.cos(a),fz=z+scale*.79*Math.sin(a);
+      for(let k=0;k<6;k++){
+        const turn=a+.43*(k-2.5);
+        const spread=.30+.17*Math.sin(z+k);
+        leaf(fx,ground(fx,fz)-.017,fz,turn,spread*scale,(.27+.14*Math.sin(k+x))*scale,
+          .044*scale,k%2===1?'#6b7441':'#495737',.17+.41*spread,.21*Math.sin(k),.28);
+      }
+    }
+    for(let j=0;j<9;j++){
+      const a=bearing+(litterRandom()-.5)*1.42;
+      const r=scale*(.68+.42*litterRandom());
+      const span=.13+.12*litterRandom();
+      fallenLeaf(x+r*Math.cos(a),z+r*Math.sin(a),a+1.14+litterRandom(),span,span*.29,
+        .027+.051*litterRandom(),leafMould[j%leafMould.length]);
     }
   }
   const fungi:FungalSite[]=[];

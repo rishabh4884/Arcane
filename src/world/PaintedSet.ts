@@ -1,4 +1,5 @@
 import barkProfiles from '../../art/sets/bark_profiles.json';
+import { stoneBanks } from './render/StoneBank.ts';
 import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
 import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight} from './render/CanopyLight.ts';
@@ -10,7 +11,7 @@ import { type PaintCamera, viewLogScore } from './paintedShots.ts';
 import { forestLayout } from './spatial.ts';
 import { clayBounds, footwayPaint } from './footwayPaint.ts';
 import { trailMask } from './journeyFrame.ts';
-import { GROUND, paintedGround, rockPlacements, treePlacements } from './woodlandLayout.ts';
+import { GROUND, paintedGround, treePlacements } from './woodlandLayout.ts';
 import { ForestTreeDetail } from './render/ForestTreeDetail.ts';
 import { forestPaint } from './render/ForestPaint.ts';
 import { INK } from './render/InkPaint.ts';
@@ -296,6 +297,7 @@ async function loadPainting(dir: string, name: string): Promise<Painting> {
 export class PaintedSet {
   readonly group = new THREE.Group();
   private readonly materials: THREE.ShaderMaterial[] = [];
+  private readonly banks: THREE.InstancedMesh[] = [];
   private readonly treeDetail: ForestTreeDetail[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly slots = slotUniforms();
@@ -386,16 +388,16 @@ export class PaintedSet {
       if (m.name.startsWith('static-')) statics.push(m); else kinds.set(m.name, m.geometry);
     });
     for (const material of carriers) material.dispose();
-    const dummy = new THREE.Object3D();
     const byKind = new Map<string, ReturnType<typeof treePlacements>>();
     for (const t of treePlacements(sites)) {
       if (!byKind.has(t.kind)) byKind.set(t.kind, []);
       byKind.get(t.kind)!.push(t);
     }
+    const ledgeMaterial = forestPaint(this.time, this.tint, 'outcrop');
     const stoneMaterial = forestPaint(this.time, this.tint, 'stone');
     const propMaterial = forestPaint(this.time, this.tint, 'prop');
     const glowMaterial = forestPaint(this.time, this.tint, 'glow');
-    this.materials.push(stoneMaterial, propMaterial, glowMaterial);
+    this.materials.push(ledgeMaterial, stoneMaterial, propMaterial, glowMaterial);
     for (const [kind, list] of byKind) {
       const family=kind.split('_')[0];
       const treeMaterial=forestPaint(this.time,this.tint,'tree',family);
@@ -436,14 +438,10 @@ export class PaintedSet {
       });
       if (geometries.length) this.treeDetail.push(new ForestTreeDetail(this.group, geometries, treeMaterial, list));
     }
-    const rockGeo = kinds.get('rock_edge_a');
-    if (rockGeo) {
-      const rocks = rockPlacements(sites);
-      const inst = new THREE.InstancedMesh(rockGeo, stoneMaterial, rocks.length);
-      rocks.forEach((r, i) => { dummy.position.set(r.x, r.y, r.z); dummy.rotation.set(...r.rotation); dummy.scale.set(...r.scale); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); });
-      inst.computeBoundingSphere();
-      inst.name = 'Painted stones';
-      this.group.add(inst);
+    for (const bank of stoneBanks(sites,ledgeMaterial,mask)) {
+      this.banks.push(bank);
+      this.geometries.push(bank.geometry);
+      this.group.add(bank);
     }
     // The gate and the lanterns stand where they were painted.
     for (const m of statics) {
@@ -564,6 +562,7 @@ export class PaintedSet {
     this.slots.tTread.value?.dispose();
     this.slots.tClay.value?.dispose();
     for (const trees of this.treeDetail) trees.dispose();
+    for (const bank of this.banks) bank.dispose();
     for (const m of this.materials) m.dispose();
     for (const g of this.geometries) g.dispose();
     for (const t of new Set([this.gameplay.paint, this.gameplay.depth, ...this.regionPaints.values()])) t.dispose();

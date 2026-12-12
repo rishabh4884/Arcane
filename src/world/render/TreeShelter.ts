@@ -65,7 +65,7 @@ export class TreeShelter {
 
   /** Write into the unused alpha of the existing ground map. A narrow contact
    * core under each real toe fades into sheltered leaf mould on its banks. */
-  stampRoots(trees:TreePlacement[],texture:THREE.DataTexture,span:number) {
+  stampRoots(trees:Pick<TreePlacement,"x"|"z"|"scale"|"yaw">[],texture:THREE.DataTexture,span:number) {
     const {data,width}=texture.image,unit=span/width;
     for(const tree of trees){
       const cos=Math.cos(tree.yaw),sin=Math.sin(tree.yaw);

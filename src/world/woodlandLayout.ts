@@ -1,3 +1,4 @@
+import { stoneBankRise } from './trailRelief.ts';
 import { stoneSites, type RockPlacement } from './forestSites.ts';
 import { openingBankWeight } from './openingBanks.ts';
 import * as THREE from 'three';
@@ -34,7 +35,7 @@ export function groundData(sites: readonly TreeSite[] = forestLayout()): GroundD
   const positions = new Float32Array(n * n * 3), colors = new Float32Array(n * n * 3);
   const humus = new THREE.Color('#1c2219'), litter = new THREE.Color('#4a3c2a'), soil = new THREE.Color('#5c4d3a');
   const moss = new THREE.Color('#2f3f22'), trampled = new THREE.Color('#463b2c'), grassy = new THREE.Color('#2c3a24');
-  const c = new THREE.Color();
+  const c = new THREE.Color(), shaleSoil=new THREE.Color('#352a23');
   const rnd = seededRandom(771);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = -size / 2 + (i / seg) * size, z = -size / 2 + (j / seg) * size;
@@ -58,6 +59,7 @@ export function groundData(sites: readonly TreeSite[] = forestLayout()): GroundD
     // Cold leaf mould darkens the contact beneath the outward sweep of the roots.
     const rootPocket = (1-smooth(near,.28,1.16))*(.74+.26*wave(x,z,.94));
     c.lerp(humus,rootPocket*.62);
+    c.lerp(shaleSoil,.89*smooth(stoneBankRise(x,z),.006,.095));
     const v = (.85 + rnd()*.15)*(1-.27*rootPocket);
     colors.set([c.r * v, c.g * v, c.b * v], k * 3);
   }

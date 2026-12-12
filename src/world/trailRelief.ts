@@ -1,3 +1,4 @@
+import { stoneSites } from './forestSites.ts';
 import { openingBankWeight } from './openingBanks.ts';
 import { trailFrame } from './trailRoute.ts';
 
@@ -60,12 +61,33 @@ surveyBanks(span,1,-half,2.2,(index,x,z,distance,width,along,side)=>{
   relief[index]=weight*(shoulder-depth*fall(cross/1.24));
 });
 
+// Soil gathers along the bedding planes. A group of ledges raises one
+// bank. Take the deepest deposit at each point so overlapping stones never
+// build little cones, and let the worn lane cut back through it.
+const scree=new Float32Array(span*span);
+for(const {x,z,scale,rotation} of stoneSites()){
+  const s=scale[0], reach=2.46*s, c=Math.cos(rotation[1]),d=Math.sin(rotation[1]);
+  for(let j=Math.max(1,Math.ceil(z+half-reach));j<=Math.min(span-2,z+half+reach);j++){
+    for(let i=Math.max(1,Math.ceil(x+half-reach));i<=Math.min(span-2,x+half+reach);i++){
+      const dx=i-half-x,dz=j-half-z,k=j*span+i;
+      const along=(c*dx-d*dz)/s,across=(d*dx+c*dz)/s;
+      const weight=fall((along+.22)/2.18)*fall((across+.16)/1.65);
+      const margin=Math.min(1,Math.max(0,nearest[k]-1));
+      scree[k]=Math.max(scree[k],weight*margin*.133*s);
+    }
+  }
+}
+for(let k=0;k<relief.length;k++)relief[k]+=scree[k];
+
 /** Same diagonals as the visible mesh, including under feet and spell hits. */
-export function trailRelief(x:number,z:number) {
+function sample(field:Float32Array,x:number,z:number) {
   const u=x+half, v=z+half;
   if (u<0 || v<0 || u>=span-1 || v>=span-1) return 0;
   const ix=Math.floor(u), iz=Math.floor(v), i=iz*span+ix;
-  const a=relief[i], b=relief[i+1], c=relief[i+span];
+  const a=field[i], b=field[i+1], c=field[i+span];
   const fx=u-ix, fz=v-iz;
-  return fx+fz<=1?a+fx*(b-a)+fz*(c-a):b*(1-fz)+c*(1-fx)+relief[i+span+1]*(fx+fz-1);
+  return fx+fz<=1?a+fx*(b-a)+fz*(c-a):b*(1-fz)+c*(1-fx)+field[i+span+1]*(fx+fz-1);
 }
+
+export const trailRelief=(x:number,z:number)=>sample(relief,x,z);
+export const stoneBankRise=(x:number,z:number)=>sample(scree,x,z);
