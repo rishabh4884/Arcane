@@ -17,6 +17,13 @@ from arcane_art.sdf import Attr, Ellipsoid, Relief, Sculpt, hexcol
 
 
 @dataclass
+class Bough:
+    """Continue a leader past the elbow. Each fork departs at a fraction of its parent's length."""
+    leader: tuple
+    forks: tuple  # (station, joint radius, points after the joint)
+
+
+@dataclass
 class TreeDesign:
     name: str
     seed: int = 1
@@ -32,6 +39,8 @@ class TreeDesign:
     limbs: list = field(default_factory=list)   # (height, angle, length, rise, radius)
     broken: tuple | None = None        # (height, angle) of a limb snapped off short
     crown: list = field(default_factory=list)   # (centre, radii)
+    # The bole first, then the load-bearing limbs in opening order.
+    boughs: tuple[Bough, ...] = ()
     crown_cell: float = 0.05
     hollow: tuple | None = None        # centre (x, y, z)
     bark: str = '#4a4136'
@@ -49,25 +58,41 @@ def build(d: TreeDesign) -> AssetSpec:
     rng = np.random.default_rng(d.seed)
     s = Sculpt('trunk')
     bark = Attr('bark', hexcol(d.bark), 'bark')
+    tips = []
+
+    def carry_forks(parent, design):
+        # Root in the swept curve itself. Following arc length lets a fork stay
+        # attached as the elbow moves and keeps its collar over sound wood.
+        tips.append(parent.S[-1])
+        for station, radius, points in design.forks:
+            joint = [np.interp(station * parent.total, parent.cum, axis) for axis in parent.S.T]
+            child = s.limb([joint, *points], radii=[
+                (0, radius*1.10, radius*1.19), (.22, radius*.81, radius*.89),
+                (.68, radius*.49, radius*.48), (1, .038, .039)],
+                up=(0, 1, 0), attr=bark, k=radius*.86)
+            tips.append(child.S[-1])
+
     # Trunk: a slow, irregular lean, squared and twisting as it climbs.
     pts = [np.array([0.0, -0.45, 0.0])]
     for i in range(1, d.bends + 3):
         t = i / (d.bends + 2)
         wob = (rng.random(2) - 0.5) * 0.35 * np.sin(t * np.pi)
         pts.append(np.array([d.lean[0] * t * t + wob[0], d.height * t, d.lean[1] * t * t + wob[1]]))
+    end = d.top * (.66 if d.boughs else 1)
     s.limb(pts, radii=[(0, d.base * 1.08, d.base * 0.95), (0.08, d.base * 0.78, d.base * 0.7), (0.45, d.base * 0.58, d.base * 0.52),
-                       (0.8, d.top * 1.35, d.top * 1.2), (1, d.top, d.top * 0.9)],
+                       (0.8, d.top * 1.35, d.top * 1.2), (1, end, end * 0.9)],
            square=[(0, d.square), (1, d.square - 0.2)], twist=[(0, 0), (1, d.twist)], up=(0, 0, 1), attr=bark, k=0.0, relief=d.plates)
-    if d.paint == 'oak' and d.crown:
-        # The bole divides inside the upper crown. Without this last lift the
-        # rounded end of the trunk is visible as a stump through the sky window.
-        centre = np.asarray(d.crown[0][0], float)
-        back = pts[-1]*.78 + pts[-2]*.22
-        halfway = pts[-1] + (centre-pts[-1])*.54 + [.21,0,-.10]
-        s.limb([back,pts[-1],halfway,centre], radii=[
-            (0,d.top*1.06,d.top*.96),(.36,d.top*.93,d.top*.89),
-            (.74,d.top*.62,d.top*.58),(1,d.top*.21,d.top*.20)],
-            up=(0,0,1),attr=bark,k=d.top*.45)
+    if d.boughs:
+        # Begin the division low enough to read against the sky. The crown
+        # hides only the slender tips, leaving the weight of the fork in view.
+        assert len(d.boughs) == len(d.limbs) + 1
+        design = d.boughs[0]
+        back = pts[-1]*.46 + pts[-2]*.54
+        leader = s.limb([back, pts[-1], *design.leader], radii=[
+            (0, d.top*1.06, d.top*.96), (.32, d.top*.67, d.top*.63),
+            (.64, d.top*.39, d.top*.36), (1, .044, .045)],
+            up=(0, 0, 1), attr=bark, k=d.top*.35)
+        carry_forks(leader, design)
     # Each buttress splits into a buried toe. Keep air between the high flutes.
     for i in range(d.roots):
         a = i / d.roots * 2 * np.pi + rng.random() * 0.5
@@ -121,51 +146,39 @@ def build(d: TreeDesign) -> AssetSpec:
                    attr=bark,up=out,k=.089)
     # Limbs reaching out, each with two branches; one may be snapped short.
     scaffolds = []
-    borne_crowns = set()
-    for (y, a, ln, rise, r) in d.limbs:
+    for i, (y, a, ln, rise, r) in enumerate(d.limbs):
         dv = np.array([np.cos(a), 0, np.sin(a)])
         t = y / d.height
         base = np.array([d.lean[0] * t * t, y, d.lean[1] * t * t]) + dv * d.top
         p1 = base + dv * ln * 0.45 + np.array([0, rise * 0.55, 0])
         p2 = base + dv * ln + np.array([0, rise, 0]) + np.array([-dv[2], 0, dv[0]]) * ln * 0.12
-        if d.paint == 'oak':
-            # A bough bears down just beyond the crotch, then turns toward the
-            # sky. The underside keeps its belly through the first third.
+        if d.boughs:
+            # A bough bears down just beyond the crotch, then turns toward
+            # the light. The far end splits across different banks of leaves.
+            design = d.boughs[i + 1]
             heel = base + dv*ln*.21 + np.array([0,rise*.12,0])
             p1 += np.array([-dv[2],0,dv[0]])*ln*.10
-            # The leader first reaches out of the bole. It then bends up into
-            # the closest bank of leaves: its full-width end must never hang
-            # bare under an overhang when the player looks straight up.
-            bank = min(range(len(d.crown)), key=lambda i: np.linalg.norm(
-                (p2 - d.crown[i][0]) / d.crown[i][1]))
-            centre, spread = (np.asarray(v) for v in d.crown[bank])
-            tip = centre + .22*(p2-centre)/max(1., np.linalg.norm((p2-centre)/spread))
-            reach = tip - p2
-            if np.linalg.norm(reach) > .65:
-                path = [base,heel,p1,p2,p2+reach*[.46,.60,.46],tip]
-            else:
-                path = [base,heel,p1,tip]
-            borne_crowns.add(bank)
+            leader = s.limb([base, heel, p1, *design.leader], radii=[
+                (0,r,r*.90), (.36,r*.74,r*.69), (.57,r*.49,r*.44),
+                (.79,r*.28,r*.25), (1,.044,.042)],
+                up=(0,1,0), attr=bark, k=r*.70, relief=d.plates)
+            carry_forks(leader, design)
         else:
-            path = [base,p1,p2]
-        scaffolds.append((base, p1, p2, r))
-        taper = [(0,r,r*.90),(.5,r*.62,r*.58),(1,r*.22,r*.22)]
-        if d.paint == 'oak':
-            taper = [(0,r,r*.90),(.37,r*.71,r*.66),(.72,r*.38,r*.34),(1,r*.095,r*.09)]
-        s.limb(path, radii=taper, up=(0, 1, 0), attr=bark, k=r * 0.7, relief=d.plates)
+            scaffolds.append((base, p1, p2, r))
+            taper = [(0,r,r*.90),(.5,r*.62,r*.58),(1,r*.22,r*.22)]
+            s.limb([base,p1,p2], radii=taper, up=(0, 1, 0), attr=bark, k=r * 0.7, relief=d.plates)
         # The raised grain runs down from the compression side of the joint.
         collar = base - np.array([0, r * 2.2, 0]) - dv * r * .47
         shoulder = base + dv * r * 1.42 + np.array([0, r * .26, 0])
         s.limb([collar, shoulder, base + (p1 - base) * .78],
                radii=[(0, r * .57, r * .50), (.44, r * 1.12, r * 1.27), (1, r * .52, r * .55)],
                up=(0, 1, 0), attr=bark, k=r * .77)
+        if d.boughs:
+            continue
         for j in range(2):
             q0 = p1 + (p2 - p1) * (0.3 + j * 0.35)
             side = np.array([-dv[2], 0, dv[0]]) * (1 if j else -1)
             q1 = q0 + side * ln * 0.25 + dv * ln * 0.18 + np.array([0, ln * 0.22, 0])
-            if d.paint == 'oak' and not any(
-                    np.linalg.norm((q1-centre)/radii) < .68 for centre,radii in d.crown):
-                continue
             s.limb([q0, q1], radii=[(0, r * 0.36, r * 0.33), (1, r * 0.1, r * 0.1)], up=(0, 1, 0), attr=bark, k=r * 0.3)
     if d.broken:
         y, a = d.broken
@@ -181,7 +194,7 @@ def build(d: TreeDesign) -> AssetSpec:
     for ci, (centre, radii) in enumerate(d.crown):
         end = np.asarray(centre, float)
         lateral = np.linalg.norm(end[[0, 2]])
-        if lateral < 0.75 or ci in borne_crowns:
+        if lateral < 0.75 or d.boughs:
             continue
         # Inherit an existing load-bearing limb. Starting every spray at the bole
         # made a second set of parallel struts in every view from underneath.
@@ -252,12 +265,30 @@ def build(d: TreeDesign) -> AssetSpec:
         # The edge breaks into clusters: deeper cells, then fine leafiness.
         crown.displace(Relief(.063 if d.paint == 'oak' else .12, 1.1, 1.0, 'cells', 7))
         crown.displace(Relief(.013 if d.paint == 'oak' else .04, 4.5, 1.0, 'cells', 13))
+        if tips:
+            # Leave room for the coarse surface export and for the wind to
+            # move the leaves without exposing the cut plane of a branch.
+            depth = crown.field(np.asarray(tips))
+            if np.any(depth > -.18):
+                raise ValueError(f'{d.name} has exposed tips at {np.asarray(tips)[depth > -.18]}')
         parts.append(Part(crown, cell=d.crown_cell, faces=d.crown_faces))
-    return AssetSpec(d.name, parts, lambda m: paint(m, d), texture=2048, bake_size=2048, height=d.height + 3, centre=d.height * 0.55,
+    shelter = crown if d.boughs and d.crown else None
+    return AssetSpec(d.name, parts, lambda m: paint(m, d, shelter), texture=2048, bake_size=2048, height=d.height + 3, centre=d.height * 0.55,
                      extrusion=0.04, lods=d.lods, closeups=[('roots', 30, 0.8, 5.5, 50), ('bark', 10, 2.0, 2.2, 60)])
 
 
-def paint(m: Surface, d: TreeDesign) -> Painted:
+def shade_oak_joints(points, wood, crown, albedo):
+    """Carry the cool underside of each bank of leaves down onto its wood."""
+    # Leaf and bark are meshed separately. A wood-only occlusion bake leaves
+    # bright-looking cut ends even when the forks reach well inside the leaves.
+    near = wood & (points[:, 1] > 4.)
+    if near.any():
+        gap = crown.field(points[near])
+        shade = 1. - smoothstep(.04, .86, gap)
+        albedo[near] *= 1. - np.outer(shade, (.86, .76, .61))
+
+
+def paint(m: Surface, d: TreeDesign, shelter: Sculpt | None = None) -> Painted:
     P, N = m.V, m.N
     col = srgb_to_linear(m.color)
     barkz = m.zone == 'bark'
@@ -332,4 +363,7 @@ def paint(m: Surface, d: TreeDesign) -> Painted:
     fx = np.zeros((len(P), 3))
     fx[leafz] = (0.15, 0.5, 0.25)
     fx[barkz, 0] = moss_amt[barkz] * 0.4
-    return Painted(albedo=np.clip(col, 0, 1), fx=fx)
+    albedo = np.clip(col, 0, 1)
+    if shelter is not None:
+        shade_oak_joints(P, barkz, shelter, albedo)
+    return Painted(albedo=albedo, fx=fx)
