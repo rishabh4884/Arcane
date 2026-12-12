@@ -1,12 +1,39 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { mothBower } from '../src/world/bower';
+import { BOWER_LAMP, gladeLights, supperPot } from '../src/world/LanternLighting';
 import { mulberry } from '../src/world/rig/Body';
 import { Shot } from '../src/cutscene/Cutscene';
 import { SCRIPTS } from '../src/cutscene/scripts';
 import type { Stage } from '../src/world/World';
 
 describe('the Matron’s clearing', () => {
+  it('casts from the moving wick onto a pot that stays put on the bank',()=>{
+    const bower=mothBower((x,z)=>.04*x-.09*z,mulberry(10),true);
+    const mark=bower.group.getObjectByName('Supper lantern')!;
+    const wick=mark.getObjectByName('Supper wick')!;
+    const source=gladeLights.value[BOWER_LAMP];
+    const oldLight=source.clone(),oldPot=supperPot.value.clone();
+    try{
+      bower.group.rotation.y=.73;
+      bower.group.position.set(11.3,-1,-34);
+      bower.group.scale.setScalar(.67);
+      const pot=bower.feet[bower.feet.length-1];
+      const centre=new THREE.Vector3(pot.x,.04*pot.x-.09*pot.z+.52,pot.z);
+      bower.group.localToWorld(centre);
+      bower.update(.16);
+      const start=source.clone();
+      bower.update(1.27);
+      expect(Math.hypot(start.x-source.x,start.z-source.z)).toBeGreaterThan(.005);
+      expect(source.w).toBeGreaterThan(0);
+      expect(supperPot.value.toArray().slice(0,3)).toEqual(centre.toArray());
+      expect(supperPot.value.w).toBeCloseTo(pot.radius*.67);
+      expect(source.toArray().slice(0,3)).toEqual(wick.getWorldPosition(new THREE.Vector3()).toArray());
+    }finally{
+      source.copy(oldLight);
+      supperPot.value.copy(oldPot);
+    }
+  });
   it('fastens every swaying cocoon inside a solid mulberry limb', () => {
     const bower=mothBower((x,z)=>.08*x-.045*z,mulberry(10),true);
     const ties=bower.group.children.filter(o=>o.name==='Silk fastening');

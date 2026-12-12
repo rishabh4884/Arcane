@@ -23,6 +23,8 @@ export const hearth={value:new THREE.Vector4(0,0,0,0)};
 // Three copper lanterns and two low blue fires in the Deeps, then the
 // Matron's supper lamp. A light is active only while its source is present.
 export const BOWER_LAMP = 5;
+/** World centre and breadth of the belly of the cauldron below this lamp. */
+export const supperPot = {value:new THREE.Vector4()};
 const gladeCount = BOWER_LAMP + 1;
 export const gladeLights={value:Array.from({length:gladeCount},()=>new THREE.Vector4(0,0,0,0))};
 export const SPELL_LIGHTS = {

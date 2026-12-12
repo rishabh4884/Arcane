@@ -5,7 +5,7 @@ import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight} from './render/CanopyLig
 import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from './LanternLighting.ts';
+import { BOWER_LAMP, LANTERN_GLSL, groveLamps, SPELL_LIGHTS, supperPot } from './LanternLighting.ts';
 import { type PaintCamera, viewLogScore } from './paintedShots.ts';
 import { forestLayout } from './spatial.ts';
 import { clayBounds, footwayPaint } from './footwayPaint.ts';
@@ -57,7 +57,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
     defines: { SKY: surface === 'sky' ? 1 : 0, SWAY: surface === 'tree' ? 1 : 0, GROUND: surface === 'ground' ? 1 : 0 },
     side: surface === 'sky' ? THREE.BackSide : THREE.FrontSide,
     depthWrite: surface !== 'sky', vertexColors: true,
-    uniforms: { uFracture:fracture,...slots, uFallback: { value: fallback }, uTint: tint, uTime: time, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, ...INK, uAir: FIGURE_LIGHT.uAir },
+    uniforms: { uFracture:fracture,...slots, uFallback: { value: fallback }, uTint: tint, uTime: time, ...SPELL_LIGHTS, ...canopyLight,uLanterns:groveLamps, uSupperPot:supperPot, ...INK, uAir: FIGURE_LIGHT.uAir },
     vertexShader: /* glsl */`
       uniform float uTime;
       varying vec3 vRestWorld;
@@ -86,6 +86,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       uniform sampler2D tPaintA; uniform sampler2D tDepthA; uniform mat4 uPaintVPA; uniform vec3 uPaintCamA;
       uniform sampler2D tPaintB; uniform sampler2D tDepthB; uniform mat4 uPaintVPB; uniform vec3 uPaintCamB;
       uniform sampler2D tTread,tSward,tClay; uniform vec4 uClayBounds; uniform float uRoad,uTrailSpan;
+      uniform vec4 uSupperPot;
       uniform float uMix; uniform float uDepthMax; uniform float uShotGround; uniform vec3 uFallback; uniform vec3 uTint; uniform float uTime,uDaylight;
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
@@ -230,7 +231,30 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           vec3 col = mix(local, projected, coverage) * uTint * cloudShade(vRestWorld);
           float lamp=lanternIllumination(vRestWorld,normalize(vNormalW));
           col+=lamp*(mix(vColor,local,.62)*vec3(1.61,.83,.30)+vec3(.026,.012,.004))*(1.-coverage*.6);
-          col += col * spellIllumination(vRestWorld,normalize(vNormalW)) * 1.2;
+          vec3 spill=spellIllumination(vRestWorld,normalize(vNormalW));
+          #if GROUND
+            // Even blue clay in full moon shadow has an ochre face when
+            // the wick or a spell lights it. Keep the contact wash dark.
+            vec3 pigment=mix(col,bank,.31)+vec3(.019,.012,.008)*(1.-contact);
+            vec4 wick=uGladeLights[${BOWER_LAMP}];
+            vec3 ray=wick.xyz-vRestWorld;
+            float length2=dot(ray,ray);
+            if(wick.w>0. && length2<14.){
+              // The hanging light swings. Project the bowl's broad belly
+              // onto the bank along the actual segment to the moving wick.
+              vec3 toBelly=uSupperPot.xyz-vRestWorld;
+              float d=clamp(dot(toBelly,ray)/max(.001,length2),0.,1.);
+              float side=length(toBelly-d*ray);
+              float r=uSupperPot.w;
+              float shadow=1.-smoothstep(.65*r,1.19*r,side);
+              float turn=max(0.,dot(normalize(vNormalW),ray)*inversesqrt(max(.001,length2)));
+              float pool=1.-smoothstep(1.4,12.5,length2+.87*(brush-.5));
+              col+=vec3(.138,.059,.016)*wick.w*pool*turn*(1.-shadow)*(1.-.7*bed);
+            }
+            col+=pigment*spill*1.2;
+          #else
+            col+=col*spill*1.2;
+          #endif
         #endif
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>

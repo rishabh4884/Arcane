@@ -4,7 +4,7 @@ import { lathe, tube, type V3 } from './rig/Body.ts';
 import { INK } from './render/InkPaint.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
 import { canopyLight, CANOPY_LIGHT_GLSL } from './render/CanopyLight.ts';
-import { BOWER_LAMP, gladeLights, LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from './LanternLighting.ts';
+import { BOWER_LAMP, gladeLights, LANTERN_GLSL, groveLamps, SPELL_LIGHTS, supperPot } from './LanternLighting.ts';
 import { hangingLantern } from '../cutscene/cast.ts';
 
 type Soil=(x:number,z:number)=>number;
@@ -113,6 +113,7 @@ export function mothBower(ground:Soil,rng:()=>number,planted:boolean) {
         [x+1.81,y+4.19,z-1.06],hook,[x+3.51,y+4.50,z-1.55]],
         [.31,.24,.18,.106,.03],{radial:8,segments:19}),'#624534');
       lamp.group.name='Supper lantern';
+      lamp.flame.name='Supper wick';
       lamp.group.position.set(...hook);
       lamp.group.scale.setScalar(1.78);
       group.add(lamp.group);
@@ -155,6 +156,7 @@ export function mothBower(ground:Soil,rng:()=>number,planted:boolean) {
   trees.castShadow=true;group.add(trees);
   const pot={x:planted ? -8.23 : -2.8,z:-8.5,radius:.84,height:.97};
   group.add(supper(ground,time,pot.x,pot.z));
+  const belly=new THREE.Vector3(pot.x,ground(pot.x,pot.z)+.52,pot.z);
   feet.push(pot);
   return {group,feet,update(t:number){
     time.value=t;
@@ -164,6 +166,8 @@ export function mothBower(ground:Soil,rng:()=>number,planted:boolean) {
       lamp.set(heat);
       lamp.flame.getWorldPosition(flame);
       gladeLights.value[BOWER_LAMP].set(flame.x,flame.y,flame.z,heat*.48);
+      supperPot.value.set(belly.x,belly.y,belly.z,1).applyMatrix4(group.matrixWorld);
+      supperPot.value.w=pot.radius*group.matrixWorld.getMaxScaleOnAxis();
     }
     for(const {group:joint,hang,phase} of broods){
       const wave=t*.74-joint.position.x*.19-joint.position.z*.14;
