@@ -1,3 +1,4 @@
+import { fenWater, reedFans } from './fenWater.ts';
 import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
 import { lastGrove } from './lastGrove.ts';
 import { fungalDrifts, sedgeDrifts } from './understoryDrifts.ts';
@@ -298,6 +299,19 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     }
   }
 
+  if(PAINTED_WORLD)for(const {x,z,height,lean} of reedFans){
+    setPatch(x,z);
+    const y=ground(x,z)-.025;
+    for(let j=-3;j<=3;j++){
+      const a=lean+j*.79;
+      if(j===0 && height>.63){
+        const stalk=leaf(x,y,z,a,.19,height*1.44,.014,'#78764d',.02,.17);
+        seedSpike(t=>stalk(.78+.2*t),.033,'#a77442');
+      }else leaf(x,y,z,a,height*(.55+.28*Math.cos(a)),height*(.98+.31*Math.sin(4*a)),
+        .038,j%2?'#6b7852':'#64765a',.12+.12*Math.abs(j),.24*Math.sin(a));
+    }
+  }
+
   // Each seam has one mature pocket, a folded herb at one end and a loose
   // drift of mould against the stems. Other stretches can recede into shadow.
   const mouldRandom=seededRandom(47332);
@@ -446,6 +460,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     geom.computeBoundingSphere();geom.boundingSphere!.radius+=.27;
     group.add(mesh);
   }
+  if(PAINTED_WORLD)group.add(...fenWater(time,ground));
   group.add(fungalShade(fungi,ground));
   group.name='Trail understory';group.visible=false;
   return group;

@@ -1,3 +1,4 @@
+import { cutFenBeds } from './fenBeds.ts';
 import { stoneSites } from './forestSites.ts';
 import { openingBankWeight } from './openingBanks.ts';
 import { trailFrame } from './trailRoute.ts';
@@ -78,6 +79,10 @@ for(const {x,z,scale,rotation} of stoneSites()){
   }
 }
 for(let k=0;k<relief.length;k++)relief[k]+=scree[k];
+cutFenBeds((x,z,height)=>{
+  const k=(z+half)*span+x+half;
+  relief[k]+=height*Math.min(1,Math.max(0,nearest[k]-1.7));
+});
 
 /** Same diagonals as the visible mesh, including under feet and spell hits. */
 function sample(field:Float32Array,x:number,z:number) {
