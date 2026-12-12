@@ -1,5 +1,6 @@
 import barkProfiles from '../../art/sets/bark_profiles.json';
 import { stoneBanks } from './render/StoneBank.ts';
+import { trailLamps } from './trailLamps.ts';
 import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
 import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight} from './render/CanopyLight.ts';
@@ -443,8 +444,13 @@ export class PaintedSet {
       this.geometries.push(bank.geometry);
       this.group.add(bank);
     }
-    // The gate and the lanterns stand where they were painted.
+    // The old lamp proxies mark the same wicks as the live lanterns.
+    // Keep just the new shell in the moon atlas and in the colour pass.
+    const lamps=trailLamps(propMaterial,glowMaterial,mask);
+    lamps.traverse(o=>{if(o instanceof THREE.Mesh)this.geometries.push(o.geometry);});
+    this.group.add(lamps);
     for (const m of statics) {
+      if(m.name.startsWith('static-lantern-'))continue;
       const placed = new THREE.Mesh(m.geometry, m.name.includes('glass') ? glowMaterial : m.name.includes('gate') ? stoneMaterial : propMaterial);
       placed.applyMatrix4(m.matrixWorld);
       placed.name = `Painted ${m.name.slice(7)}`;
