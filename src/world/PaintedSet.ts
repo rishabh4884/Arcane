@@ -6,6 +6,7 @@ import { trailLamps } from './trailLamps.ts';
 import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
 import {forestStands} from './render/SilverBirch.ts';
+import {meadowOaks,meadowCrown} from './render/MeadowOaks.ts';
 import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight,branchPlan,skySpan} from './render/CanopyLight.ts';
 import {lastGrove,lowBoughs} from './lastGrove.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
@@ -464,11 +465,13 @@ export class PaintedSet {
         }
         treeMaterial.uniforms.uCrown.value=paint;
       }
-      for(const [list,models] of forestStands(kind,trees,kinds,this.geometries)){
+      const stands=forestStands(kind,trees,kinds,this.geometries);
+      for(const [index,[list,models]] of stands.entries()){
+        const {open,sheltered}=meadowOaks(list);
         const full=models.get(kind);
         const shelter=full ? new TreeShelter(full) : undefined;
-        shelter?.stampRoots(list,mask.texture,mask.span);
-        shelter?.stampSky(list,this.branches,skySpan,0);
+        shelter?.stampRoots(sheltered,mask.texture,mask.span);
+        shelter?.stampSky(sheltered,this.branches,skySpan,0);
         const geometries=[kind,kind+'-lod1',kind+'-lod2'].flatMap((key,tier)=>{
           const base=models.get(key);
           if(!base)return [];
@@ -477,9 +480,21 @@ export class PaintedSet {
           if(crown!==base)this.geometries.push(crown);
           return [crown];
         });
-        if (geometries.length) this.treeDetail.push(new ForestTreeDetail(this.group, geometries, treeMaterial, list));
+        if(!geometries.length)continue;
+        if(open.length){
+          const swept=geometries.map(g=>meadowCrown(g,kind));
+          this.geometries.push(...swept);
+          const cover=new TreeShelter(swept[0]);
+          cover.stampSky(open,this.branches,skySpan,0);
+          cover.stampRoots(open,mask.texture,mask.span);
+          for(const g of swept)cover.shade(g);
+          this.treeDetail.push(new ForestTreeDetail(this.group,swept,treeMaterial,open));
+        }
+        if(sheltered.length)this.treeDetail.push(new ForestTreeDetail(this.group,geometries,treeMaterial,sheltered));
+        // The birch family has two stands. Plant the inner grove only once.
+        if(index>0)continue;
         const planting=young.filter(t=>t.kind===kind);
-        if(planting.length && geometries.length){
+        if(planting.length){
           const copies=geometries.map(g=>lowBoughs(g,kind));
           this.geometries.push(...copies);
           const roof=new TreeShelter(copies[0]);

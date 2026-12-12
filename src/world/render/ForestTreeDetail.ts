@@ -24,6 +24,7 @@ export class ForestTreeDetail {
       // A reused fallback LOD shares vertices but needs its own instance ordering.
       const geometry = geometries.indexOf(source)===index ? source : source.clone();
       if(geometry!==source)this.privateGeometries.push(geometry);
+      if(!geometry.hasAttribute('barkPoint'))geometry.setAttribute('barkPoint',geometry.getAttribute('position'));
       geometry.setAttribute('baseSoil',new THREE.InstancedBufferAttribute(new Float32Array(trees.length),1).setUsage(THREE.DynamicDrawUsage));
       const mesh = new THREE.InstancedMesh(geometry, material, trees.length);
       mesh.name = 'Painted ' + trees[0].kind + ' detail ' + index;

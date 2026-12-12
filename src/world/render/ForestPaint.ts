@@ -19,6 +19,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       ${woodlandWindGLSL}
       #if TREE
         attribute float baseSoil;
+        attribute vec3 barkPoint;
         attribute float woodShelter,sprayFlex;
         varying float vCover;
         varying vec3 vWoodNormal;
@@ -34,8 +35,10 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         #if TREE
           vCover=woodShelter;
           vWoodNormal=normal;
+          vModel=barkPoint;
+        #else
+          vModel = position;
         #endif
-        vModel = position;
         vColor = color.rgb;
         #ifdef USE_COLOR_ALPHA
           vLeaf = color.a;
