@@ -1996,19 +1996,25 @@ export class Encounter {
   private updateIndicators(dt: number, paused: boolean, reducedMotion: boolean): void {
     const enemies = this.actors.filter(a => !a.boss && (this.mode !== 'boss-intro' || a.kind !== 'egg')).map(a => {
       const head = a.kind === 'goblin' ? a.figure.bones.head : undefined;
+      const face = a.figure.bones.head?.getWorldPosition(new THREE.Vector3());
       // Both goblin sculpts put the crown 21 cm above the head pivot. The
       // joint carries it forward as he cranes his neck or ducks to strike.
       const crown = head
         ? head.localToWorld(new THREE.Vector3(0, .21, .04))
         : a.figure.group.position.clone();
-      if (a.kind === 'hollow') {
+      if (a.kind === 'wraith' && face) {
+        // The raised hood and the drifting neck both clear the nominal
+        // standing height at the top of a cast. Follow the same motion.
+        crown.copy(face);
+        crown.y += .54 * a.figure.group.scale.y;
+      } else if (a.kind === 'hollow' && face) {
         // From below, the tips pass above the screen. Set the name in
         // the open space between the tines as the skull descends.
-        a.figure.bones.head.getWorldPosition(crown);
+        crown.copy(face);
         const room = THREE.MathUtils.smoothstep(crown.distanceTo(this.camera.position), 4.2, 8);
         crown.y += (.35 + room * 1.15) * a.figure.group.scale.y;
       } else if (!head) crown.y += a.spec.height * a.figure.group.scale.y + (a.spec.hover ? a.altitude : 0) + .16;
-      return { id: a.id, crown, elder: a.elder, name: a.elder ? `Elder ${a.spec.name.replace(/^The /, '')}` : a.spec.name,
+      return { id: a.id, crown, face, elder: a.elder, name: a.elder ? `Elder ${a.spec.name.replace(/^The /, '')}` : a.spec.name,
         radius: a.spec.radius * a.figure.group.scale.x, covered: !a.inClear,
         health: a.state.health, maximum: a.state.maxHealth, state: a.state.pose, progress: a.state.progress };
     });

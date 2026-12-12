@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
-export interface EnemyReadout { id:number; crown:THREE.Vector3; name:string; health:number; maximum:number; state:string; progress:number; elder:boolean; radius:number; covered:boolean }
+export interface EnemyReadout { id:number; crown:THREE.Vector3; face?:THREE.Vector3; name:string; health:number; maximum:number; state:string; progress:number; elder:boolean; radius:number; covered:boolean }
 interface Anchor {
   x:number; y:number; depth:number; halfBody:number;
+  faceX?:number; faceY?:number;
   placedX?:number; placedY?:number;
 }
 interface Bar extends Anchor { root:HTMLDivElement; fill:HTMLSpanElement; lag:HTMLSpanElement; label:HTMLSpanElement; health:number; displayed:number; seen:boolean; deadAge:number; age:number }
@@ -36,8 +37,18 @@ export function placeEnemyNames(anchors: Anchor[], width: number, height: number
         if (Math.abs(x-other.placedX!)<pitch && Math.abs(y-other.placedY!)<row) return;
       }
       for (const body of anchors) {
+        // A back-row name must leave the nearer skull uncovered even
+        // while the antlers and their usual label point are offscreen.
+        // Also spare the face behind a short creature leaning forward.
+        const half = Math.max(6, body.halfBody * .52);
+        if (body.faceX !== undefined && body.faceY !== undefined) {
+          if (Math.abs(x-body.faceX)<margin+half && y>body.faceY-half && y<body.faceY+half+row) cost += 480;
+        }
         if (body.depth > a.depth + 1 || Math.abs(x-body.x)>margin+body.halfBody) continue;
-        if (y>body.y+2 && y<body.y+row+body.halfBody*4.2) cost += 240;
+        // Use the opening between antlers when there's headroom,
+        // but keep the raised hoods of the smaller Wraiths clear.
+        const shoulder = Math.max(body.y+2, (body.faceY ?? body.y)-body.halfBody*1.3);
+        if (y>shoulder && y<body.y+row+body.halfBody*4.2) cost += 240;
       }
       if (cost < best) { best=cost; bx=x; by=y; }
     };
@@ -90,11 +101,23 @@ export class EnemyIndicators {
       }
       bar.seen=true;
       this.projected.copy(enemy.crown).project(camera);
-      const visible=this.projected.z>=-1&&this.projected.z<=1&&Math.abs(this.projected.x)<1.1&&Math.abs(this.projected.y)<1.12;
+      let visible=this.projected.z>=-1&&this.projected.z<=1&&Math.abs(this.projected.x)<1.1&&Math.abs(this.projected.y)<1.12;
       if(!paused){bar.age+=dt;bar.displayed=THREE.MathUtils.lerp(bar.displayed,enemy.health,1-Math.exp(-dt*3));if(enemy.health<=0)bar.deadAge+=dt;}
-      bar.root.hidden=!visible||bar.deadAge>1.3;bar.x=(this.projected.x*.5+.5)*width;bar.y=(-this.projected.y*.5+.5)*height-5;
+      bar.x=(this.projected.x*.5+.5)*width;bar.y=(-this.projected.y*.5+.5)*height-5;
       bar.depth=enemy.crown.distanceTo(camera.position);
       bar.halfBody=Math.max(7,enemy.radius*camera.projectionMatrix.elements[5]*height*.42/Math.max(1,bar.depth));
+      bar.faceX=bar.faceY=undefined;
+      if (enemy.face) {
+        this.projected.copy(enemy.face).project(camera);
+        if (this.projected.z>=-1 && this.projected.z<=1) {
+          bar.faceX=(this.projected.x*.5+.5)*width;
+          bar.faceY=(-this.projected.y*.5+.5)*height;
+          if (bar.y<0 && bar.faceY>=-bar.halfBody*.52 && bar.faceY<height && Math.abs(this.projected.x)<1.1) {
+            bar.x=bar.faceX; bar.y=0; visible=true;
+          }
+        }
+      }
+      bar.root.hidden=!visible||bar.deadAge>1.3;
       bar.root.style.opacity=enemy.covered ? '.45' : enemy.state==='windup' || enemy.state==='strike' ? '1'
         : enemy.health<=0 ? '.55' : bar.depth>8 ? '.79' : '1';
       bar.fill.style.transform=`scaleX(${Math.max(0,enemy.health/enemy.maximum)})`;bar.lag.style.transform=`scaleX(${Math.max(0,bar.displayed/enemy.maximum)})`;
