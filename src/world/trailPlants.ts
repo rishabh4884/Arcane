@@ -1,4 +1,5 @@
 import { fenWater, reedFans } from './fenWater.ts';
+import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
 import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
 import { lastGrove } from './lastGrove.ts';
 import { fungalDrifts, sedgeDrifts } from './understoryDrifts.ts';
@@ -56,6 +57,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
       ${LANTERN_GLSL}
       uniform float uDaylight;
       ${CANOPY_LIGHT_GLSL}
+      ${VALLEY_LIGHT_GLSL}
       ${fractureMask}
       void main(){
         if(insideFracture(world.xz))discard;
@@ -94,7 +96,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         c*=skyUnderBoughs(world,openness,1.-uDaylight);
         c+=pigment*(spellIllumination(world,normal)+vec3(1.55,.85,.27)*lanternIllumination(world,normal));
         float air=.85*(1.-exp(-max(length(world-cameraPosition)-7.,0.)/59.));
-        gl_FragColor=vec4(mix(c,uAir,air),1.);
+        gl_FragColor=vec4(valleyLight(mix(c,uAir,air),world,uAir,uDaylight),1.);
         #include <colorspace_fragment>
       }`});
   const patches=new Map<string,{vertices:number[],colors:number[],indices:number[],fungi:FungalSite[]}>();

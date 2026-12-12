@@ -1,3 +1,4 @@
+import { VALLEY_LIGHT_GLSL } from './ValleyLight.ts';
 import { woodlandWindGLSL } from './woodlandWind.ts';
 import { CANOPY_LIGHT_GLSL, canopyLight, seatRootsGLSL } from './CanopyLight.ts';
 import * as THREE from 'three';
@@ -96,6 +97,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       ${INK_NOISE}
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
+      ${VALLEY_LIGHT_GLSL}
       #if TREE
         // A continuous tent over three texels gives the distant cast shadow
         // a half-light edge on the trunk. Only compare depths, never average
@@ -315,7 +317,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float air = (1.0 - exp(-max(dist - 8.0, 0.0) / 62.0)) * 0.92;
           col = mix(col, uAir, min(air, 0.88));
         #endif
-        gl_FragColor = vec4(col * uTint, 1.0);
+        gl_FragColor = vec4(valleyLight(col*uTint,vWorld,uAir,uDaylight), 1.0);
         #include <colorspace_fragment>
       }`,
   });

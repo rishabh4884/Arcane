@@ -1,3 +1,4 @@
+import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
 import barkProfiles from '../../art/sets/bark_profiles.json';
 import { stoneBanks } from './render/StoneBank.ts';
 import { seedGate } from './seedGate.ts';
@@ -100,6 +101,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       ${fractureMask}
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
+      ${VALLEY_LIGHT_GLSL}
       float psHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float psNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -274,6 +276,9 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           #else
             col+=col*spill*1.2;
           #endif
+        #endif
+        #if GROUND
+          col=valleyLight(col,vRestWorld,uAir,uDaylight);
         #endif
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
