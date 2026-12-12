@@ -1,6 +1,16 @@
 # Arcane — handoff for the next agent
 
-## Current production order · 2 December 2026
+## Current handoff · 12 December 2026
+
+Keep the work local until Rishabh explicitly authorizes a push. Make each major commit under his configured author and committer identity alone. The earlier push instructions below are historical.
+
+The approved night illustration is the reference for value, form and focus. Look at the small cool edge on the goblin and the root, the broad dark bough behind him, the quiet tread and the distant blue opening. Recreate that relationship in each place's own light. Preserve the painted cast and the clean character shading.
+
+The world remains first. Read the [12 December review](CAMPAIGN_ART_AUDIT.md) for tested changes and unfinished shots. Resume on the return from the Herald's clearing. Look back into the oaks, then follow the inward trail through 45–48. The darkness and the light ahead work better than the abrupt knot hollows, smooth root toes and evenly spaced verge plants. Check those against the opening grove and Grael, then follow the older route back through 38–40 and the mushroom banks. Keep the density. Review sky and ground together during turns, including dawn. Continue the outstanding character and performance work after the environments.
+
+The local review folder has **Night in the Hushwood.html** and three silent walks. Use the menu or arrows to switch views, and hold Space with focus outside the controls for the earlier image. Each comparison names its place. The gallery contains actual game captures from successive changes. The 33-second bell road walk includes the new stones and the return angle.
+
+## Production order · 2 December 2026
 
 The human Wanderer and the discovery of his alder mask have shipped. His full-length green robes share the Hollow’s sewing pattern, and his hands, face and alder mask have independent joints. The whole playable world now takes priority over every remaining character and story item. Continue first with the trees, their crowns, and the ground beneath them. Review the grass and structures at walking height, then the horizon and sky throughout each reach, including the Herald’s perch. Judge the whole composition against the painted folds of the Herald, Gorrik and the moth. Review ordinary campaign frames and walks in both directions in every reach, as well as views up, down and sideways. Revisit each weak stretch in motion before moving on to the queued cast and story work. The intended finish is for an ordinary frame from any angle to belong in the same painted artbook.
 

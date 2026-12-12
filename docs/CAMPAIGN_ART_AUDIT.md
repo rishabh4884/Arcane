@@ -1,6 +1,25 @@
 # Hushwood campaign art audit
 
-## Current production order · 2 December 2026
+## World review · 12 December 2026
+
+The approved goblin illustration sets the quality target. The leading shapes should read together at walking speed. In the shade, lose selected boundaries between root, bank and bole. Where the canopy parts, use the same incident light to reveal the top of the root, a turning cheek and a little wet clay. Leave space for the hands and eyes to tell the story.
+
+### What changed in the running game
+
+* The oaks carry the crowns on longer forks. The storm snag has six grounded buttresses. The bent tread, wet marks, sedge, scattered leaves, shadow under the roots and openings for moonlight share the slope. A depth check removed the stray lines that a hidden fence could draw across a trunk. The same fault could leave interior marks after an actor dissolved.
+* At 10–12 the camp gives way to a clear view into the Matron's bower. Watch the lit cases, then the four bowls and the steam. The swinging lamp reaches the bank and the pot interrupts its light. The boss name moves to the health bar before the first attack. At 16–18 the chapel steps now meet the pond, with a broken bell frame, reflections, irises and room to pass the snag. At 23 Grael kneels by the fallen alder. In the farewell, the player lifts their own hand to receive the blossom.
+* At 41–45 the shared route curves around the stones, opens onto the alder and passes beside the lamp. The bell field has sixteen moving castings on twelve bent shoots. In the memory, check the separation of lamp, staff and hood just before the cut at 4.15 seconds. His hand traces the Crooked Road before he gives up looking for the turn home.
+* One pale striped model had represented all 26 stone sites. Four different shale profiles now turn through the slope. Low fragments follow the parent stone. The ground, contact shadow, planted leaves and spell collision heights follow the exposed shapes. The separate masonry treatment stays on the old gate. Change the live outcrops in `src/world/render/StoneBank.ts`. The old rock in the Blender set remains available to the offline paintings.
+
+### Evidence and remaining review
+
+Reviewed forward stills at all 48 checkpoints. That survey exposed the boulder and lamp intrusions. Rechecked the affected bends in both directions and the Herald memory after moving the bells. At 41.85 use yaw 1.64 and pitch −.32 radians to inspect the break in the shale. Test the open lane against the actual triangles of the camps, bower, stile, antler walk and both bell sets. The walking clearance check samples trunks, stones and posts at 4,701 points.
+
+The developer campaign run used wave skips to check Gorrik's fall, the walk, the Matron's entrance and fight, her farewell and reward, and arrival at 12. Grael's handoff was also checked in play. Audio, all eight uninterrupted boss encounters and all intervening shots still need a separate review. In particular, watch Gorrik's face at his closest strike and the Matron's transition from her separately staged entrance. Preserve the player's palm catch and continuous fallen actors.
+
+On the M5 at 1100 × 620 in Chromium with shadows, ink and SMAA, the opening and bell road real-time walk samples measured 16.7 ms median and 95th percentile. One of 1,086 bell road intervals took 33.4 ms. The silent review movies use scheduled camera samples. The comparison gallery **Night in the Hushwood.html** records sixteen pairs, including different staging at the same journey progress. The close trunks, repeated mushroom lines around 24–31, sameness in 38–40 and 45–48, and the transition to dawn remain open art work. A forward survey cannot establish the reverse and upward compositions at every stop.
+
+## Production order · 2 December 2026
 
 The human Wanderer and the discovery of his alder mask have shipped. His full-length green robes share the Hollow’s sewing pattern, and his hands, face and alder mask have independent joints. The whole playable world now takes priority over every remaining character and story item. Continue first with the trees, their crowns, and the ground beneath them. Review the grass and structures at walking height, then the horizon and sky throughout each reach, including the Herald’s perch. Judge the whole composition against the painted folds of the Herald, Gorrik and the moth. Review ordinary campaign frames and walks in both directions in every reach, as well as views up, down and sideways. Revisit each weak stretch in motion before moving on to the queued cast and story work. The intended finish is for an ordinary frame from any angle to belong in the same painted artbook.
 
