@@ -761,13 +761,76 @@ const KING: Script = {
 
 /* ═══════════════════════════════════ THE ENDING ═══════════════════════════════════ */
 
+/** Tuck waits for one small friend before he leads the dance. Let the
+ * Bloomkin see him first. The other dancers give them a clear downstage lane. */
+function reunion(s:Shot,t:number){
+  const open=27.22, turn=smooth(open,open+1.32,t);
+  const run=t<open?0:t<open+1.32 ? (t-open)**2/2.64 : t-open-.66;
+  const reach=smooth(22.76,23.83,t)*(1-smooth(25.10,26.48,t));
+  const meet=s.at(.24,-5.49,.46);
+  for(let i=0;i<4;i++){
+    const name=`g${i}`, g=s.get(name), a=s.actors.get(name)!.input;
+    const at=[20.25,26.6,27.27,27.05][i];
+    if(t>at&&g.overrides.dissolve===1){delete g.overrides.dissolve;g.awaken(1.09);}
+    const theta=1.93+i*Math.PI/2-.87*run;
+    const x=Math.cos(theta),z=Math.sin(theta);
+    g.group.position.copy(s.at(1.70*x,-7.5+1.70*z));
+    a.velocity.set(1.479*z*turn,0,-1.479*x*turn);
+    const facing=i===0?.35+.48*smooth(22.42,23.21,t):Math.atan2(-x,-z);
+    const yaw=Math.atan2(z,-x);
+    a.faceYaw=facing+turn*Math.atan2(Math.sin(yaw-facing),Math.cos(yaw-facing));
+    a.progress=smooth(at,at+1.1,t);
+    a.pose=a.progress<1?'stagger':t<open?'idle':'walk';
+    a.look=i===0?meet.clone().lerp(s.camera.position,.46*smooth(24.24,25.41,t)):s.at(0,-7.5,.8);
+    a.extra=({rig:r})=>{
+      const beat=5.49*run+i*1.74;
+      const skip=turn*Math.max(0,Math.sin(beat))**2;
+      const lean=i===0?reach:0;
+      const offer=lean*smooth(23.55,24.63,t);
+      r.pos('hips',0,.087*skip-.107*lean,-.03*lean)
+        .rotPair('knee',.54*lean).rotPair('thigh',-.26*lean)
+        .rot('spine',.43*lean,0,-.1*skip-.09*lean)
+        .rot('chest',.09*lean,.16*lean)
+        .rot('head',-.37*lean,0,.16*lean-.12*skip)
+        .rot('shoulderR',-.79*lean-.62*offer-turn*(.92+.54*Math.sin(beat)),.24*offer,-.47*turn)
+        .rot('elbowR',-.47*lean+.34*offer-.4*skip).rot('handR',.16*lean,.58*offer,.42*offer)
+        .rot('shoulderL',.09*lean-turn*(1.1-.45*Math.sin(beat)),0,.41*turn)
+        .rot('elbowL',-.43*skip);
+    };
+  }
+  for(let i=0;i<5;i++){
+    const name=`b${i}`, b=s.get(name);
+    const at=i===2?22.38:26+.32*i;
+    if(t>at&&b.overrides.dissolve===1){delete b.overrides.dissolve;b.awaken(.76);}
+    if(i===2){
+      s.travel(name,[1.39,-5.29],[.24,-5.49],22.6,23.83);
+      const a=s.actors.get(name)!.input;
+      a.faceYaw=-1.29+.48*smooth(23.82,24.64,t);
+      a.look=s.at(-.57,-5.9,.75);
+      const rise=bump(24.18,25.23,t);
+      a.extra=({rig:r})=>r.rot('head',-.28*rise,.14*rise,-.25*rise)
+        .rot('earL',-.49*rise).rot('earR',.36*rise).rot('ear2R',-.23*rise);
+      if(t>=26.48)s.travel(name,[.24,-5.49],[2.93,-6.42],26.48,29.64);
+    }else{
+      const side=i<2?-1:1,z=i===0||i===4?-9.6:-5.33;
+      s.travel(name,[side*(5+i*.28),z+.56],[side*2.38,z],at+.25,at+3.74);
+      s.look(name,s.at(0,-7.5,.51));
+    }
+  }
+}
+
 const ENDING: Script = {
   id: 'ending', fallenAt:[0,-12], region: 'throne', duration: 48, mood: 'throne', toMood: { mood: 'dawn', at: 11, seconds: 8 }, fadeOut: false,
+  sounds: [{at:8.97,kind:'unbinding'},{at:18.85,kind:'first-bird'},{at:24.50,kind:'bloomkin'},
+    {at:30.8,kind:'first-bird'}],
   camera: [
     { t: 0, p: G(0, 1.8, 2), l: G(0, 5, -12), fov: 50 },
     { t: 10, p: G(0, 2.6, 8), l: G(0, 9, -12), fov: 58 },
     { t: 15.6, p: G(1.65, 3.45, -7.0), l: G(0, 3.62, -11), fov: 42 },
-    { t: 28, p: G(3.6, 1.3, -1.5), l: G(0, 0.8, -7.5), fov: 46 },
+    { t: 17.7, p: G(1.95, 3.24, -6.64), l: G(.12, 3.31, -11), fov: 43 },
+    { t: 22.9, p: G(.12, 1.16, -3.35), l: G(-.16, .59, -5.92), fov: 42 },
+    { t: 26.8, p: G(.38, .89, -3.25), l: G(-.19, .64, -5.98), fov: 41 },
+    { t: 30.8, p: G(2.26, 1.48, -.16), l: G(0, .72, -7.55), fov: 46 },
     { t: 38, p: G(0, 6.5, 14), l: G(0, 2, -14), fov: 58 },
     { t: 48, p: G(0, 7.5, 18), l: G(0, 3, -16), fov: 60 },
   ],
@@ -777,7 +840,7 @@ const ENDING: Script = {
     { at: 8.5, until: 11.2, text: 'His fingers open. Nothing follows when he pulls them away.', kind: 'caption' },
     { at: 12.5, until: 16.5, speaker: 'The Wanderer', text: 'I thought I’d hear them calling for me. Listen. They’re finding their own way home.' },
     { at: 19, until: 23, text: 'The Hushwood remembers its colours.', kind: 'caption' },
-    { at: 25, until: 28.6, speaker: 'Tuck', text: 'Look at it! LOOK at it!' },
+    { at: 24.2, until: 27.7, speaker: 'Tuck', text: 'Oh, there you are. I kept your place.' },
     { at: 31, until: 35, text: 'The flowers by the doors are opening. Someone will be able to walk home after dark again.', kind: 'caption' },
     { at: 37, until: 41, text: 'Thank you, Kindler.', kind: 'whisper' },
   ],
@@ -790,13 +853,15 @@ const ENDING: Script = {
     const lights = Array.from({ length: 30 }, (_, i) => ({ l: s.lumen(colors[i % colors.length], 0.4), dir: new THREE.Vector3(Math.cos(i * 2.4) * (8 + (i % 5) * 6), 6 + (i % 7) * 2, Math.sin(i * 2.4) * (8 + (i % 5) * 6) - 12) }));
     const field = flowerField(s.at(0, -6), 22, 900, (x,z) => s.ground(x,z));
     s.add(field.mesh);
-    const flies = butterflies(26, v(G(0, 0, -6)), 8);
+    const flies = butterflies(26, s.at(0,-6), 8, (x,z)=>s.ground(x,z));
     s.add(flies.group);
     const blooms = [] as Array<ReturnType<typeof lanternFlower>>;
     for (let i = 0; i < 16; i++) {
       const f = lanternFlower(0.7 + (i % 3) * 0.15);
       const a = (i / 16) * TAU, r = 6 + (i % 4) * 2.2;
-      f.group.position.copy(s.at(Math.cos(a) * r, -8 + Math.sin(a) * r * 0.7));
+      // The low lens crosses the near lip of the circle as Tuck turns.
+      // Pull its tallest flower into the bank beside the pair.
+      f.group.position.copy(i===4?s.at(-3.16,-3.65):s.at(Math.cos(a)*r,-8+Math.sin(a)*r*.7));
       f.group.rotation.y = a;
       s.add(f.group);
       blooms.push(f);
@@ -817,6 +882,10 @@ const ENDING: Script = {
     king.overrides.flash = 0.3 * smooth(4, 9, t) * (1 + Math.sin(t * 12) * 0.3);
     king.u.uFlashColor.value.set('#ffe7a3');
     s.afterPose=()=>{
+      if(t>20){
+        const floor=(x:number,z:number)=>s.ground(x,z);
+        for(const [name,a] of s.actors)if(name.startsWith('g')||name.startsWith('b'))a.figure.seatContact(floor);
+      }
       if(t>=12 && t<=20){
         // Seen again as the man at the crossing. Hang the alder face by its
         // leather tie from his fingers as he bows under its former weight.
@@ -846,27 +915,9 @@ const ENDING: Script = {
     if (wa) wa.input.extra = (an) => an.rig.rot('spine', 0.6 * bow).rot('head', 0.5 * bow).rotPair('shoulder', 0.3 * bow);
     // The freed wood: flowers open outward, lantern-flowers bloom, butterflies, gnomes dancing.
     field.set(smooth(14, 32, t), t);
-    flies.update(t);
+    flies.update(t,s.camera.position,20.4);
     blooms.forEach((f, i) => f.set(smooth(16 + i * 0.4, 18 + i * 0.4, t), smooth(16 + i * 0.4, 18 + i * 0.4, t), t + i * 0.7));
-    for (let i = 0; i < 4; i++) {
-      const g = s.get(`g${i}`);
-      if (t > 20 + i * 0.5 && g.overrides.dissolve === 1) { delete g.overrides.dissolve; g.awaken(1.1); }
-      const a = t * 0.9 + i * 1.57;
-      const p = new THREE.Vector3(Math.cos(a) * 1.7, 0, -7.5 + Math.sin(a) * 1.7);
-      g.group.position.set(p.x, s.ground(p.x, p.z), p.z);
-      const ga = s.actors.get(`g${i}`)!;
-      ga.input.velocity.set(-Math.sin(a) * 1.5, 0, Math.cos(a) * 1.5);
-      ga.input.faceYaw = Math.atan2(ga.input.velocity.x, ga.input.velocity.z);
-      ga.input.pose = t > 21 + i * 0.5 ? 'walk' : 'stagger';
-      ga.input.progress = Math.min(1, (t - 20 - i * 0.5) / 1.1);
-      const hop = Math.max(0, Math.sin(t * 7 + i)) * 0.12;
-      ga.input.extra = (an) => an.rig.pos('hips', 0, hop, 0).rotPair('shoulder', -2.4 * (0.6 + 0.4 * Math.sin(t * 5 + i)), 0, 0.5);
-    }
-    for (let i = 0; i < 5; i++) {
-      const b = s.get(`b${i}`);
-      if (t > 22 + i * 0.6 && b.overrides.dissolve === 1) { delete b.overrides.dissolve; b.awaken(0.8); }
-      s.travel(`b${i}`, [-5 + i * 2.5, -4 + Math.sin(i * 2) * 2], [-4 + i * 2.2 + Math.sin(i) * 2, -6 - (i % 2) * 2], 24 + i * 0.6, 30 + i);
-    }
+    reunion(s,t);
     if (t > 18 && Math.random() < 0.5) {
       const x=(Math.random()-.5)*24,z=-8+(Math.random()-.5)*16;
       s.stage.particles.emit({ x, y: s.ground(x,z)+.5+Math.random()*3, z, vx: 0, vy: 0.2, vz: 0, color: new THREE.Color(Math.random() < 0.5 ? '#fff3a8' : '#d4ff9a'), size: 0.06, sizeEnd: 0.01, ttl: 2, drag: 1, style: 'glow' });

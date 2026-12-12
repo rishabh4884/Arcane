@@ -188,7 +188,7 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
         float dist = length(vWorld - cameraPosition);
         float air = mix((1.0 - exp(-dist * 0.018)) * 0.4, (1.0 - exp(-max(dist - 8.0, 0.0) / 62.0)) * 0.92, uPaintedAir);
         float low = 1.0 - smoothstep(uGroundY - 0.05, uGroundY + uMist, vWorld.y);
-        col = mix(col, uAir, clamp(air + low * 0.45, 0.0, 0.88) * (1.0 - min(1.0, length(glow))));
+        col = mix(col, uAir, clamp(air + low * mix(0.45,0.06,uDaylight), 0.0, 0.88) * (1.0 - min(1.0, length(glow))));
         col *= uExposure;
         if (uDissolve > 0.0) {
           float hh = clamp((vWorld.y - uGroundY) / max(uHeight, 0.1), 0.0, 1.0);

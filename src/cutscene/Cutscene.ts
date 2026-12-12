@@ -22,7 +22,8 @@ const SKIP_ALL = typeof location !== 'undefined' && ((p) => p.has('nocutscenes')
 
 export type V3 = readonly [number, number, number];
 export interface Line { at: number; until: number; text: string; speaker?: string; kind?: 'whisper' | 'voice' | 'caption' }
-export type StorySound = 'vision' | 'bell' | 'cord' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat' | 'grael-bloom' | 'grael-gift';
+export type StorySound = 'vision' | 'bell' | 'cord' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat'
+  | 'grael-bloom' | 'grael-gift' | 'unbinding' | 'first-bird' | 'bloomkin';
 export interface CameraKey { t: number; p: V3; l: V3; fov?: number; ease?: 'inOut' | 'linear' | 'out' | 'in' | 'cut' }
 export interface Script {
   id: string;

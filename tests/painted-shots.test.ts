@@ -94,7 +94,8 @@ describe('cutscene painting plans', () => {
       }
     }
     expect(shots.filter((p) => p.script === 'ending').map((p) => p.region)).toEqual([
-      'throne', 'throne', 'dawn', 'dawn', 'dawn', 'dawn',
+      // The reunion has its own low camera and pullback into the dance.
+      'throne', 'throne', 'dawn', 'dawn', 'dawn', 'dawn', 'dawn', 'dawn',
     ]);
   });
 });

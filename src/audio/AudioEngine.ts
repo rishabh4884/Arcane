@@ -499,6 +499,33 @@ export class AudioEngine {
 
   storySound(kind: import('../cutscene/Cutscene.ts').StorySound): void {
     if (!this.ctx) return;
+    if(kind==='unbinding'){
+      // Wood under strain gives first. The notes of Grael's flower climb
+      // out of the low breath and separate across the clearing.
+      this.noise({filter:'lowpass',brown:true,freq:146,freqEnd:560,attack:.064,decay:1.72,gain:.23,reverb:.38});
+      this.noise({filter:'bandpass',freq:530,freqEnd:2150,q:1.1,attack:.56,decay:2.6,gain:.075,reverb:.66});
+      for(const [i,freq] of [146.83,220,293.66,440,587.33,880].entries()){
+        this.tone({type:'sine',freq:.958*freq,freqEnd:freq,when:.11*i+.048*i*i,
+          attack:.22,decay:3.7-i*.28,gain:.092/(1+i*.55),pan:(i%2?1:-1)*i*.118,reverb:.78});
+      }
+      return;
+    }
+    if(kind==='first-bird'){
+      for(const [when,freq,end,pan] of [[0,1670,2230,-.54],[.2,2240,1440,-.54],
+        [1.12,1380,1890,.58],[1.29,1920,1560,.58]]){
+        this.tone({type:'sine',freq,freqEnd:end,when,attack:.04,decay:.14,
+          gain:pan<0?.022:.014,pan,reverb:.55});
+      }
+      return;
+    }
+    if(kind==='bloomkin'){
+      this.noise({filter:'bandpass',freq:1200,freqEnd:700,q:1.4,attack:.054,decay:.22,gain:.05,pan:.24});
+      for(const [when,freq,end] of [[0,536,730],[.142,718,622]]){
+        this.tone({type:'sine',freq,freqEnd:end,attack:.035,decay:.13,when,gain:.086,pan:.23,reverb:.12});
+        this.tone({type:'sine',freq:freq*2,freqEnd:end*2,attack:.014,decay:.064,when,gain:.019,pan:.23});
+      }
+      return;
+    }
     if (kind === 'grael-bloom' || kind === 'grael-gift') {
       // The high partial of the opening flower settles into a lower, nearer
       // voice on the palm. Leave enough silence for the hand to close.

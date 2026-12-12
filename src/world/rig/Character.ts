@@ -207,6 +207,19 @@ export class Character {
     }
   }
 
+  /** A low lens can see beneath the flat contact patch used by moving
+   * figures. Put its centre at the heel and its normal on the local slope. */
+  seatContact(ground:(x:number,z:number)=>number):void{
+    const shadow=this.blob;
+    if(!shadow||!this.group.visible)return;
+    const {x,z}=this.group.position, r=this.design.radius*.74;
+    const normal=new THREE.Vector3(ground(x-r,z)-ground(x+r,z),2*r,ground(x,z-r)-ground(x,z+r))
+      .normalize().applyQuaternion(this.group.quaternion.clone().invert());
+    shadow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),normal);
+    shadow.position.y=ground(x,z)-this.group.position.y+.014;
+    shadow.material.uniforms.uOpacity.value*=1.27;
+  }
+
   get kind(): string { return this.design.kind; }
   /** The bone stuck arrows and decorations ride on. */
   get core(): THREE.Object3D { return this.bones[this.design.coreBone ?? 'chest'] ?? this.bones.root; }

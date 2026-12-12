@@ -188,6 +188,11 @@ function makeBloomkin(fur: string, cap: string): Design {
       b.part(lathe([[0.01, 0.6], [0.07, 0.585], [0.1, 0.56], [0.09, 0.545], [0.02, 0.54]], { center: [0, 0, 0.05], closeTop: true, closeBottom: true, segments: 16 }),
         { color: cap, shade: '#ffffff', surface: 'skin', bones: ['head'] });
       for (const [x, z] of [[0.04, 0.09], [-0.05, 0.06], [0.0, 0.0]] as const) b.part(ellipsoid([x, 0.598, z + 0.02], [0.016, 0.006, 0.016]), { color: '#fff8ee', surface: 'skin', bones: ['head'] });
+      // The heels tuck under the coat on landing. Keep a continuous
+      // hock visible when a hind paw extends during the next hop.
+      b.pair(tube([[.077,.192,-.006],[.08,.12,.01],[.08,.076,.029],[.08,.039,.007]],
+        [.056,.046,.032,.024],{radial:9,segments:9}),
+        {color:fur,shade:'#c7b6a0',surface:'fur',bones:['thighL','kneeL','ankleL']});
       b.pair(ellipsoid([0.08, 0.04, 0.03], [0.045, 0.035, 0.06]), { color: fur, surface: 'fur', bones: ['ankleL'] });
       b.part(ellipsoid([0, 0.28, -0.18], [0.06, 0.06, 0.05]), { color: '#fff6ea', surface: 'fur', bones: ['hips'] });
     },
@@ -362,33 +367,6 @@ export function flowerField(center: THREE.Vector3, radius: number, count: number
   return { mesh: im, set };
 }
 
-/** Butterflies: little pairs of wings that flutter along wandering paths. */
-export function butterflies(count: number, center: THREE.Vector3, spread: number): { group: THREE.Group; update(t: number): void } {
-  const group = new THREE.Group();
-  const flies: Array<{ g: THREE.Group; l: THREE.Mesh; r: THREE.Mesh; seed: number }> = [];
-  const colors = ['#ffd6f0', '#fff3a8', '#bfe8ff', '#ffcf7a', '#d9b8ff'];
-  for (let i = 0; i < count; i++) {
-    const g = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color: colors[i % colors.length], side: THREE.DoubleSide });
-    const wing = new THREE.CircleGeometry(0.07, 8).translate(0.07, 0, 0);
-    const l = new THREE.Mesh(wing, mat), r = new THREE.Mesh(wing, mat);
-    r.scale.x = -1;
-    g.add(l, r);
-    group.add(g);
-    flies.push({ g, l, r, seed: Math.random() * 100 });
-  }
-  return {
-    group,
-    update(t: number) {
-      for (const f of flies) {
-        const s = f.seed;
-        f.g.position.set(center.x + Math.sin(t * 0.3 + s) * spread + Math.sin(t * 1.1 + s * 2) * 0.6, center.y + 0.6 + Math.sin(t * 0.9 + s) * 0.5 + 0.8, center.z + Math.cos(t * 0.27 + s) * spread * 0.6);
-        f.g.rotation.y = t * 0.4 + s;
-        const flap = Math.sin(t * 18 + s) * 1.1;
-        f.l.rotation.y = flap; f.r.rotation.y = -flap;
-      }
-    },
-  };
-}
+export { butterflies } from './dawnWings.ts';
 
 export const SCENE_COLORS = { warm: new THREE.Color('#ffd9a0'), cold: new THREE.Color('#bfe3ff'), heart: new THREE.Color('#ffe7a3') };
