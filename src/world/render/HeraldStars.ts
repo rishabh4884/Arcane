@@ -45,4 +45,21 @@ export const HERALD_STARS_GLSL = `
       light+=vec3(.116,.153,.19)*(shaft+crossbar);
     }
     return light;
+  }
+  // Above the drowned road the bright pair hang from a broken hook.
+  // It is the shape of the lamp the player will find on the inner road.
+  vec3 hangingSeed(vec3 d,float pixel){
+    const vec3 amber=vec3(1.,.74,.40),ice=vec3(.59,.78,1.);
+    vec3 light=vec3(0.);
+    if(dot(d,normalize(vec3(.07,.74,.67)))>.978){
+      light+=familyStar(d,normalize(vec3(.154,.690,.719)),.0018,.43,pixel,ice);
+      light+=familyStar(d,normalize(vec3(.137,.758,.639)),.0021,.68,pixel,ice);
+      light+=familyStar(d,normalize(vec3(.087,.788,.610)),.0017,.42,pixel,ice);
+      light+=familyStar(d,normalize(vec3(.024,.773,.634)),.0023,.60,pixel,ice);
+      vec3 tip=normalize(vec3(-.008,.724,.689));
+      light+=familyStar(d,tip,.0033,1.25,pixel,amber);
+      light+=familyStar(d,normalize(vec3(-.024,.706,.708)),.00165,.60,pixel,amber);
+      light+=amber*.024*exp(-dot(d-tip,d-tip)*2200.);
+    }
+    return light;
   }`;

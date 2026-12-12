@@ -191,12 +191,12 @@ export class ForestEnvironment {
         vec2 sp=vec2(longitude*slots+h(vec2(row,8.)),latitude*49.);
         vec2 cell=vec2(mod(floor(sp.x),slots),row);
         vec2 offset=fract(sp)-.5-.57*(vec2(h(cell+1.),h(cell+2.))-.5);
-        float mag=pow(h(cell+9.),4.);
+        float mag=pow(h(cell+9.),6.);
         float grouping=n(d.xz*8.+d.y*3.7);
-        float rad=.029+.099*mag, pixel=max(.018,49.*max(length(dFdx(d)),length(dFdy(d))));
+        float rad=.026+.066*mag, pixel=max(.018,49.*max(length(dFdx(d)),length(dFdy(d))));
         float width=sqrt(rad*rad+.32*pixel*pixel);
-        float star=step(.81-.29*grouping,h(cell))*exp(-dot(offset,offset)/(width*width));
-        star*=rad*rad/(width*width)*(.17+.83*mag)*smoothstep(.03,.22,d.y);
+        float star=step(.61,h(cell))*exp(-dot(offset,offset)/(width*width));
+        star*=rad*rad/(width*width)*(.18+.82*mag)*smoothstep(.06,.37,d.y);
         star*=.96+.04*sin(uTime*(.35+h(cell+3.))+h(cell)*30.);
 
         // Long cloud shoulders frame stretches of almost bare ink. Their
@@ -223,7 +223,19 @@ export class ForestEnvironment {
         float body=smoothstep(.27,.64,billow*.71+.29*lace);
         float bank=1.-smoothstep(.012,.051,abs(lane+.018-.026*(lace-.5)));
         vec3 silver=mix(vec3(.013,.022,.041),vec3(.032,.022,.045),smoothstep(.22,.89,lace));
-        sky+=silver*veil*body*(1.-.91*bank)*elevation;
+        float river=veil*body*(1.-.91*bank)*elevation;
+        // Through the chapel fork a second, broken strand turns south.
+        // Keep a dark hollow underneath a curl of blue and a short warm lip.
+        float curl=d.y-.69-.24*d.x+.055*sin(5.*d.x)+.094*(billow-.5);
+        float sweep=smoothstep(.30,.73,d.z);
+        float wisp=sweep*(1.-smoothstep(.012,.16,abs(curl)))*body;
+        float lip=(1.-smoothstep(.003,.044,abs(curl+.056+.028*(lace-.5))))*sweep;
+        sky+=silver*river+wisp*vec3(.006,.011,.021)
+          +lip*vec3(.012,.008,.013)*smoothstep(.43,.65,lace);
+        // Keep whole stars fixed to their cells. The air varies their
+        // brightness continuously across an opening, leaving room for ink.
+        float pocket=smoothstep(.28,.86,grouping+.46*river+.44*wisp);
+        star*=mix(.18,1.,pocket)*(.83+.17*mag);
         // Leave a pocket of quiet sky around the familiar row. It sits beyond
         // the branches, so a pan changes the overlap but never the star pattern.
         float quiet=smoothstep(.943,.989,dot(d,starBend));
@@ -232,8 +244,10 @@ export class ForestEnvironment {
         // The weather can veil the road, even after a very long play session.
         float span=d.y-starBend.y-.29*(d.x-starBend.x)+.033*(lace-.48);
         cloud*=1.-.72*quiet*(1.-smoothstep(.023,.126,abs(span)));
-        sky+=vec3(.36,.48,.66)*halo+mix(vec3(.55,.67,.88),vec3(.94,.78,.57),h(cell+14.))*star*(1.-cloud*.93);
-        sky+=crookedRow(d,pixel/49.)*(1.-.84*cloud);
+        float dark=1.-smoothstep(.0,.28,uDaylight);
+        vec3 tint=mix(vec3(.56,.72,.99),vec3(.99,.78,.55),pow(h(cell+14.),3.));
+        sky+=vec3(.36,.48,.66)*halo+dark*tint*star*(1.-cloud*.93);
+        sky+=dark*(crookedRow(d,pixel/49.)+hangingSeed(d,pixel/49.))*(1.-.84*cloud);
         vec3 earthshine=vec3(.019,.030,.046)+sky*.35;
         sky=mix(sky,mix(earthshine,vec3(.84,.90,.96)*maria,crescent),disc);
         float bankLight=smoothstep(.40,.49,cloudMass)*(1.-smoothstep(.50,.60,cloudMass));
