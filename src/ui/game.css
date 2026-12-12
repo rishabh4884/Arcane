@@ -160,6 +160,9 @@
 .hud-boss-name { display: flex; justify-content: center; align-items: baseline; gap: 0.6rem; margin: 0 0 0.4rem; font: italic 600 1.5rem var(--serif); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9); }
 .hud-boss-name strong { font: italic 600 1.5rem var(--serif); }
 .hud-boss-name span { color: var(--lantern); font: italic 0.95rem var(--serif); opacity: 0.9; }
+@media (max-width: 600px), (max-height: 480px) {
+  .hud-boss-name span { display: none; }
+}
 .hud-boss-track { position: relative; display: block; height: 8px; overflow: hidden; border: 1px solid rgba(255, 217, 160, 0.35); border-radius: 8px; background: rgba(0, 0, 0, 0.55); }
 .hud-boss-fill, .hud-boss-ghost { position: absolute; inset: 0; transform-origin: left; }
 .hud-boss-ghost { background: rgba(255, 240, 210, 0.45); }

@@ -309,7 +309,7 @@ export class GameHud {
   private readonly healthGhost = el('span', { class: 'hud-vital-ghost' });
   private readonly waves = el('div', { class: 'hud-waves' });
   private readonly boss = el('div', { class: 'hud-boss', hidden: true });
-  private readonly bossName = el('p', { class: 'hud-boss-name' });
+  private readonly bossName = el('p', { class: 'hud-boss-name', 'aria-live': 'polite' });
   private readonly bossFill = el('span', { class: 'hud-boss-fill' });
   private readonly bossGhost = el('span', { class: 'hud-boss-ghost' });
   private readonly banner = el('div', { class: 'hud-banner', 'aria-live': 'polite' });
@@ -356,7 +356,12 @@ export class GameHud {
       this.trial.prepend(select);
     }
     this.root.hidden = false;
-    this.show(level.name, level.kind === 'final' ? 'The ruler of this reach awaits' : `${chapter.numeral} · Checkpoint ${level.id}`, 2.6);
+    this.banner.classList.remove('shown');
+    this.bannerTimer = 0;
+    // Give a named opening scene room to settle back onto the playable bank.
+    if (!(level.before && level.boss && !level.trial)) {
+      this.show(level.name, `${chapter.numeral} · Checkpoint ${level.id}`, 2.6);
+    }
   }
 
   hide(): void { conceal(this.root); }
@@ -410,7 +415,11 @@ export class GameHud {
       if (this.bossGhostValue < f) this.bossGhostValue = f;
       this.bossFill.style.transform = `scaleX(${f})`;
       this.bossGhost.style.transform = `scaleX(${this.bossGhostValue})`;
-      if (s.boss.name !== this.bossKey) { this.bossKey = s.boss.name; this.bossName.textContent = s.boss.name; }
+      if (s.boss.name !== this.bossKey) {
+        this.bossKey = s.boss.name;
+        this.bossName.replaceChildren(el('strong', {}, s.boss.name));
+        if (s.boss.title) this.bossName.append(el('span', {}, s.boss.title));
+      }
     } else this.boss.hidden = true;
   }
 

@@ -308,8 +308,8 @@ export class Game {
         this.hud.speak(e.speaker, e.text);
         break;
       case 'boss':
-        if (e.phase === 0) this.hud.show(e.name, e.title, 3.4);
-        else this.hud.show(e.phase === 1 ? `${e.name} grows angry` : `${e.name} is desperate`, e.phase === 1 ? 'Its court answers' : 'Hold on', 2.4);
+        // The health bar carries the introduction. Leave the first tell clear.
+        if (e.phase > 0) this.hud.show(e.phase === 1 ? `${e.name} grows angry` : `${e.name} is desperate`, e.phase === 1 ? 'Its court answers' : 'Hold on', 2.4);
         this.hud.hideTip();
         break;
       case 'darkness':
