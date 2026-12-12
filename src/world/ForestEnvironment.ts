@@ -11,6 +11,7 @@ import { forestLayout, intersectObstacle, intersectTerrain, pathX, seededRandom,
 import { Woodland } from './Woodland.ts';
 import { PaintedSet } from './PaintedSet.ts';
 import { gateSite, rockPlacements } from './woodlandLayout.ts';
+import { HERALD_STARS_GLSL } from './render/HeraldStars.ts';
 import { woodedHorizon } from './render/WoodedHorizon.ts';
 import { INK } from './render/InkPaint.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
@@ -155,6 +156,7 @@ export class ForestEnvironment {
         float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
         float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=n(p)*a;p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
+        ${HERALD_STARS_GLSL}
         void main(){vec3 d=normalize(direction);
         float facing=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
         float upper=smoothstep(-.09,.77,d.y);
@@ -212,7 +214,16 @@ export class ForestEnvironment {
         float bank=1.-smoothstep(.012,.051,abs(lane+.018-.026*(lace-.5)));
         vec3 silver=mix(vec3(.013,.022,.041),vec3(.032,.022,.045),smoothstep(.22,.89,lace));
         sky+=silver*veil*body*(1.-.91*bank)*elevation;
+        // Leave a pocket of quiet sky around the familiar row. It sits beyond
+        // the branches, so a pan changes the overlap but never the star pattern.
+        float quiet=smoothstep(.943,.989,dot(d,starBend));
+        star*=1.-.86*quiet;
+        // Keep a narrow ribbon of open sky between the two cloud banks.
+        // The weather can veil the road, even after a very long play session.
+        float span=d.y-starBend.y-.29*(d.x-starBend.x)+.033*(lace-.48);
+        cloud*=1.-.72*quiet*(1.-smoothstep(.023,.126,abs(span)));
         sky+=vec3(.36,.48,.66)*halo+mix(vec3(.55,.67,.88),vec3(.94,.78,.57),h(cell+14.))*star*(1.-cloud*.93);
+        sky+=crookedRow(d,pixel/49.)*(1.-.84*cloud);
         vec3 earthshine=vec3(.019,.030,.046)+sky*.35;
         sky=mix(sky,mix(earthshine,vec3(.84,.90,.96)*maria,crescent),disc);
         float bankLight=smoothstep(.40,.49,cloudMass)*(1.-smoothstep(.50,.60,cloudMass));

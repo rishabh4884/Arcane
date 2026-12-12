@@ -1,3 +1,4 @@
+import { heraldStar } from '../world/render/HeraldStars.ts';
 import { heraldSeatHeight, sitOnAlder } from '../world/characters/heraldSeat.ts';
 import {patchedShelter} from '../world/goblinCamp.ts';
 import type { Character } from '../world/rig/Character.ts';
@@ -375,52 +376,101 @@ const gorrikFall: Script = {
 
 const lumens = new WeakMap<Shot, Array<ReturnType<Shot['lumen']>>>();
 
+// Leave the underlying drawing in the rig. Only turn the final, evaluated
+// head and hand enough to put their axes on the same distant point.
+function followStar(bone:THREE.Bone,axis:THREE.Vector3,star:THREE.Vector3,weight:number) {
+  if(weight<=0)return;
+  const parent=bone.parent!.getWorldQuaternion(new THREE.Quaternion());
+  const current=axis.normalize().applyQuaternion(bone.quaternion);
+  const aim=star.clone().applyQuaternion(parent.invert());
+  const turn=new THREE.Quaternion().setFromUnitVectors(current,aim);
+  bone.quaternion.premultiply(new THREE.Quaternion().slerp(turn,weight));
+}
+
 const heraldMemory: Script = {
   id: 'herald-memory', region: 'bellfields', mood: 'throne', memory: true, duration: 17,
   camera: [
-    { t: 0, p: G(-6, 2.3, 3), l: G(-5, 2.5, -10), fov: 51 },
-    { t: 5.65, p: G(3, 3, 1), l: G(0, 3, -10), fov: 51 },
+    { t: 0, p: G(-6.8, 2.04, .22), l: G(-6.4, 2.17, -6.4), fov: 51 },
+    // Cut past the swinging lamp before it crosses his cap. Come in
+    // behind the second toll so that the alder is the next thing he sees.
+    { t: 4.14, p: G(.6, 1.62, -3.02), l: G(-2.04, 2.17, -7.70), fov: 51 },
+    { t: 4.15, p: G(-6.22, 1.69, -4.14), l: G(-2.02, 2.35, -8.21), fov: 51, ease:'cut' },
+    { t: 5.65, p: G(-2.67, 1.72, -3.15), l: G(-.86, 2.33, -8.15), fov: 51 },
+    { t: 7.22, p: G(1.56, 3.66, -2.4), l:G(-.80,7.85,-9.03), fov:49 },
     { t: 8.3, p: G(3.4,5.1,-3.2), l:G(-.55,7.98,-10), fov:46 },
-    { t: 9.1, p:G(.61,9.53,-11.57), l:G(-.43,8.19,-10.09), fov:42, ease:'cut' },
-    { t: 11.85, p:G(.54,9.57,-11.64), l:G(-.46,8.26,-10.04), fov:41 },
-    { t: 12, p:G(1.55,7.93,-6.9), l:G(-1.42,10.26,-15), fov:53, ease:'cut' },
-    { t: 17, p:G(1.75,8.10,-6.95), l:G(-1.88,12.1,-16.4), fov:53 },
+    { t: 9.1, p:G(-2.65,8.08,-11.01), l:G(-.66,8.23,-10.32), fov:46, ease:'cut' },
+    { t: 11.85, p:G(-2.47,7.85,-10.99), l:G(-.66,8.32,-10.32), fov:46 },
+    { t: 12, p:G(-.43,7.21,-7.78), l:G(-2.26,10.29,-15), fov:54, ease:'cut' },
+    { t: 17, p:G(-.64,7.44,-7.33), l:G(-2.36,11.35,-16.4), fov:54 },
   ],
   sounds: [{ at: 2.5, kind: 'bell' }, { at: 5.4, kind: 'bell' }],
   lines: [
-    { at: 7.7, until: 11.9, speaker: 'The Pale Herald', text: 'My sister used to point out that crooked row of stars. I keep thinking she might be looking at it tonight.' },
-    { at: 12, until: 16.8, speaker: 'The Pale Herald', text: 'I climbed higher this time. I thought I’d see the road from here. Good God, I’m tired of walking.' },
+    { at: 5.66, until: 9.02, speaker: 'The Pale Herald', text: 'My sister called those stars the Crooked Road.' },
+    { at: 9.18, until: 13.33, speaker: 'The Pale Herald', text: 'She’d trace it with one finger. All the way home.' },
+    { at: 13.52, until: 16.95, speaker: 'The Pale Herald', text: 'I’m so tired. I still can’t find the turning.' },
   ],
   build(s) {
-    s.actor('herald', PALE_HERALD, -8, -10, 1.3, 0, 0.5).group.scale.setScalar(0.75);
-    const stars = Array.from({ length: 7 }, (_, i) => s.lumen(i === 3 ? '#ffdfaa' : '#d5e4ff', [0.23,0.15,0.19,0.28,0.16,0.21,0.14][i]));
-    stars.forEach((star, i) => { star.place(s.at(-11 + i * 2.4, -30, 18 + Math.sin(i * 0.85) * 1.3 + i * 0.47)); star.trail.opacity = 0; });
-    lumens.set(s, stars);
+    s.actor('herald', PALE_HERALD, -8, -6.4, 1.84, 0, 0.5).group.scale.setScalar(0.75);
   },
   tick(s, t) {
-    const ring = bump(1.4, 3.3, t) + bump(4.4, 6.3, t);
-    s.act('herald', t < 6.8 && ring > 0.05 ? 'strike' : 'idle', ring, 'toll');
-    if(t<5.65) s.travel('herald',[-8,-10],[-1.65,-10.55],0,5.65);
+    const actor=s.actors.get('herald')!;
+    actor.input.continuous=true;
+    s.act('herald','idle');
+    if(t<5.65) {
+      s.travel('herald',[-8,-6.4],[-1.65,-8.15],0,5.65);
+      s.look('herald',s.at(.6,-11.3,1.94+5.8*smooth(4.4,5.7,t)));
+      // Gather the weight of the crook before checking it with the wrist.
+      const beat=t-(t<3.88?2.5:5.4);
+      const lift=smooth(-1.12,-.35,beat)*(1-smooth(-.35,.07,beat));
+      const check=smooth(-.31,-.08,beat)*(1-smooth(-.08,.24,beat));
+      actor.input.extra=({rig})=>rig.rot('shoulderR',-.59*lift+.13*check)
+        .rot('elbowR',-.38*lift).rot('staff',.64+1.18*lift-.08*check,0,-.16*lift)
+        .rot('bell',1.05*lift-2.47*check).rot('wristR',.19*lift)
+        .rot('spine',-.09*lift+.12*check).rot('head',.08*check);
+    }
     else {
       const u=smooth(5.65,8.15,t), bend=Math.sin(Math.PI*u);
       // Clear the near side on the ascent, fold the skirt over his knees,
       // then settle back onto the fork from above.
       const load=smooth(6.55,7.73,t), settle=smooth(7.3,8.15,t);
-      const rise=heraldSeatHeight(.75)*u+1.22*bend;
-      const at=s.at(-1.65+u-.18*bend,-10.55+.55*u-1.62*bend-.10*settle,rise);
-      const actor=s.actors.get('herald')!;
+      const rise=heraldSeatHeight(.75)*u+2.32*bend;
+      const at=s.at(-1.65+u-.18*bend,-8.15-1.85*u+.30*bend-.10*settle,rise);
       actor.figure.group.position.copy(at);
       actor.input.velocity.set(0,0,0);
-      actor.input.continuous=true;
-      s.face('herald',1.3+1.30*u);
-      s.look('herald',s.at(-2,-28,16));
+      s.face('herald',1.84+1.217*u);
+      // His eyes find each turn just before his finger. He hesitates at the
+      // double star, as though the road should go farther than it does.
+      const road=(time:number)=>heraldStar(1+2*smooth(10.2,11.43,time)
+        +1.46*smooth(11.7,12.57,time)+1.54*smooth(12.93,13.70,time));
+      const gaze=road(t+.28),point=road(t);
+      const lower=smooth(14.14,16.20,t);
+      const trace=smooth(8.58,10.22,t)*(1-smooth(13.88,15.58,t));
+      const fingers=smooth(9.27,10.12,t)*(1-smooth(13.82,14.78,t));
+      s.look('herald',at.clone().addScaledVector(gaze,100));
       actor.input.extra=a=>{
-        sitOnAlder(a,load,bump(10.8,13.5,t));
+        sitOnAlder(a,load,.32*bump(10.8,13.5,t)+.84*lower);
         a.rig.rot('spine',-.19*bend).rot('shoulderL',-.42*bend,0,.64*bend)
-          .rot('head',-.22*bend).rot('tail2',.34*bend);
+          .rot('head',-.22*bend+.52*lower).rot('neck',.21*lower).rot('tail2',.34*bend)
+          .rot('staff',.64*(1-load)+.28*load,0,.61*load);
+        const seek=(-point.x-.34)*trace;
+        a.rig.rot('shoulderL',(-1.67-.17*smooth(11.57,13.64,t))*trace,.36*trace+seek,.38*trace)
+          .rot('elbowL',-.30*trace-.32*bump(8.73,10.32,t))
+          .rot('wristL',-.43*trace,.09*trace).rot('handL',.11*trace)
+          .rot('thumbL',-.54*fingers,0,.15*fingers);
+        for(let i=1;i<4;i++){
+          const curl=smooth(9.60-.13*i,10.18-.13*i,t)*(1-smooth(14.14+.11*i,15.06+.11*i,t));
+          a.rig.rot('digit'+i+'L',-(.93+.06*i)*curl).rot('tip'+i+'L',-1.13*curl);
+        }
+      };
+      s.afterPose=()=>{
+        const bones=actor.figure.bones;
+        followStar(bones.head,new THREE.Vector3(0,0,1),gaze,load*(1-lower));
+        const tip=bones.tip0L.localToWorld(new THREE.Vector3(-.003,-.071,.024));
+        const axis=bones.digit0L.worldToLocal(tip);
+        axis.applyQuaternion(bones.digit0L.quaternion);
+        followStar(bones.handL,axis,point,fingers);
       };
     }
-    lumens.get(s)!.forEach(({ sprite }, i) => { sprite.material.opacity = smooth(6.8, 7.5, t) * (0.81 + 0.08 * Math.sin(t * .77 + i)); });
   },
 };
 
