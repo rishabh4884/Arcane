@@ -79,7 +79,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         varying vec3 vWoodNormal;
         uniform sampler2D uBark,uCrown;
         uniform vec3 uBole;
-        uniform float uHasBark;
+        uniform float uHasBark,uDaylight;
       #endif
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uLitColor; uniform vec3 uMidColor;
       uniform vec3 uShadeColor; uniform vec3 uRimColor; uniform vec3 uAir; uniform vec3 uTint;
@@ -87,6 +87,28 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
       ${INK_NOISE}
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
+      #if TREE
+        // A continuous tent over three texels gives the distant cast shadow
+        // a half-light edge on the trunk. Only compare depths, never average
+        // the far blocker with the receiver itself.
+        float moonOnWood(vec3 p) {
+          if (uHasCanopy<.5) return 1.;
+          vec3 uv=(uCanopyVP*vec4(p,1.)).xyz*.5+.5;
+          if(any(lessThan(uv,vec3(0.)))||any(greaterThan(uv,vec3(1.))))return 1.;
+          vec2 size=vec2(textureSize(uCanopy,0));
+          vec2 q=uv.xy*size;
+          vec2 f=fract(q);
+          vec2 w0=.5*(1.-f)*(1.-f),w2=.5*f*f,w1=1.-w0-w2;
+          vec3 cols=vec3(w0.x,w1.x,w2.x),rows=vec3(w0.y,w1.y,w2.y);
+          float visibility=0.;
+          for (int j=0;j<3;j++) for (int i=0;i<3;i++) {
+            vec2 tc=(floor(q)+vec2(i,j)-.5)/size;
+            vec2 rg=texture2D(uCanopy,tc).rg;
+            visibility+=cols[i]*rows[j]*smoothstep(uv.z-.0025,uv.z-.0006,rg.r+rg.g/255.);
+          }
+          return visibility;
+        }
+      #endif
       void main() {
         vec3 n = normalize(vNormalW);
         float leaf = smoothstep(0.25, 0.75, vLeaf);
@@ -112,9 +134,13 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
             float relief=(bank*.003-cut*.004);
           #else
             #if SNAG
-              base*=1.-.72*cut;
-              base+=bank*(base*vec3(.74,.58,.45)+vec3(.041,.033,.026));
-              float relief=bank*.017-cut*.013;
+              // Storm-stripped wood has a silvered outer face and a warmer
+              // split. Suppress the old baked black streaks between them.
+              float ash=dot(base,vec3(.25,.59,.16));
+              vec3 silver=vec3(.94,.89,.82)*(.032+.38*ash);
+              base=mix(base,silver,.70)*(1.-.46*cut);
+              base+=bank*(base*vec3(.36,.27,.18)+vec3(.011,.008,.004));
+              float relief=bank*.010-cut*.007;
             #else
               // The rolled edge of a plate shares its pigment with the
               // broad wood face. Avoid a pale line on every cut at night.
@@ -160,37 +186,56 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float crust = smoothstep(.44,.65,ipNoise(vModel*4.2+2.9)) * smoothstep(.25,.73,n.y);
           base = mix(base,base*.77+vec3(.055,.065,.034),crust*readable*.72);
         #endif
-        float light=dot(n,uFillDir)*.5+.5+brush*.07;
-        float aa=max(fwidth(light)*1.5,.035);
-        float mid=smoothstep(.43-aa,.43+aa,light),top=smoothstep(.76-aa,.76+aa,light);
-        vec3 shade = mix(uShadeColor, uMidColor, 0.22);
-        vec3 col = base * mix(shade, mix(uMidColor, uLitColor, top), mid);
-        // Foliage is grouped into overlapping lit shelves, not outlined one leaf at a time.
-        float up = smoothstep(0.0, 0.6, n.y);
-        float shelf = smoothstep(-.30,.28,n.y+.34*brush);
-        col *= 1.0 + leaf * mix(-.19,.18,shelf);
         #if TREE
-          float turn=smoothstep(-.50,.68,dot(n,uMoonDir));
+          // The cool sky reaches a fork from several directions. Its painted
+          // planes stay legible when another bough crosses the moon.
+          float shelf=smoothstep(-.32,.40,n.y+.18*brush);
+          float shelter=vCover*mix(1.,.74,shelf);
+          float fill=dot(n,uFillDir)+.085*brush;
+          float aa=max(.045,fwidth(fill)*.95);
+          float halfTone=smoothstep(-.19-aa,-.07+aa,fill);
+          float high=smoothstep(.51-aa,.76+aa,fill);
+          vec3 middle=mix(uMidColor,uLitColor,.62*high);
+          vec3 wash=mix(mix(uShadeColor,uMidColor,.12),middle,halfTone);
+          float night=1.-uDaylight;
+          float retreat=night*smoothstep(9.,38.,dist);
+          float grey=dot(base,vec3(.25,.60,.15));
+          // Cool, linked banks of green. Young birches admit more sky but
+          // their pale bark recedes before the nearer oak loses its hue.
+          base=mix(base,grey*vec3(.85,.96,1.01),leaf*night*(.24+.25*retreat));
           #if BIRCH
-            col*=mix(vec3(.82,.85,1.13),vec3(1.11,1.07,.98),turn);
-          #else
-            col+=base*(1.-leaf)*vec3(.043,.038,.032)*smoothstep(-.40,.40,n.y)*turn;
+            base*=mix(vec3(1.),vec3(.82,.88,1.04),night)*(1.-.41*retreat);
+          #elif SNAG
+            base*=1.-.36*retreat;
           #endif
-        #endif
-        col += leaf * (1.-shelf) * base * vec3(.012,.019,.028);
-        float dab = ipNoise(vRest * vec3(1.6, 3.4, 1.6));
-        float dabAA = max(fwidth(dab), 0.025);
-        float leafStroke = smoothstep(0.56 - dabAA, 0.56 + dabAA, dab);
-        col = mix(col, col * 1.16 + base * uLitColor * 0.035, leafStroke * leaf * (0.18 + up * 0.42));
-        float rim = smoothstep(0.58, 0.78, dot(n, uMoonDir));
-        col = mix(col, base * uLitColor + uRimColor * 0.055, rim * 0.35);
-        float moon=moonThroughWood(vWorld+n*.12);
-        col*=mix(vec3(.52,.61,.74),vec3(1.0),moon);
-        #if TREE
-          float pocket=vCover*(.30+.70*(1.-moon))*mix(.78,1.,1.-shelf);
-          col*=mix(vec3(1.),vec3(.44,.55,.67),pocket);
-          float edgeLight=(1.-vCover)*moon*max(0.,dot(n,uMoonDir));
-          col+=base*edgeLight*mix(vec3(.16,.16,.17),vec3(.25,.32,.16),leaf);
+          vec3 sky=mix(vec3(.85,.88,.96),vec3(.36,.43,.55),shelter);
+          sky*=mix(1.,mix(.68,.91,shelf),leaf);
+          vec3 col=base*wash*mix(vec3(.94),sky,night);
+
+          // Only the side facing the opening catches the direct shaft. Keep
+          // the silver at a grazing angle and out of the protected underside.
+          float moon=moonOnWood(vWorld+normalize(vNormalW)*.087);
+          float turn=dot(n,uMoonDir);
+          float lit=moon*smoothstep(.04-aa,.70+aa,turn+.06*brush);
+          float facing=max(0.,dot(n,normalize(cameraPosition-vWorld)));
+          float rim=smoothstep(.18,.82,turn)*(1.-smoothstep(.08,.37,facing));
+          rim*=1.-smoothstep(.10,.41,length(fwidth(n)));
+          float exposure=mix(1.-.43*shelter,.40+.60*shelf,leaf);
+          // Save the brightest return for plates turning up to the sky.
+          exposure*=.53+.47*smoothstep(-.21,.46,n.y);
+          col+=base*lit*exposure*mix(vec3(.33,.32,.34),vec3(.19,.24,.20),leaf);
+          col+=uRimColor*(rim*lit*exposure*readable)*mix(.088,.024,leaf);
+          col*=1.-.17*retreat;
+        #else
+          float light=dot(n,uFillDir)*.5+.5+brush*.07;
+          float aa=max(fwidth(light)*1.5,.035);
+          float mid=smoothstep(.43-aa,.43+aa,light),top=smoothstep(.76-aa,.76+aa,light);
+          vec3 shade=mix(uShadeColor,uMidColor,.22);
+          vec3 col=base*mix(shade,mix(uMidColor,uLitColor,top),mid);
+          float rim=smoothstep(.58,.78,dot(n,uMoonDir));
+          col=mix(col,base*uLitColor+uRimColor*.055,rim*.35);
+          float moon=moonThroughWood(vWorld+n*.12);
+          col*=mix(vec3(.52,.61,.74),vec3(1.0),moon);
         #endif
         float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
