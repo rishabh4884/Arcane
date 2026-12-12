@@ -21,6 +21,7 @@ import type { EmberContact } from './rig/emberBrand.ts';
 import { BOSS_SNARE_SECONDS, SNARE_RADIUS, SNARE_SECONDS, snareCinch, snareWrapTime, type SnareCatch } from '../spells/snare.ts';
 import { EnemyIndicators } from '../ui/EnemyIndicators.ts';
 import { createCreatureProjectile, animateCreatureProjectile, type ProjectileStyle } from './fx/creatureProjectiles.ts';
+import { disposeWarning, traceArc, warningArc, warningPath, type Warning } from './fx/attackWarning.ts';
 import { waveFront, advanceWave, groundGrowth, type WaveSurface } from './fx/groundAttacks.ts';
 import { crossWard, WARD_RADIUS, type Ward } from './ward.ts';
 
@@ -52,7 +53,7 @@ interface Actor extends Foe {
   opening?:THREE.Vector3;
   lastPose: string;
   spikeTarget?: THREE.Vector3;
-  warning: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  warning: Warning;
   /** A charge or dive in progress. */
   rush: { dir: THREE.Vector3; speed: number; hit: boolean; from?: THREE.Vector3; remainder?: number } | null;
   /** Current hover height for fliers. */
@@ -92,7 +93,7 @@ interface Projectile {
   target?: THREE.Vector3;
 }
 
-type HazardKind = 'shockwave' | 'spikes' | 'telegraph' | 'star-mark';
+type HazardKind = 'shockwave' | 'spikes' | 'telegraph' | 'star-mark' | 'gust';
 interface Hazard {
   kind: HazardKind;
   object: THREE.Object3D;
@@ -130,6 +131,9 @@ export interface LevelStats { time: number; damageTaken: number; casts: number; 
 export interface EncounterFx { particles?: ParticleSystem; mist?: ParticleSystem; events?: GameEvents }
 
 const PLAYER_GROUND = new THREE.Vector3();
+const MELEE_EXTENSION = .4;
+const STAR_REACH = 2.2;
+const SPIKE_HALF_WIDTH = .72;
 const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
 const COLORS: Record<ProjectileStyle, string> = {
@@ -170,7 +174,6 @@ export class Encounter {
   private readonly viewPoint = new THREE.Vector3();
   private readonly viewForward = new THREE.Vector3();
   private readonly growthModels = new Map<'hand'|'root', THREE.BufferGeometry>();
-  private readonly ringGeometry = new THREE.RingGeometry(0.86, 1, 72);
   private readonly projectileModels = new Map<string, THREE.Group>();
   private readonly shared: THREE.Material[] = [];
   private level: LevelDef | null = null;
@@ -314,7 +317,7 @@ export class Encounter {
         brood.unshift(actor.figure);
       }
       this.actors.splice(i,1);
-      actor.warning.removeFromParent();actor.warning.material.dispose();
+      disposeWarning(actor.warning);
     }
     this.boss=null;
     return a.figure;
@@ -327,11 +330,10 @@ export class Encounter {
     this.lastSnareRelease = -Infinity;
     this.lastSnareCinch = -Infinity;
     this.gathering = undefined;
-    for (const a of this.actors) { a.figure.dispose(); a.warning.removeFromParent(); }
+    for (const a of this.actors) { a.figure.dispose(); disposeWarning(a.warning); }
     this.actors.length = 0;
     this.clearProjectiles();
-    for (const h of this.hazards) this.disposeHazard(h);
-    this.hazards.length = 0;
+    this.clearHazards();
     this.queued.length = 0;
     this.pendingSpawns.length = 0;
     this.summons.clear();
@@ -427,8 +429,7 @@ export class Encounter {
     this.dialogueIndex = -1;
     this.dialogueUntil = 0;
     this.clearProjectiles();
-    for (const hazard of this.hazards) this.disposeHazard(hazard);
-    this.hazards.length = 0;
+    this.clearHazards();
     this.queued.length = 0;
     this.summons.clear();
     if (level.bossVision && !level.trial) this.fx.events?.emit({type:'boss-memory', scene:level.bossVision});
@@ -510,6 +511,7 @@ export class Encounter {
   private win(): void {
     this.setMode('won');
     this.clearProjectiles();
+    this.clearHazards();
     this.summons.clear();
     this.fx.events?.emit({ type: 'encounter', mode: 'won' });
   }
@@ -564,9 +566,7 @@ export class Encounter {
     const tending = kind === 'grael' && !!this.bearingStone;
     figure.awaken(tending ? .001 : kind === 'herald' && !level?.trial ? 0.12 : boss ? 2.6 : 1.4);
     this.group.add(figure.group);
-    const warning = new THREE.Mesh(this.ringGeometry, new THREE.MeshBasicMaterial({ color: '#dfb47f', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-    warning.rotation.x = -Math.PI / 2;
-    warning.visible = false;
+    const warning = warningArc(BOSS_COLOR[kind] ?? '#dfb47f');
     this.group.add(warning);
     const actor: Actor = {
       id: this.nextId++, kind, spec, figure, state: new CreatureState(kind, scaling, this.nextId * 7919 + this.generation), boss: spec.rank !== 'normal',
@@ -1026,6 +1026,7 @@ export class Encounter {
     if (a.boss) {
       // A boss's fall clears its court and every attack still in the air.
       this.clearProjectiles();
+      this.clearHazards();
       for (const other of this.actors) if (other !== a && other.state.alive && other.kind !== 'egg') { other.state.hit('quake', 99999); this.fx.events?.emit({ type: 'enemy-death', kind: other.kind, position: other.figure.group.position.clone(), pan: this.pan(other.figure.group.position), height: other.spec.height }); }
       this.pendingSpawns.length = 0;
     }
@@ -1094,7 +1095,7 @@ export class Encounter {
       const a = this.actors[i];
       if (a!==this.storyBody && !a.figure.club?.falling && !a.state.alive && a.state.progress >= 1) {
         if (a.removeAt < 0) a.removeAt = this.time + 0.3;
-        else if (this.time > a.removeAt) { a.figure.dispose(); a.warning.removeFromParent(); (a.warning.material as THREE.Material).dispose(); this.actors.splice(i, 1); }
+        else if (this.time > a.removeAt) { a.figure.dispose(); disposeWarning(a.warning); this.actors.splice(i, 1); }
       }
     }
     this.sortDepth();
@@ -1296,11 +1297,9 @@ export class Encounter {
     // Wind-up warning on the ground.
     a.warning.visible = fighting && a.state.pose === 'windup' && (a.state.attack.type === 'melee' || a.state.attack.type === 'charge' || a.state.attack.type === 'dive');
     if (a.warning.visible) {
-      a.warning.position.set(p.x, p.y + 0.04, p.z);
-      const size = Math.max(1, a.state.attack.type === 'melee' ? a.state.attack.range[1] : spec.radius * 2);
-      a.warning.scale.setScalar(size * (0.7 + a.state.progress * 0.3));
-      a.warning.material.opacity = 0.16 + a.state.progress * 0.4;
-      a.warning.material.color.set(BOSS_COLOR[a.kind] ?? '#dfb47f');
+      const size = a.state.attack.type === 'melee' ? a.state.attack.range[1] + MELEE_EXTENSION : Math.max(1, spec.radius * 2);
+      const t = a.state.progress;
+      traceArc(a.warning, p, size * (0.72 + THREE.MathUtils.smoothstep(t, 0, .88) * 0.28), t, .34 + t * .38);
     }
   }
 
@@ -1427,7 +1426,11 @@ export class Encounter {
     if (attack.type === 'spikes' || attack.type === 'charge') {
       const to = PLAYER_GROUND.clone();
       if (attack.type === 'spikes') a.spikeTarget = to;
-      this.telegraph(p.clone(), to, attack.windup, attack.type === 'spikes' ? 1.2 : a.spec.radius * 1.6, new THREE.Color(BOSS_COLOR[a.kind] ?? '#ff8a5a'));
+      const width = attack.type === 'spikes' ? SPIKE_HALF_WIDTH * 2 : a.spec.radius * 1.6;
+      const color = new THREE.Color(BOSS_COLOR[a.kind] ?? '#ff8a5a');
+      const mesh = warningPath(p, to, width, color, attack.type);
+      this.group.add(mesh);
+      this.hazards.push({ kind: 'telegraph', object: mesh, age: 0, life: attack.windup, origin: p.clone(), dir: new THREE.Vector3(), reach: p.distanceTo(to), speed: 0, damage: 0, hit: true, color, source: a });
     }
   }
 
@@ -1442,7 +1445,7 @@ export class Encounter {
       case 'melee': {
         const facing = this.scratch.set(Math.sin(a.figure.yaw), 0, Math.cos(a.figure.yaw));
         const toward = this.scratch2.set(this.camera.position.x - p.x, 0, this.camera.position.z - p.z).normalize();
-        if (distance <= attack.range[1] + 0.4 && los && facing.dot(toward) > 0.4 && this.damage(damage, a.kind, p) > 0) this.recoil(a, a.boss ? 3 : 9);
+        if (distance <= attack.range[1] + MELEE_EXTENSION && los && facing.dot(toward) > 0.4 && this.damage(damage, a.kind, p) > 0) this.recoil(a, a.boss ? 3 : 9);
         if (a.boss) this.groundBurst(p.clone().addScaledVector(facing, a.spec.radius + 1), color, 0.8);
         break;
       }
@@ -1631,7 +1634,7 @@ export class Encounter {
     const time = 1.3;
     const velocity = to.clone().sub(from).multiplyScalar(1 / time);
     this.projectiles.push({ group, velocity, mode: 'fall', speed: time, damage, age: 0, delay, ttl: time + delay + 0.2, style: 'star', color, trail, source: a, reflected: false, target: to.clone() });
-    this.mark(to, 0.6 + 0.9 * (damage > 0 ? 1.4 : 1), time + delay, color);
+    this.mark(to, damage > 0 ? STAR_REACH : 1.5, time + delay, color);
   }
 
   private updateProjectiles(dt: number): void {
@@ -1700,7 +1703,7 @@ export class Encounter {
       if (!pr.reflected && pr.mode !== 'fall' && near < (pr.style === 'boulder' ? 1.3 : 0.8)) { this.projectileContact(pr, p); this.damage(pr.damage, 'projectile', from, false); done = true; }
       if (pr.mode === 'fall' && pr.target && p.y <= pr.target.y + 0.2) {
         this.groundBurst(pr.target.clone(), pr.color, 0.9);
-        if (pr.damage > 0 && pr.target.distanceTo(PLAYER_GROUND) < 2.2) this.damage(pr.damage, 'star', p);
+        if (pr.damage > 0 && pr.target.distanceTo(PLAYER_GROUND) < STAR_REACH) this.damage(pr.damage, 'star', p);
         done = true;
       }
       if (!done && pr.mode !== 'fall') {
@@ -1741,38 +1744,8 @@ export class Encounter {
 
   /* ─────────────────────────────── ground hazards ─────────────────────────────── */
 
-  private hazardMaterial(color: THREE.Color): THREE.ShaderMaterial {
-    return new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uColor: { value: color.clone() }, uAlpha: { value: 0 }, uTime: { value: 0 } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uColor; uniform float uAlpha; uniform float uTime; varying vec2 vUv;
-        void main(){ float edge = 1.0 - abs(vUv.y * 2.0 - 1.0); float pulse = 0.65 + 0.35 * sin(uTime * 14.0 - vUv.x * 30.0);
-          gl_FragColor = vec4(uColor * 1.4, pow(edge, 1.5) * uAlpha * pulse); }`,
-    });
-  }
-
-  private telegraph(from: THREE.Vector3, to: THREE.Vector3, life: number, width: number, color: THREE.Color): void {
-    const length = Math.hypot(to.x - from.x, to.z - from.z);
-    const geometry = new THREE.PlaneGeometry(length, width, Math.max(1, Math.ceil(length)), 2);
-    const vertices = geometry.attributes.position, uv = geometry.attributes.uv;
-    const dx = (to.x-from.x)/Math.max(length,.001), dz = (to.z-from.z)/Math.max(length,.001);
-    for (let i=0; i<vertices.count; i++) {
-      const along = length*uv.getX(i), across = width*(uv.getY(i)-.5);
-      const x = from.x + along*dx - across*dz, z = from.z + along*dz + across*dx;
-      vertices.setXYZ(i,x,terrainHeight(x,z)+.06,z);
-    }
-    const mesh = new THREE.Mesh(geometry, this.hazardMaterial(color));
-    mesh.renderOrder = 3;
-    this.group.add(mesh);
-    this.hazards.push({ kind: 'telegraph', object: mesh, age: 0, life, origin: from, dir: new THREE.Vector3(), reach: length, speed: 0, damage: 0, hit: true, color, source: null });
-  }
-
   private mark(at: THREE.Vector3, radius: number, life: number, color: THREE.Color): void {
-    const mesh = new THREE.Mesh(this.ringGeometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.copy(at).setY(at.y + 0.05);
-    mesh.scale.setScalar(radius);
+    const mesh = warningArc(color);
     this.group.add(mesh);
     this.hazards.push({ kind: 'star-mark', object: mesh, age: 0, life, origin: at, dir: new THREE.Vector3(), reach: radius, speed: 0, damage: 0, hit: true, color, source: null });
   }
@@ -1832,7 +1805,7 @@ export class Encounter {
   }
 
   private queueDamage(delay: number, damage: number, origin: THREE.Vector3): void {
-    this.hazards.push({ kind: 'telegraph', object: new THREE.Object3D(), age: 0, life: delay, origin: origin.clone(), dir: new THREE.Vector3(), reach: 0, speed: 0, damage, hit: false, color: new THREE.Color(), source: null });
+    this.hazards.push({ kind: 'gust', object: new THREE.Object3D(), age: 0, life: delay, origin: origin.clone(), dir: new THREE.Vector3(), reach: 0, speed: 0, damage, hit: false, color: new THREE.Color(), source: null });
   }
 
   private groundBurst(at: THREE.Vector3, color: THREE.Color, force: number): void {
@@ -1850,13 +1823,22 @@ export class Encounter {
       h.age += dt;
       const t = h.age / h.life;
       if (h.kind === 'telegraph') {
-        const m = (h.object as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
-        if (m?.uniforms) { m.uniforms.uAlpha.value = Math.min(1, t * 3) * (1 - Math.max(0, t - 0.85) / 0.15) * 0.7; m.uniforms.uTime.value = h.age; }
+        // A slow, stagger or frost interrupt changes the time left to the blow.
+        if (!this.active || h.source?.state.pose !== 'windup' || h.source.fleeing) {
+          this.disposeHazard(h);
+          this.hazards.splice(i, 1);
+          continue;
+        }
+        const progress = h.source.state.progress;
+        const { uniforms } = (h.object as Warning).material;
+        uniforms.uAlpha.value = THREE.MathUtils.smoothstep(progress, 0, .26) * (.5 + .33*progress);
+        uniforms.uProgress.value = progress;
+        continue;
+      } else if (h.kind === 'gust') {
         if (!h.hit && t >= 1) { h.hit = true; this.damage(h.damage, 'gust', h.origin); }
       } else if (h.kind === 'star-mark') {
-        const m = (h.object as THREE.Mesh).material as THREE.MeshBasicMaterial;
-        m.opacity = Math.min(1, t * 2) * 0.7 * (0.7 + 0.3 * Math.sin(h.age * 18));
-        h.object.scale.setScalar(h.reach * (1.4 - t * 0.4));
+        const alpha = Math.min(1, t * 2) * .9 * (.78 + .22 * Math.sin(h.age * 18));
+        traceArc(h.object as Warning, h.origin, h.reach * (1.4 - Math.min(1,t) * .4), t, alpha);
       } else if (h.kind === 'shockwave') {
         const radius = h.age * h.speed;
         const front = h.object as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
@@ -1888,7 +1870,7 @@ export class Encounter {
         if (!h.hit) {
           const x = this.camera.position.x-h.origin.x, z = this.camera.position.z-h.origin.z;
           const along = x*h.dir.x+z*h.dir.z, across = x*h.dir.z-z*h.dir.x;
-          if (along >= -.45 && along <= h.reach+.65 && Math.abs(across) <= .72 &&
+          if (along >= -.45 && along <= h.reach+.65 && Math.abs(across) <= SPIKE_HALF_WIDTH &&
               front >= along && front-h.speed*dt < along+.45) {
             h.hit = true;
             this.damage(h.damage,'spikes',h.origin);
@@ -1902,11 +1884,16 @@ export class Encounter {
     }
   }
 
+  private clearHazards(): void {
+    for (const hazard of this.hazards) this.disposeHazard(hazard);
+    this.hazards.length = 0;
+  }
+
   private disposeHazard(hazard: Hazard): void {
     hazard.object.removeFromParent();
     hazard.object.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
-      if (object.geometry !== this.ringGeometry && object.geometry !== this.growthModels.get('hand') && object.geometry !== this.growthModels.get('root')) object.geometry.dispose();
+      if (object.geometry !== this.growthModels.get('hand') && object.geometry !== this.growthModels.get('root')) object.geometry.dispose();
       (object.material as THREE.Material).dispose();
     });
   }
@@ -1947,7 +1934,6 @@ export class Encounter {
     for (const model of this.projectileModels.values()) disposeGroup(model);
     this.projectileModels.clear();
     for (const geometry of this.growthModels.values()) geometry.dispose();
-    this.ringGeometry.dispose();
     for (const m of this.shared) m.dispose();
     this.scene.remove(this.group);
   }
