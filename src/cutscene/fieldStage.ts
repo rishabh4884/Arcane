@@ -18,7 +18,8 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
   const focusY = terrainHeight(...focus), ground = terrainHeight(fallen.x, fallen.z);
   const reach = 3 + Math.max(0, ...shots.flatMap(k => [k.p, k.l].map(p =>
     Math.hypot(p[0] - focus[0], p[1] - focusY, p[2] - focus[1]))));
-  const solids = nearbyScenery(landmarks, fallen, reach*scale);
+  const lensReach = figure ? Math.max(reach*scale,base.camera.position.distanceTo(fallen)+.5) : reach*scale;
+  const solids = nearbyScenery(landmarks, fallen, lensReach);
   const localObstacles = obstacles.filter(o => Math.hypot(fallen.x-o.x, fallen.z-o.z) < reach*scale + o.radius);
   const samples: Array<{ eye: THREE.Vector3; look: THREE.Vector3 }> = [];
   shots.forEach((key, i) => {
@@ -43,6 +44,9 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
   // his hips from behind hides the hand and sweeps the lens through his chest.
   // Keep the dolly on the player's side, probing the hand as well as the face.
   const rootwarden=figure?.kind==='grael';
+  // A body as long as the river spirit can put its head almost at the edge
+  // of the image. Protect both ends as the camera comes round to the hands.
+  const longBody=figure?.kind==='fenwyrm';
   for (let turn=0; turn<24; turn++) {
     const offset = (turn%2 ? -1 : 1) * Math.ceil(turn/2) * Math.PI/12;
     if(rootwarden && Math.abs(offset)>Math.PI/4)break;
@@ -52,13 +56,31 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
     for (const sample of samples) {
       const lens = place(sample.eye), aim = place(sample.look);
       if(figure)orbitLens(lens,aim,offset);
-      lens.y = Math.max(lens.y,terrainHeight(lens.x,lens.z)+.43);
+      lens.y = Math.max(lens.y,terrainHeight(lens.x,lens.z)+.43*scale);
+      if(figure && (sample===samples[0] || sample===samples[samples.length-1])){
+        // The lens also has to travel here from the killing blow, and back
+        // to the trail after the gift. A clear final frame can hide a cut
+        // through a bough on the way in.
+        const start=base.camera.position, length=lens.distanceTo(start);
+        if(length>.01){
+          ray.set(start,direction.subVectors(lens,start).normalize());
+          if(sceneryDistance(ray,solids,length)<length || intersectTerrain(ray,length)!==null)loss+=12;
+        }
+      }
       side.subVectors(aim,lens).cross(up).normalize();
       const rangeToAim = lens.distanceTo(aim);
       // Protect the lower third as well. A root against the near plane can
       // cover both hands while leaving a clear ray to the actor's face.
       const probes = rootwarden ? [[0,0],[-1.65,.15],[-.8,-.38],[.55,-.45]] :
         [[0,0],[-.75,0],[.75,0],[-.22*rangeToAim,-.17*rangeToAim],[.22*rangeToAim,-.17*rangeToAim]];
+      if(longBody)for(const sign of [-1,1]){
+        probes.push([sign*.69*rangeToAim,0],[sign*.57*rangeToAim,.15*rangeToAim]);
+      }
+      // The tines rise into the arch as the spirit stands. Check the space
+      // above both shoulders too, before choosing which side to film from.
+      if(figure?.kind==='stag' && sample.look.y-focusY>2.5){
+        for(const x of [-.31,-.16,0,.16,.31])probes.push([x*rangeToAim,.35*rangeToAim]);
+      }
       for (const [margin, rise] of probes) {
         direction.copy(aim).addScaledVector(side,margin).sub(lens);
         direction.y += rise;

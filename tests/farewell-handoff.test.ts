@@ -9,10 +9,31 @@ import { SCRIPTS } from '../src/cutscene/scripts.ts';
 import { GameEvents } from '../src/world/events.ts';
 import { soilSurface } from '../src/world/woodlandLayout.ts';
 import { terrainHeight } from '../src/world/spatial.ts';
+import { Character } from '../src/world/rig/Character.ts';
+import { HOLLOW_STAG } from '../src/world/characters/bosses.ts';
 
 vi.mock('../src/ui/EnemyIndicators.ts',()=>({EnemyIndicators:class {update(){} hit(){} reset(){} dispose(){}}}));
 
 describe('a story body on the combat field',()=>{
+  it('moves the lens around a fork between the trail and the first shot and clears it on the return',()=>{
+    const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(64,1.6);
+    camera.position.set(0,2,8);camera.lookAt(0,1,-12);
+    const start=camera.position.clone(),figure=new Character(HOLLOW_STAG,.5);
+    const mark=figure.group.position.set(0,terrainHeight(0,-12),-12);
+    const fork=new THREE.Mesh(new THREE.BoxGeometry(.64,6,.7), new THREE.MeshBasicMaterial());
+    fork.position.set(0,2,4);scene.add(fork);
+    const keys=[0,1].map(t=>({t,p:[0,2,-7+t] as [number,number,number],l:[0,1,-12] as [number,number,number]}));
+    const stage=fieldStage({scene,camera} as Stage,[0,-12],mark,keys,[],[fork],figure);
+    const shot=new Shot(stage),bounds=new THREE.Box3().setFromObject(fork);
+    for(let i=0;i<=80;i++){
+      shot.entrance=Math.min(i/40,1);shot.returnToTrail=Math.max(0,(i-40)/40);
+      stage.field!.begin();shot.camera_(keys,i<40?0:1);stage.field!.finish();
+      expect(bounds.containsPoint(camera.position)).toBe(false);
+      if(i===0 || i===80)expect(camera.position.distanceTo(start)).toBeLessThan(1e-6);
+    }
+    shot.dispose();stage.field!.dispose();figure.dispose();fork.geometry.dispose();fork.material.dispose();
+  });
+
   it('keeps the evaluated Herald, his scale, wrist, carried staff and incoming lens through the handoff',()=>{
     const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(64,1.6,.1,220);
     camera.position.set(3,2,11);camera.lookAt(1,1,-8);camera.updateMatrixWorld(true);

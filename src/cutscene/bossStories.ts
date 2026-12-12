@@ -314,7 +314,8 @@ const stagFall: Script = {
   id: 'stag-fall', bodyYaw:.44, fallenAt:[0,-9], region: 'antlerhall', mood: 'deeps', duration: 14,
   camera: [
     { t: 0, p: G(4.1, 1.1, -3), l: G(0, 1.1, -9), fov: 57 },
-    { t: 9, p: G(3.2, 1.7, -4), l: G(0, 3.3, -9), fov: 55 },
+    { t: 5, p: G(3.85, 1.5, -2.65), l: G(0, 3.18, -9), fov: 62 },
+    { t: 9, p: G(3.2, 1.7, -2.55), l: G(0, 3.22, -9), fov: 61 },
     { t: 14, p: G(2.3, 1.9, -3), l: G(-3.5, 2.4, -14), fov: 58 },
   ],
   lines: [
@@ -363,7 +364,7 @@ const riverSouls = new WeakMap<Shot, ReturnType<typeof waterSerpent>>();
 const fenwyrmFall: Script = {
   id: 'fenwyrm-fall', bodyYaw:.7, fallenAt:[0,-8], region: 'coils', mood: 'fen', duration: 15,
   camera: [
-    { t: 0, p: G(5.8, 1.75, -3.8), l: G(0, 0.85, -8.1), fov: 58 },
+    { t: 0, p: G(5.8, 1.75, -3.8), l: G(0, 0.85, -8.1), fov: 62 },
     { t: 8, p: G(4.8, 1.55, -3.1), l: G(-2, 1.85, -9), fov: 57 },
     { t: 15, p: G(1.8, 1.4, -3), l: G(0, 1.1, -8), fov: 52 },
   ],
