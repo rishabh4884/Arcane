@@ -1,3 +1,4 @@
+import { chapelFootings, chapelFrame } from './chapelBank.ts';
 import { surveyBanks } from './trailRelief.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
@@ -23,6 +24,7 @@ export function encounterMatrix(progress:number) {
  * and the vegetation growing up to its walls. */
 export function landmarkMatrix(stop:LevelDef):THREE.Matrix4 {
   const progress=checkpointProgress(stop.id),matrix=encounterMatrix(progress);
+  if(stop.legacyId===15) return chapelFrame.clone();
   if(stop.boss==='herald')return matrix;
   const frame=trailFrame(progress), scale=stop.kind==='final'?.67:.42;
   matrix.scale(new THREE.Vector3(scale,scale,scale));
@@ -72,6 +74,17 @@ export function trailMask() {
     for(let x=Math.max(0,midX-margin);x<=Math.min(size-1,midX+margin);x++){
       const wx=(x+.5-size*.5)*unit,wz=(z+.5-size*.5)*unit;
       data[4*(z*size+x)+2]=Math.round(255*(1-THREE.MathUtils.smoothstep(yardRadius(wx,wz),.62,1.13)));
+    }
+  }
+  // Contact spreads from the buttress into the wet bank even under a
+  // closed canopy, where the directional cast shadow disappears.
+  for(const foot of chapelFootings(chapelFrame)){
+    const cx=foot.x/unit+size*.5-.5,cz=foot.z/unit+size*.5-.5;
+    const extent=(foot.radius+.57)/unit;
+    for(let z=Math.ceil(cz-extent);z<=cz+extent;z++)for(let x=Math.ceil(cx-extent);x<=cx+extent;x++){
+      const edge=Math.hypot(x-cx,z-cz)*unit-foot.radius;
+      const k=4*(z*size+x)+3;
+      data[k]=Math.max(data[k],Math.round(226*(1-THREE.MathUtils.smoothstep(edge,-.16,.57))));
     }
   }
   const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);

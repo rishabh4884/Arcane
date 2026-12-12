@@ -1,3 +1,4 @@
+import { chapelRelief } from './chapelBank.ts';
 import type { Obstacle } from './forestSites.ts';
 import { trailRelief } from './trailRelief.ts';
 import * as THREE from 'three';
@@ -20,7 +21,7 @@ export function terrainHeight(x: number, z: number): number {
   const hills = Math.sin(x * 0.057) * 1.6 + Math.sin(z * 0.064 + x * 0.025) * 1.3
     + Math.cos(x * 0.12 - z * 0.043) * 0.48;
   const clearing = THREE.MathUtils.smoothstep(Math.hypot(x, z + 12), 9, 25);
-  return hills * clearing + openingBankHeight(x, z) + trailRelief(x, z);
+  return hills * clearing + openingBankHeight(x, z) + trailRelief(x, z) + chapelRelief(x, z);
 }
 
 /** Axis-independent ray/cylinder intersection, including rays starting inside. */

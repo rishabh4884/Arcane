@@ -3,6 +3,7 @@ import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
 import { trailFrame, cookingFire, yardRadius } from './journeyFrame.ts';
+import { chapelVerge } from './chapelBank.ts';
 import type { SwardBed } from './swardBed.ts';
 import { GROUND, paintedGround, soilSurface, treePlacements } from './woodlandLayout.ts';
 import { INK } from './render/InkPaint.ts';
@@ -180,6 +181,8 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     const frame=trailFrame(p), side=rng()<.5?-1:1;
     const bank=(1.6+Math.pow(rng(),1.5)*4.8)*side;
     let x=frame.x+Math.cos(frame.heading)*bank,z=frame.z+Math.sin(frame.heading)*bank;
+    const verge=chapelVerge(x,z);
+    if(verge){x=verge.x;z=verge.z;}
     const radius=yardRadius(x,z);
     if(radius<1.18){
       // Cold, sheltered banks collect the growth pushed out of the gathering space.

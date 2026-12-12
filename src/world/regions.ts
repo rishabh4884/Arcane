@@ -5,7 +5,9 @@ import { coldFireGlade, lanternWalk } from './deepsLandmarks.ts';
 import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
-import { drownedChapel, heraldPerch, Paint } from './landmarkArt.ts';
+import { drownedChapel } from './drownedChapel.ts';
+import { chapelFootings } from './chapelBank.ts';
+import { heraldPerch, Paint } from './landmarkArt.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { INK } from './render/InkPaint.ts';
 import { MIST_TINT } from './LanternLighting.ts';
@@ -163,6 +165,17 @@ const MIST_TINTS: Record<RegionKey, string> = { edge: '#ffffff', fen: '#f2fff0',
 export class Regions {
   private readonly routeObstacles: Obstacle[] = [];
   readonly group = new THREE.Group();
+  private footings:Obstacle[]=[];
+
+  setOnTrail(visible:boolean) {
+    this.group.visible=visible;
+    for (const stone of this.footings) {
+      const i=this.env.obstacles.indexOf(stone);
+      if(visible && i<0)this.env.obstacles.push(stone);
+      if(!visible && i>=0)this.env.obstacles.splice(i,1);
+    }
+  }
+
   private current = '';
   private borrowed?: Regions;
   private animated: Array<(t: number, dt: number) => void> = [];
@@ -236,7 +249,8 @@ export class Regions {
     // The Fenwyrm's shed ribs lie in the side channel, behind the approach to
     // the alder. The central tread winds past this site again on the next bend.
     if (piece === 'coils') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(8, 0, 19));
-    const surface = PAINTED_WORLD && ['lanterns','coldfire','heartwood','coils'].includes(piece) ? soilSurface : terrainHeight;
+    if (piece==='chapel') this.footings=chapelFootings(matrix);
+    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground);
     if (DRAWN_LOOK) drawn(this.group);
@@ -258,6 +272,10 @@ export class Regions {
       if (index >= 0) this.env.obstacles.splice(index, 1);
     }
     this.routeObstacles.length = 0;
+    if(this.footings.length){
+      this.setOnTrail(false);
+      this.footings=[];
+    }
     this.animated = [];
     this.nurserySilk=undefined;
     this.group.traverse((o) => {
@@ -727,9 +745,9 @@ export class Regions {
         break;
       }
       case 'chapel': {
-        const {masonry,rope}=drownedChapel(ground,rng);
-        this.add(masonry);this.add(rope);
-        this.animated.push(t=>{rope.rotation.z=.036*Math.sin(t*.83)+.009*Math.sin(t*1.75);});
+        const ruin=drownedChapel(ground,rng);
+        this.add(ruin.group);
+        this.animated.push(ruin.update);
         break;
       }
       case 'coils': {

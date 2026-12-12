@@ -805,7 +805,7 @@ export class World {
   private hideJourney():void {
     if(this.remains)this.remains.group.visible=false;
     this.roadLevel=undefined; this.setTrailVisible(false);
-    for(const landmark of this.landmarks.values()) landmark.group.visible=false;
+    for(const landmark of this.landmarks.values()) landmark.setOnTrail(false);
   }
 
   private stageRoad(level:LevelDef,progress:number):void {
@@ -836,7 +836,7 @@ export class World {
     const key=regionFor(stop).set;
     if(!key)return [];
     const matrix=landmarkMatrix(stop);
-    const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
+    const centre=new THREE.Vector3(0,0,key==='chapel'?0:-12).applyMatrix4(matrix);
     return [{stop,key,matrix,centre}];
   });
   private placeTrailLandmark(site:(typeof this.landmarkSites)[number]):Regions {
@@ -844,7 +844,7 @@ export class World {
     if(!landmark){
       landmark=new Regions(this.environment,this.particles,this.mist);
       landmark.placeLandmark(site.key,site.stop.id*7919,site.matrix);
-      landmark.group.visible=false;
+      landmark.setOnTrail(false);
       this.landmarks.set(site.stop.id,landmark);
     }
     return landmark;
@@ -864,11 +864,14 @@ export class World {
       // These story locations share a hillside with later turns of the route.
       // Distance across the valley is not distance walked to the nursery or bone beds.
       const alongLimit=localSilk?1.5:['orchard','coils','antlerhall','bower','bellfields'].includes(key)?2.65:3.8;
-      const near=along<alongLimit && Math.hypot(centre.x-camera.x,centre.z-camera.z)<(localSilk?46:30);
+      // The sunken threshold belongs to the terrain. Both arms of the
+      // switchback see the same stonework across the water.
+      const distance=Math.hypot(centre.x-camera.x,centre.z-camera.z);
+      const near=key==='chapel' ? distance<41 : along<alongLimit && distance<(localSilk?46:30);
       const landmark=near?this.placeTrailLandmark(site):this.landmarks.get(stop.id);
       if(landmark){
         if(landmark.group.visible!==near)this.arrivals.invalidate();
-        landmark.group.visible=near;
+        landmark.setOnTrail(near);
         if(near && !landmark.group.parent)this.scene.add(landmark.group);
         else if(!near)landmark.group.removeFromParent();
         if(localSilk && near)landmark.setNurserySilk(checkpoint-stop.id);
@@ -953,7 +956,7 @@ export class World {
     if(!onTrail){
       if(this.remains)this.remains.group.visible=false;
       this.setTrailVisible(false);
-      for(const landmark of this.landmarks.values()) landmark.group.visible=false;
+      for(const landmark of this.landmarks.values()) landmark.setOnTrail(false);
     }
     this.encounter.group.visible = false;
     this.ambient = false;
