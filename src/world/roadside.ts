@@ -58,39 +58,6 @@ export function crookedStile(ground:Ground){
   return planted(rails,'The stolen gate and the red cap');
 }
 
-/** Six pairs of pollarded trees, leaving a nave big enough for the Stag.
- * The wood carries an ochre collar where an old cut gave rise to new tines. */
-export function antlerWalk(ground:Ground) {
-  const wood=new Paint();
-  for(let i=0;i<6;i++){
-    const z=6-i*5.3;
-    for(const s of [-1,1]){
-      const x=s*9,y=ground(x,z),crown=y+5.8+i*.12;
-      const sway=.32*Math.cos(i*2.3+s),turn=.63*Math.sin(i*4.5+s);
-      const trunk:V3[]=[[x,y-.32,z],[x+.066*s,y+.46,z+.08],[s*(8.68+sway),y+2.3,z+.18],
-        [s*7.3,y+3.95,z-.38],[s*(5.92+sway),crown-.68,z-.13],[s*(4.23+.63*Math.sin(i)),crown,z+turn]];
-      switchWood(wood,trunk,[.72,.51,.34,.275,.175,.016],i%2?'#634c39':'#594237');
-      for(const a of [1.53,.18,3.12,-1.68]){
-        const u=Math.cos(a)*s,v=Math.sin(a);
-        switchWood(wood,[[x,y+1.17,z],[x+u*.48,y+.36,z+.35*v],
-          [x+u*.82,ground(x+u*.82,z+v)-.03,z+v]],[.22,.26,.049],'#4e4130');
-      }
-      for(let k=2;k<5;k++){
-        const [ax,ay,az]=trunk[k],dir=k%2===0?1:-1;
-        const reach=(.81+.17*k)*(1+turn*.26);
-        const root:V3=[ax+s*.11,ay+.32,az+.11*dir];
-        const fork:V3=[ax+s*(.31+sway),ay+.72*reach,az+.38*dir];
-        switchWood(wood,[[ax,ay-.12,az],root,fork,[ax+s*(sway-.12),ay+reach+.24,az+.68*dir]],
-          [.15,.18,.101,.014],'#876b50');
-        if((k+i+s)%3!==0)switchWood(wood,[root,[ax+s*.63,ay+.48,az-.19*dir],
-          [ax+s*(.92+sway),ay+.91,az-.52*dir]],[.11,.073,.014],'#866e4f');
-        switchWood(wood,[[ax-s*.029,ay+.03,az],root],[.19,.18],'#76523a');
-      }
-    }
-  }
-  return planted(wood,'A hall grown from pollarded hornbeam',.044);
-}
-
 // Rings of small wayside bells on the two banks of the rise. Not the
 // Herald's full-height watch posts at his own perch farther along the wood.
 const bells=[[ -14.2,1.8],[-18.4,-9.4],[-20.5,-10.2],[11,-20],[-6.8,-9.2],[-24,-16.3],

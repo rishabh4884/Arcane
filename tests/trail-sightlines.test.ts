@@ -40,7 +40,7 @@ function firstObstruction(mesh: THREE.Mesh) {
 }
 
 describe('walking through planted landmarks', () => {
-  it.each(['stile', 'market', 'warcamp', 'bower', 'coils', 'antlerhall', 'bellmeadow', 'bellfields'] as const)('keeps the lane through %s clear', piece => {
+  it.each(['stile', 'market', 'warcamp', 'bower', 'coils', 'loom', 'antlerhall', 'bellmeadow', 'bellfields'] as const)('keeps the lane through %s clear', piece => {
     const stop = LEVELS.find(level => regionFor(level).set === piece)!;
     const particles = new ParticleSystem(1);
     const obstacles: ForestEnvironment['obstacles'] = [];

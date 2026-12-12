@@ -6,11 +6,13 @@ import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { mothBower } from './bower.ts';
-import { alderBells, bellMeadow, crookedStile, antlerWalk } from './roadside.ts';
+import { alderBells, bellMeadow, crookedStile } from './roadside.ts';
+import { antlerWalk } from './hornbeam.ts';
 import { fenRibs } from './fenRibs.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
-import { heraldPerch, Paint } from './landmarkArt.ts';
+import { widowLoom } from './widowLoom.ts';
+import { heraldPerch } from './landmarkArt.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { INK } from './render/InkPaint.ts';
 import { MIST_TINT } from './LanternLighting.ts';
@@ -255,7 +257,7 @@ export class Regions {
     // The two ranks straddle the real trail. The memory keeps its own stage.
     if (piece === 'antlerhall') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(-11,0,0));
     if (piece==='chapel') this.footings=chapelFootings(matrix);
-    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','bellmeadow','throne'].includes(piece) ? soilSurface : terrainHeight;
+    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','loom','bellmeadow','throne'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground,matrix);
     if (DRAWN_LOOK) drawn(this.group);
@@ -701,7 +703,12 @@ export class Regions {
         break;
       }
       case 'loom': {
-        this.webs(rng, 7, ground);
+        const loom=widowLoom(ground,rng,7);
+        for(const foot of loom.feet)footprint(foot.x,foot.z,foot.radius,foot.height);
+        this.group.add(loom.supports,loom.lattice,loom.leads,loom.remnants);
+        this.animated.push(loom.update);
+        this.nurserySilk={lattice:loom.lattice.material,leads:loom.leads.material,remnants:loom.remnants.material};
+        this.setNurserySilk(0);
         break;
       }
       case 'bower': {
@@ -770,9 +777,12 @@ export class Regions {
         this.merged(trees,std('#61503d'));this.merged(relics,std('#a9a08a'));
         break;
       }
-      case 'antlerhall':
-        this.add(antlerWalk(ground));
+      case 'antlerhall': {
+        const hall=antlerWalk(ground);
+        this.add(hall.group);
+        for(const foot of hall.feet)footprint(foot.x,foot.z,foot.radius,foot.height);
         break;
+      }
       case 'bellmeadow': {
         const meadow=bellMeadow(ground,rng);
         this.add(meadow.group);this.animated.push(meadow.update);
@@ -812,148 +822,5 @@ export class Regions {
         break;
       }
     }
-  }
-
-  private webs(rng: () => number, count: number, ground: typeof terrainHeight): void {
-    const wood=new Paint();
-    const layer=()=>({xyz:[] as number[],flex:[] as number[],color:[] as number[]});
-    const silk=[layer(),layer(),layer()];
-    for(let w=0;w<count;w++){
-      const c=ringPoint(rng,8,22,false,ground),r=1.6+rng()*1.65,cy=c.y+2.8+rng()*2.2;
-      const bearing=Math.atan2(-c.x,17-c.z)+(rng()-.5)*1.7;
-      const right=new THREE.Vector3(Math.cos(bearing),0,-Math.sin(bearing));
-      const back=new THREE.Vector3(Math.sin(bearing),0,Math.cos(bearing));
-      const point=(x:number,y:number,z:number)=>new THREE.Vector3(c.x,cy,c.z)
-        .addScaledVector(right,r*x).addScaledVector(back,r*z).add(new THREE.Vector3(0,r*y,0));
-      const span=[point(-1.23,.83,-.12),point(.91,.58,.16),point(.74,-.62,.54),point(-.93,-.79,-.21)];
-      // The outer fork is a splintered stool. Its inward limb continues past
-      // the fastening, leaving the load-bearing crotch visible behind the silk.
-      for(const [j,lower] of [[0,3],[1,2]]){
-        const side=j?1:-1,anchor=span[j],low=span[lower];
-        const offset=(p:THREE.Vector3,x:number,y:number,z:number)=>
-          p.clone().addScaledVector(right,x).addScaledVector(back,z).setY(p.y+y);
-        const foot=offset(low,side*(.32+.19*Math.sin(w)),0,-.23);
-        foot.y=ground(foot.x,foot.z)-.12;
-        const knee=foot.clone().lerp(low,.34).addScaledVector(back,.18);
-        const shoulder=offset(low.clone().lerp(anchor,.62),side*.32,0,-.16);
-        const spur=offset(shoulder,side*.41,.57+.21*Math.cos(w+j),-.24);
-        const toe=offset(anchor,-side*(j?.24:.33),j?.34:.08,.17);
-        const girth=j?.21:.29;
-        const branch=(points:THREE.Vector3[],radii:number[],tint:string)=>
-          wood.add(tube(points.map(p=>[p.x,p.y,p.z] as V3),radii,
-            {radial:7,segments:points.length*3,wobble:.12,seed:w*2+j}),tint);
-        branch([foot,knee,low,shoulder,spur],[girth,girth*.83,.15,.12,.055],'#5e4b3f');
-        branch([shoulder.clone().lerp(low,.13),shoulder,anchor,toe],[.13,.14,.065,.016],'#75604c');
-        // A narrow peeled cheek runs round the fork into its supporting limb.
-        const cheek=offset(low,.045*side,0,.112);
-        branch([cheek,offset(shoulder,side*.028,-.07,.103),offset(anchor,0,-.024,.054)],
-          [.022,.031,.009],'#967e61');
-        if((j+w)%3===0){
-          const bud=offset(anchor,side*.17,.39+.09*Math.sin(w),-.18);
-          branch([offset(anchor,side*.085,-.07,0),anchor,bud],[.055,.038,.011],'#58473a');
-        }
-        const split=offset(spur,-side*.014,.065,.01);
-        branch([spur,split],[.052,.029],'#b19770');
-        for(const sign of [-1,1]){
-          const end=offset(foot,sign*.51,0,.41*side);
-          end.y=ground(end.x,end.z)-.04;
-          branch([knee,offset(foot,sign*.15,.15,.08),end],[girth*.46,girth*.62,.019],'#5c5240');
-        }
-      }
-      const dest=silk[w===0?1:w===1?2:0];
-      type Knot={p:THREE.Vector3;flex:number};
-      const knot=(p:THREE.Vector3,flex=0):Knot=>({p,flex});
-      const write=(v:Knot,tint:number)=>{
-        dest.xyz.push(v.p.x,v.p.y,v.p.z);dest.flex.push(v.flex);
-        dest.color.push(.38*tint,.48*tint,.54*tint);
-      };
-      const curve=(a:Knot,b:Knot,sag:number,slack:number)=>{
-        const segments=5;let previous=a;
-        const tint=.63+.37*rng();
-        for(let i=1;i<=segments;i++){
-          const u=i/segments,bow=4*u*(1-u),p=a.p.clone().lerp(b.p,u);
-          p.y-=sag*bow;p.addScaledVector(back,sag*.19*bow);
-          const next=knot(p,a.flex*(1-u)+b.flex*u+slack*bow);
-          write(previous,tint);write(next,tint);previous=next;
-        }
-      };
-      const frame=span.map(p=>knot(p)),hub=knot(point(-.22+rng()*.34,-.13,.04),.23);
-      const perimeter:Knot[]=[];
-      for(let j=0;j<4;j++){
-        const a=frame[j],b=frame[(j+1)%4],pieces=j%2?2:3;
-        for(let k=0;k<pieces;k++){
-          const t=k/pieces,bow=4*t*(1-t);
-          const p=a.p.clone().lerp(b.p,t);p.y-=r*.15*bow;
-          perimeter.push(knot(p,.19*bow));
-        }
-      }
-      // Short strands spread the load across the bark. Their outside ends
-      // stay planted, while the collector joins the first span of the frame.
-      const bindings=()=>{
-        for(let j=0;j<2;j++){
-          const anchor=frame[j],edge=perimeter[j===0?1:2];
-          const collector=knot(anchor.p.clone().lerp(edge.p,.24),edge.flex*.24);
-          collector.p.y-=.034*r*4*.24*.76;
-          const side=j?1:-1;
-          for(const u of [-1,0,1]){
-            const pin=anchor.p.clone().addScaledVector(right,u*.13*side).addScaledVector(back,.044);
-            pin.y-=u*.067;
-            write(knot(pin),1.38);write(collector,1.04);
-          }
-        }
-      };
-      if(w===0){curve(frame[0],frame[1],r*.21,.16);curve(frame[1],hub,r*.19,.32);continue;}
-      if(w===1){
-        for(const j of [0,1,3]){
-          const end=knot(frame[j].p.clone().lerp(hub.p,.22+rng()*.22),.77);
-          end.p.y-=r*(.25+rng()*.58);curve(frame[j],end,r*.07,.22);
-        }
-        continue;
-      }
-      perimeter.forEach((edge,i)=>{
-        curve(edge,perimeter[(i+1)%perimeter.length],.034*r,.04);
-        curve(hub,edge,.017*r,.04);
-      });
-      bindings();
-      // Incomplete turns of a capture spiral. Endpoints share the radial's
-      // flex and resting sag. The belly of a slack line has more freedom.
-      const loops=4+Math.floor(rng()*3),n=perimeter.length;
-      const onRay=(i:number,u:number)=>{
-        const edge=perimeter[i%n],p=hub.p.clone().lerp(edge.p,u);
-        const bow=4*u*(1-u);p.y-=.017*r*bow;
-        return knot(p,hub.flex*(1-u)+edge.flex*u+.04*bow);
-      };
-      let last=onRay(0,.09);
-      for(let j=1;j<loops*n;j++){
-        const u=.09+.80*j/(loops*n)+.023*Math.sin(j*1.7);
-        const next=onRay(j,u);
-        if(!(u>.56&&j%n>1&&j%n<4)&&rng()>.045)
-          curve(last,next,r*(.019+.053*u),.06+.12*u);
-        last=next;
-      }
-    }
-    const supports=wood.mesh('Split hazel carrying the nursery silk');
-    (supports.material as THREE.MeshStandardMaterial).userData.paintedRim=.16;
-    this.add(supports);
-    const strands=silk.map((layer,i)=>{
-      const geometry=new THREE.BufferGeometry(),positions=new THREE.Float32BufferAttribute(layer.xyz,3);
-      geometry.setAttribute('position',positions);
-      geometry.setAttribute('color',new THREE.Float32BufferAttribute(layer.color,3));
-      const material=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
-      const lines=new THREE.LineSegments(geometry,material);lines.name=['Nursery webs','Approach silk','Torn silk'][i];this.add(lines);
-      const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-      this.animated.push(t=>{
-        if(!material.opacity||reduced?.matches)return;
-        for(let j=0;j<positions.count;j++){
-          const k=j*3,x=layer.xyz[k],y=layer.xyz[k+1],z=layer.xyz[k+2],f=layer.flex[j];
-          const gust=Math.sin(t*1.21-x*.36-z*.22)*.086+Math.sin(t*.61+y*.56)*.031;
-          positions.setXYZ(j,x+gust*f,y+.28*gust*f,z+.83*gust*f);
-        }
-        positions.needsUpdate=true;
-      });
-      return material;
-    });
-    this.nurserySilk={lattice:strands[0],leads:strands[1],remnants:strands[2]};
-    this.setNurserySilk(0);
   }
 }
