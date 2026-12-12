@@ -194,6 +194,14 @@ export function woodedHorizon(art:ArtResources):THREE.Mesh {
         // The first rising slope continues the foot of the valley. Without
         // this return a dark straight seam hangs above the distant floor.
         paint=valleyLight(paint,world,uAir,uDaylight);
+        // At the first bend the crowns 75 m away admit small glimpses
+        // of coppice another 25 m behind. Lose the far wood in the
+        // same blue air as the oaks, keeping the high skyline distinct.
+        vec3 sight=world-cameraPosition;
+        float reach=length(sight);
+        float hollow=1.-smoothstep(.034,.238,sight.y/max(reach,1.));
+        float air=smoothstep(39.,108.,reach)*(.31+.36*hollow)*(1.-uDaylight);
+        paint=mix(paint,uAir,air);
         gl_FragColor=vec4(paint,1.0);
         #include <colorspace_fragment>
       }`
