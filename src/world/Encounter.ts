@@ -1386,7 +1386,16 @@ export class Encounter {
         // radial repulsion forever. Walk the nearer flank to its tangent.
         const cross=dx*oz-dz*ox, radius=o.radius+spec.radius+.35;
         if(dx*ox+dz*oz<.1 && Math.abs(cross)<radius){
-          const side=Math.abs(cross)>.06?Math.sign(cross):(Math.sin(a.phase)>0?1:-1);
+          let side=Math.abs(cross)>.06?Math.sign(cross):(Math.sin(a.phase)>0?1:-1);
+          if(o.height===0){
+            // On the last bend, going round the field side of the flower
+            // takes a melee attacker outside the player's view. Prefer the
+            // inside tangent. Keep the choice stable through camera turns.
+            const x=o.x-this.camera.position.x,z=o.z-this.camera.position.z;
+            const depth=x*Math.sin(this.heading)-z*Math.cos(this.heading);
+            const bank=x*Math.cos(this.heading)+z*Math.sin(this.heading);
+            if(depth>0&&depth<8&&Math.abs(bank)>radius)side=Math.sign(bank);
+          }
           const outward=THREE.MathUtils.clamp((radius+.45-d)*1.6,-.42,1);
           vx=side*oz/d+outward*ox/d;
           vz=-side*ox/d+outward*oz/d;

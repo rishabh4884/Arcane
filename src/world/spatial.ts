@@ -26,6 +26,8 @@ export function terrainHeight(x: number, z: number): number {
 
 /** Axis-independent ray/cylinder intersection, including rays starting inside. */
 export function intersectObstacle(ray: THREE.Ray, obstacle: Obstacle, maxDistance: number): number | null {
+  // A ground-only footprint redirects footsteps but has no solid volume.
+  if(obstacle.height<=0)return null;
   const ox = ray.origin.x - obstacle.x;
   const oz = ray.origin.z - obstacle.z;
   const a = ray.direction.x ** 2 + ray.direction.z ** 2;

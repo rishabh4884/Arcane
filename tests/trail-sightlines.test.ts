@@ -6,6 +6,7 @@ import { landmarkMatrix } from '../src/world/journeyFrame';
 import { ParticleSystem } from '../src/world/particles';
 import { regionFor, Regions } from '../src/world/regions';
 import { banks } from '../src/world/trailRelief';
+import { intersectObstacle, terrainHeight } from '../src/world/spatial';
 import { soilSurface } from '../src/world/woodlandLayout';
 
 // Overlap the walking volumes along the entire tread, including later bends
@@ -40,7 +41,7 @@ function firstObstruction(mesh: THREE.Mesh) {
 }
 
 describe('walking through planted landmarks', () => {
-  it.each(['stile', 'market', 'warcamp', 'bower', 'coils', 'loom', 'antlerhall', 'bellmeadow', 'bellfields'] as const)('keeps the lane through %s clear', piece => {
+  it.each(['stile', 'market', 'warcamp', 'bower', 'coils', 'loom', 'antlerhall', 'bellmeadow', 'bellfields', 'lastflower'] as const)('keeps the lane through %s clear', piece => {
     const stop = LEVELS.find(level => regionFor(level).set === piece)!;
     const particles = new ParticleSystem(1);
     const obstacles: ForestEnvironment['obstacles'] = [];
@@ -57,7 +58,7 @@ describe('walking through planted landmarks', () => {
       });
       expect(meshes).toBeGreaterThan(0);
       if (piece === 'bellfields') expect(site.group.getObjectsByProperty('name', 'Watch bell')).toHaveLength(16);
-      const counts: Partial<Record<typeof piece, number>> = { market:6, warcamp:4, bower:7 };
+      const counts: Partial<Record<typeof piece, number>> = { market:6, warcamp:4, bower:7, lastflower:1 };
       const count = counts[piece];
       if (count) {
         site.setOnTrail(true);
@@ -65,6 +66,11 @@ describe('walking through planted landmarks', () => {
         expect(obstacles).toHaveLength(count);
         for (const foot of obstacles) {
           expect(foot.detour).toBe(true);
+          if(piece==='lastflower'){
+            const from=new THREE.Vector3(foot.x,terrainHeight(foot.x,foot.z)+3,foot.z);
+            const ray=new THREE.Ray(from,new THREE.Vector3(0,-1,0));
+            expect(intersectObstacle(ray,foot,5)).toBeNull();
+          }
           const gap = Math.min(...banks.map(({x,z}) => Math.hypot(x-foot.x,z-foot.z) - foot.radius));
           expect(gap).toBeGreaterThan(1);
         }

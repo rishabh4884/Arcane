@@ -804,6 +804,9 @@ export class Regions {
       }
       case 'lastflower': {
         const f=lastFlower(ground,!!planted);
+        // Leave room for the spread of the leaves and a passing hem.
+        // The delicate stalk should never intercept a cast.
+        footprint(f.group.position.x,f.group.position.z,2,0);
         this.add(f.group);
         this.animated.push(f.update);
         break;

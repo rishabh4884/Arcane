@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { checkpointProgress, encounterMatrix, flowerBank, trailFrame } from '../src/world/journeyFrame.ts';
+import { seededRandom, terrainHeight } from '../src/world/spatial.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LEVELS } from '../src/game/campaign.ts';
 import { Progress } from '../src/game/Progress.ts';
@@ -61,4 +63,32 @@ describe('expanded campaign progression', () => {
       encounter.dispose();
     }
   });
+});
+
+it('brings a Hollow past the last flower on the trail side and back into striking range',()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(64,16/9);
+  const level=LEVELS[39],progress=checkpointProgress(level.id),{x,z,heading}=trailFrame(progress);
+  camera.position.set(x,terrainHeight(x,z)+1.85,z);
+  camera.lookAt(x+Math.sin(heading),camera.position.y,z-Math.cos(heading));
+  camera.updateMatrixWorld();
+  const foot={x:flowerBank.x,z:flowerBank.z,height:0,radius:.84,detour:true};
+  const encounter=new Encounter(scene,camera,[foot],()=>null,{});
+  const random=vi.spyOn(Math,'random').mockImplementation(seededRandom(5451));
+  try{
+    encounter.startLevel({...level,waves:[[{kind:'hollow',count:1}]]},encounterMatrix(progress),heading);
+    for(let i=0;i<160&&!encounter.targets().length;i++)encounter.update(.05,false,false);
+    const p=encounter.targets()[0].figure.group.position;
+    p.set(-5.2,terrainHeight(-5.2,24.2),24.2);
+    let min=Infinity,side=0;
+    for(let i=0;i<440;i++){
+      encounter.update(.05,false,false);
+      const dx=p.x-foot.x,dz=p.z-foot.z;
+      const d=Math.hypot(dx,dz);
+      if(d<min){min=d;side=dx*Math.cos(heading)+dz*Math.sin(heading);}
+      if(Math.hypot(p.x-x,p.z-z)<=3.4)break;
+    }
+    expect(min).toBeGreaterThan(1.3);
+    expect(side).toBeGreaterThan(1);
+    expect(Math.hypot(p.x-x,p.z-z)).toBeLessThanOrEqual(3.4);
+  }finally{random.mockRestore();encounter.dispose();}
 });
