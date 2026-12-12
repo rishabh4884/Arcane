@@ -5,6 +5,7 @@ import { coldFireGlade, lanternWalk } from './deepsLandmarks.ts';
 import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
+import { bellMeadow, crookedStile, antlerWalk } from './roadside.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
 import { heraldPerch, Paint } from './landmarkArt.ts';
@@ -35,13 +36,13 @@ import { glowSprite } from './vfx.ts';
 export type RegionKey = 'edge' | 'fen' | 'deeps' | 'throne' | 'dawn';
 export type SetPiece =
   | 'stile' | 'market' | 'warcamp' | 'bower' | 'chapel' | 'coils' | 'heartwood' | 'firstshade' | 'gallery' | 'lanterns' | 'coldfire'
-  | 'orchard' | 'antlerhall' | 'loom' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
+  | 'orchard' | 'antlerhall' | 'loom' | 'bellmeadow' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
 
 export interface RegionSpec { key: RegionKey; depth: number; set?: SetPiece; seed: number; route?: 'aisle' | 'grove' | 'canopy' }
 
 const SETS: Partial<Record<number, SetPiece>> = {
   5: 'stile', 8: 'market', 9: 'warcamp', 10: 'bower', 15: 'chapel', 19: 'coils', 20: 'heartwood', 22: 'gallery',
-  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 29: 'antlerhall', 30: 'loom', 33: 'bellfields', 35: 'origin', 36: 'lastflower', 39: 'bellfields', 40: 'throne',
+  24: 'lanterns', 25: 'coldfire', 26: 'orchard', 29: 'antlerhall', 30: 'loom', 33: 'bellmeadow', 35: 'origin', 36: 'lastflower', 39: 'bellfields', 40: 'throne',
 };
 const CHAPTER_REGION: Record<number, RegionKey> = { 1: 'edge', 2: 'fen', 3: 'deeps', 4: 'throne' };
 
@@ -249,8 +250,10 @@ export class Regions {
     // The Fenwyrm's shed ribs lie in the side channel, behind the approach to
     // the alder. The central tread winds past this site again on the next bend.
     if (piece === 'coils') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(8, 0, 19));
+    // The two ranks straddle the real trail. The memory keeps its own stage.
+    if (piece === 'antlerhall') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(-11,0,0));
     if (piece==='chapel') this.footings=chapelFootings(matrix);
-    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils'].includes(piece) ? soilSurface : terrainHeight;
+    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','bellmeadow'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground);
     if (DRAWN_LOOK) drawn(this.group);
@@ -644,22 +647,11 @@ export class Regions {
   private set(piece: SetPiece, rng: () => number, ground = terrainHeight): void {
     const wood = std('#4a3826'), cloth = std('#6a3a34', { side: THREE.DoubleSide }), stone = std('#6e6b66', { flat: true });
     switch (piece) {
-      case 'stile': {
-        const parts: THREE.BufferGeometry[] = [];
-        for (let x = -16; x <= 16; x += 2) {
-          if (Math.abs(x) < 3) continue;
-          const z = -20 + Math.sin(x * 0.3) * 1.5, y = ground(x, z);
-          parts.push(tube([[x, y - 0.2, z], [x + 0.05, y + 1.2, z]], [0.07, 0.06], { radial: 6 }));
-          parts.push(tube([[x, y + 0.9, z], [x + 2, ground(x + 2, z) + 0.95, -20 + Math.sin((x + 2) * 0.3) * 1.5]], [0.04, 0.04], { radial: 5 }));
-          parts.push(tube([[x, y + 0.45, z], [x + 2, ground(x + 2, z) + 0.5, -20 + Math.sin((x + 2) * 0.3) * 1.5]], [0.035, 0.035], { radial: 5 }));
-        }
-        const y0 = ground(0, -20);
-        for (const [h, w] of [[0.35, 0.8], [0.7, 0.8]]) parts.push(plain(new THREE.BoxGeometry(w * 2, 0.06, 0.4).translate(0, y0 + h, -20)));
-        this.merged(parts, wood);
+      case 'stile':
+        this.add(crookedStile(ground));
         break;
-      }
       case 'market': {
-        const sites=[[-11,-8,.50],[12,-6,-.62],[-13,-18,.94],[13,-19,-.87],[-6,-27,.20],[7,-28,-.18]];
+        const sites=[[-15.5,-7,.61],[1.4,-5.8,-.82],[-14.2,-17.6,.94],[5.3,-17.8,-.91],[-16.3,-26.3,.68],[3.2,-26.8,-.24]];
         sites.forEach(([x,z,yaw],i)=>{
           const shelter=patchedShelter(x,z,yaw,ground,i);
           this.add(shelter.group);this.animated.push(shelter.update);
@@ -823,21 +815,12 @@ export class Regions {
         this.merged(trees,std('#61503d'));this.merged(relics,std('#a9a08a'));
         break;
       }
-      case 'antlerhall': {
-        const antlers: THREE.BufferGeometry[] = [];
-        for (let i = 0; i < 6; i++) {
-          const z = 6 - i * 7;
-          for (const s of [-1, 1]) {
-            const y=ground(s*9,z), crown=y+5.8+i*.12;
-            const beam:V3[]=[[s*9,y-.14,z],[s*8.68,y+2.3,z+.18],[s*7.3,y+3.95,z-.38],[s*5.92,crown-.68,z-.13],[s*(4.2+.45*Math.sin(i)),crown,z-.48]];
-            antlers.push(tube(beam,[.36,.29,.22,.14,.023],{radial:7,segments:12,wobble:.12}));
-            for(let k=1;k<=3;k++){
-              const [x,b,z0]=beam[k];
-              antlers.push(tube([[x,b,z0],[x+s*.13,b+.54,z0+.25],[x-s*.21,b+1.05+k*.12,z0+.45]], [.09+k*.015,.075,.01],{radial:5,segments:6}));
-            }
-          }
-        }
-        this.merged(antlers, std('#3a3128'));
+      case 'antlerhall':
+        this.add(antlerWalk(ground));
+        break;
+      case 'bellmeadow': {
+        const meadow=bellMeadow(ground,rng);
+        this.add(meadow.group);this.animated.push(meadow.update);
         break;
       }
       case 'bellfields': {

@@ -863,7 +863,7 @@ export class World {
       const localSilk=key==='loom';
       // These story locations share a hillside with later turns of the route.
       // Distance across the valley is not distance walked to the nursery or bone beds.
-      const alongLimit=localSilk?1.5:['orchard','coils','antlerhall','bower','bellfields'].includes(key)?2.65:3.8;
+      const alongLimit=localSilk?1.5:['orchard','coils','antlerhall','bower','bellmeadow','bellfields'].includes(key)?2.65:3.8;
       // The sunken threshold belongs to the terrain. Both arms of the
       // switchback see the same stonework across the water.
       const distance=Math.hypot(centre.x-camera.x,centre.z-camera.z);
