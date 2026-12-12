@@ -154,8 +154,8 @@ export function alderBells(ground:Ground) {
     switchWood(timber,[at(-.063,h-.54),at(.007,h-.26),at(.117,h-.116),at(.31,h-.06)],
       [.005,.017,.018,.004],'#a5845a');
     for(const side of [-1,1]){
-      const heel=at(.32*side,0,.23*side);
-      heel[1]=ground(heel[0],heel[2])-.05;
+      const [hx,,hz]=at(.32*side,0,.23*side);
+      const heel:V3=[hx,ground(hx,hz)-.05,hz];
       switchWood(timber,[at(0,.49),at(.07*side,.14,.05*side),heel],[.07,.11,.019],'#584735');
     }
     const hang=(hook:V3,size:number)=>{
