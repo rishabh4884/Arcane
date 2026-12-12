@@ -723,9 +723,15 @@ export const GRAEL: Design = {
     b.pair(tube([[1.1, 5.1, 0.2], [1.95, 3.3, 0.8], [2.05, 1.35, 1.2]], [0.5, 0.36, 0.3], { radial: 14, wobble: 0.15, seed: 7 }),
       { color: OLD_BARK, shade: OLD_DARK, surface: 'bark', bones: ['shoulderL', 'elbowL', 'wristL', 'chest'] });
     b.pair(ellipsoid([2.05, 0.85, 1.3], [0.32, 0.42, 0.3]), { color: OLD_BARK, shade: OLD_DARK, surface: 'bark', bones: ['handL', 'wristL'] });
-    for (const [dx, dz] of [[-0.2, 0.25], [0, 0.32], [0.2, 0.25], [0.28, -0.05]] as const) {
-      b.pair(tube([[2.05 + dx * 0.6, 0.7, 1.3 + dz * 0.6], [2.05 + dx, 0.35, 1.32 + dz], [2.0 + dx * 1.2, 0.06, 1.35 + dz * 1.3]], [0.12, 0.09, 0.03], { radial: 7, wobble: 0.2 }),
-        { color: OLD_BARK, shade: '#2b2118', surface: 'bark', bones: ['handL'] });
+    const digits = [[-.20,.25],[0,.32],[.20,.25],[.28,-.05]];
+    for (const [i, [dx, dz]] of digits.entries()) {
+      const knuckle: V3 = [2.05 + dx * .6, .7, 1.3 + dz * .6];
+      const joint: V3 = [2.05 + dx, .35, 1.32 + dz];
+      const end: V3 = [2 + dx * 1.2, .06, 1.35 + dz * 1.3];
+      const finger = 'digit' + i, tip = finger + 'Tip';
+      b.pairBone(finger + 'L', 'handL', knuckle, joint).pairBone(tip + 'L', finger + 'L', joint, end);
+      b.pair(tube([knuckle, joint, end], [.12,.09,.03], { radial: 7, wobble: .2 }),
+        { color: OLD_BARK, shade: '#2b2118', surface: 'bark', bones: ['handL',finger+'L',tip+'L'], falloff: 6 });
     }
     // Boulders of moss on the shoulders.
     b.pair(ellipsoid([1.0, 5.35, 0.15], [0.62, 0.38, 0.55], { deform: (d, p) => p.multiplyScalar(1 + Math.sin(d.x * 9 + d.z * 6) * 0.1) }), { color: OLD_MOSS, shade: '#26301a', surface: 'moss', bones: ['chest', 'shoulderL'] });

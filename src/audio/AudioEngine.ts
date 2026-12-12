@@ -499,6 +499,18 @@ export class AudioEngine {
 
   storySound(kind: import('../cutscene/Cutscene.ts').StorySound): void {
     if (!this.ctx) return;
+    if (kind === 'grael-bloom' || kind === 'grael-gift') {
+      // The high partial of the opening flower settles into a lower, nearer
+      // voice on the palm. Leave enough silence for the hand to close.
+      const caught=kind==='grael-gift',pan=caught?.14:-.12;
+      this.noise({filter:'bandpass',freq:caught?1130:460,freqEnd:caught?410:1690,
+        q:1.5,attack:caught?.04:.37,decay:caught?.43:1.2,gain:.035,pan,reverb:.2});
+      for(const [i,freq] of (caught?[293.66,440,587.33]:[440,587.33,880]).entries()){
+        this.tone({type:'sine',freq:freq*(caught?1.01:.984),freqEnd:freq,when:i*(caught?.086:.36),
+          attack:caught?.075:.26,decay:1.67-i*.18,gain:.044/(1+i*.65),pan,reverb:caught?.22:.59});
+      }
+      return;
+    }
     if (kind === 'bell') { this.toll(.55); return; }
     if (kind === 'cord') {
       this.noise({filter:'bandpass',freq:1350,freqEnd:520,q:1.3,attack:.014,decay:.11,gain:.061,pan:-.18,reverb:.13});

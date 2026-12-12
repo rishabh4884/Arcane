@@ -60,8 +60,25 @@ export function actBossDialogue(kind: CreatureKind, index: number, time: number,
     r.rot('head', 0.25 * remembering + 0.4 * considering - 0.29 * resolve, 0.25 * considering, -0.12 * resolve);
     r.pos('hips', 0, -0.17 * considering + 0.2 * resolve, 0);
   } else if (kind === 'grael') {
-    r.rot('spine', 0.21 * remembering + 0.28 * considering).rot('head', 0.32 * considering - 0.19 * resolve);
-    r.rot('shoulderL', -0.47 * considering).rot('elbowL', -0.63 * considering);
+    const release = index < 1 ? 0 : index === 1 ? smooth(.47,.90,time) : 1;
+    const lean = 1 - release;
+    const offer = index === 2 ? smooth(.12,.59,time) : 0;
+    r.pos('hips', .22*lean, -.40*lean, .10*lean)
+      .rot('spine', .18*lean, .12*lean-.13*offer, -.09*lean)
+      .rot('chest', .09*lean-.08*offer, .12*lean, -.07*lean)
+      .rot('neck', .12*lean-.06*offer, .20*lean)
+      .rot('head', .11*lean-.09*resolve, .20*lean, -.09*remembering)
+      .rot('thighL', -.20*lean).rot('kneeL', .32*lean)
+      .rot('shoulderR', -.21*considering-1.10*offer, -.21*offer, -.15*offer)
+      .rot('elbowR', -.28*considering-.61*offer)
+      .rot('wristR', -.48*offer, -.77*offer)
+      .rot('wristL', -.70*lean, 0, -.12*lean);
+    for (let i=0;i<4;i++) {
+      const unfurl = index===2 ? smooth(.36+.06*i,.65+.06*i,time) : 0;
+      r.rot('digit'+i+'R', .19*offer-.30*unfurl,0,(i-1.5)*.055*unfurl)
+        .rot('digit'+i+'TipR', .26*offer-.41*unfurl)
+        .rot('digit'+i+'L', -.21*lean+.14*considering);
+    }
   } else if (kind === 'herald') {
     r.rot('head', 0.19 * remembering - 0.22 * considering).rot('shoulderR', -0.37 * remembering);
     r.rot('shoulderL', -0.91 * resolve).rot('elbowL', -0.37 * resolve);

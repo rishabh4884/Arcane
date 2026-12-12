@@ -22,7 +22,7 @@ const SKIP_ALL = typeof location !== 'undefined' && ((p) => p.has('nocutscenes')
 
 export type V3 = readonly [number, number, number];
 export interface Line { at: number; until: number; text: string; speaker?: string; kind?: 'whisper' | 'voice' | 'caption' }
-export type StorySound = 'vision' | 'bell' | 'cord' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat';
+export type StorySound = 'vision' | 'bell' | 'cord' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat' | 'grael-bloom' | 'grael-gift';
 export interface CameraKey { t: number; p: V3; l: V3; fov?: number; ease?: 'inOut' | 'linear' | 'out' | 'in' | 'cut' }
 export interface Script {
   id: string;
@@ -76,6 +76,16 @@ export class Shot {
 
   ground(x: number, z: number): number { return this.stage.field?.ground(x,z) ?? terrainHeight(x,z); }
   at(x: number, z: number, lift = 0): THREE.Vector3 { return new THREE.Vector3(x, this.ground(x,z) + lift, z); }
+
+  /** A prop contact in the coordinate system used by the actors in this shot. */
+  landmark(name:string):THREE.Vector3|undefined {
+    if(this.stage.field)return this.stage.field.landmark?.(name);
+    let mark:THREE.Vector3|undefined;
+    this.stage.scene.traverseVisible(node=>{
+      if(!mark && node.name===name)mark=node.getWorldPosition(new THREE.Vector3());
+    });
+    return mark;
+  }
 
   /** Place a character on the ground (or hovering) facing `yaw`. */
   actor(key: string, design: Design, x: number, z: number, yaw = 0, hover = 0, seed = Math.random()): Character {

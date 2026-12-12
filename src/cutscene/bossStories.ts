@@ -1,5 +1,6 @@
 import { heraldStar } from '../world/render/HeraldStars.ts';
 import { heraldSeatHeight, sitOnAlder } from '../world/characters/heraldSeat.ts';
+import { firstShadeFrame, firstShadePoint } from '../world/heartwood.ts';
 import {patchedShelter} from '../world/goblinCamp.ts';
 import type { Character } from '../world/rig/Character.ts';
 import * as THREE from 'three';
@@ -11,7 +12,7 @@ import { KINDLER_HANDS, lanternFlower, WARDEN } from './cast.ts';
 import type { Script, Shot, V3 } from './Cutscene.ts';
 
 import { BRAMBLE_GOBLIN } from '../world/characters/spirits.ts';
-import { plantHand } from './reach.ts';
+import { placeLimb, plantHand } from './reach.ts';
 import { waterSerpent } from '../world/fx/tidecaller.ts';
 
 const G = (x: number, y: number, z: number): V3 => [x, terrainHeight(x, z) + y, z];
@@ -108,86 +109,206 @@ const palmUp = (() => {
 const graelGift: Script = {
   id: 'grael-gift', fallenAt:[0,-11], region: 'heartwood', mood: 'fen', duration: 17,
   camera: [
-    { t: 0, p: G(3, 2.1, -1), l: G(0, 2.9, -11), fov: 58 },
-    { t: 6.5, p: G(1.8, 1.55, -1.7), l: G(0, 1.03, -10), fov: 55 },
-    { t: 17, p: G(1.8, 1.55, -1.7), l: G(0, 1.03, -10), fov: 55 },
+    { t: 0, p: G(-1.15, 3.45, -.14), l: G(-.88, 1.35, -10.6), fov: 53 },
+    { t: 6.8, p: G(-2.0, 2.02, -1.92), l: G(-1.35, 1.08, -9.18), fov: 48 },
+    { t: 12.35, p: G(-2.19, 1.89, -2.18), l: G(-1.35, .76, -8.52), fov: 46 },
+    { t: 17, p: G(-2.19, 1.89, -2.18), l: G(-1.35, .83, -8.65), fov: 46 },
   ],
   lines: [
-    { at: 1.8, until: 6.6, text: 'The ground moves under his hand. In the little hollow where his fingers rested, a green shoot pushes through.', kind: 'caption' },
-    { at: 13, until: 16.8, text: 'You wait for the petals to wilt. They go soft as wax instead, and the warmth stays under your skin.', kind: 'caption' },
+    { at: 2.1, until: 6.5, text: 'One last time, the hillside answers him.', kind: 'caption' },
+    { at: 13.8, until: 16.85, text: 'The petals melt. The warmth stays.', kind: 'caption' },
   ],
+  sounds: [{ at: .62, kind: 'bone-creak' }, { at: 7.34, kind: 'grael-bloom' }, { at: 12.25, kind: 'grael-gift' }],
   build(s) {
     s.actor('grael', GRAEL, 0, -11, 0, 0, 0.4);
+    s.actors.get('grael')!.input.continuous = true;
     stageHands(s);
-    const garden = Array.from({ length: 25 }, (_, i) => {
-      const flower = lanternFlower(i === 0 ? 0.37 : 0.3 + (i % 5) * 0.14);
-      const r = 1 + i / 6;
-      flower.group.position.copy(s.at(Math.sin(i * 2.4) * r, -9.5 + Math.cos(i * 2.4) * r));
-      s.add(flower.group);
-      return flower;
-    });
-    blooms.set(s, { garden, from: garden[0].blossom.position.clone(), honey: s.lumen('#ffca68', 0.095) });
+    const garden = lastRoots(s);
+    blooms.set(s, { ...garden, from: garden.buds[0].flower.blossom.position.clone(), honey: s.lumen('#ffca68', 0.095) });
   },
   tick(s, t) {
-    const { garden, from, honey } = blooms.get(s)!;
-    s.act('grael', 'dead', 0.28 + smooth(0, 5, t) * 0.62);
-    s.get('grael').lift.rotation.z = 1.26;
-    s.get('grael').overrides.dissolve = 0;
+    const { buds, roots, from, honey } = blooms.get(s)!;
+    const grael=s.get('grael');
+    const spent=smooth(.4,2.65,t);
+    s.look('grael',s.at(-1.28,-7.69,.35));
+    s.act('grael','dead',.1);
+    grael.overrides.dissolve=0;
+    grael.overrides.eyes=(1-spent)*(.68+.36*bump(0,1.9,t));
+    s.actors.get('grael')!.input.extra=({rig})=>{
+      rig.rot('spine',.11,.08,.06).rot('chest',.08,.19,.025)
+        .rot('head',-.32+.12*spent,-.39,.14*spent).rot('beard',-.1,0,-1.11)
+        .rot('wristL',-.21,.26,-.12).rot('wristR',-.17,-.16,.22);
+      for(let i=0;i<4;i++) {
+        const release=smooth(.32+i*.115,1.51+i*.18,t);
+        rig.rot('digit'+i+'L',.48-.58*release,0,.04*(i-1))
+          .rot('digit'+i+'TipL',.43-.48*release).rot('digit'+i+'R',.16);
+      }
+    };
+    // The struck shoulder takes the weight. The knees fold under it on the
+    // slope, then the top hand uncurls where the first living root will appear.
+    s.afterEntrance=()=>{
+      const u=s.entrance;
+      const limb=(side:'L'|'R',x:number,z:number,px:number,pz:number)=>{
+        const b=grael.bones;
+        placeLimb(b['thigh'+side],b['knee'+side],b['ankle'+side],s.at(x,z,.29),
+          s.at(px,pz,.66),smooth(.28,.95,u),new THREE.Vector3());
+      };
+      limb('R',1.70,-11.68,.68,-10.97);
+      limb('L',1.47,-10.85,1.08,-9.63);
+      plantHand(grael,'R',s.at(-3.56,-7.96,.32),s.at(-4.16,-9.6,.61),smooth(.22,.71,u),new THREE.Vector3(0,-.35,.13),true);
+      plantHand(grael,'L',s.at(-1.28,-7.69,.22),s.at(.36,-9.85,.68),smooth(.36,.98,u),new THREE.Vector3(0,-.42,.19),true);
+    };
     s.act('hands', 'strike', smooth(7, 11, t));
     s.get('hands').group.position.set(0,0,0);
     s.actors.get('hands')!.input.continuous=true;
     s.actors.get('hands')!.input.extra = ({ rig }) => {
       const catchWeight = bump(11.8, 13.2, t);
-      rig.pos('elbowL', 0,-0.34,0).rot('elbowR',-.20,.69,-.15)
+      rig.pos('elbowL', 0,-.67,0).rot('elbowR',-.20,.69,-.15)
         .rot('wristR',-.68+.21*catchWeight,1.47,-.16).pos('elbowR',-.12,.045,.03);
       ['p', 'r', 'm', 'i'].forEach((finger, i) => {
         const curl = smooth(12.5 + i * 0.16, 14.3 + i * 0.16, t);
-        rig.rot(finger + '1R', curl * 1.1).rot(finger + '2R', curl * 1.3).rot(finger + '3R', curl * 0.76);
+        const cup=(.13-.025*i)*(1-curl)*smooth(8.8,11.2,t);
+        rig.rot(finger + '1R', curl * 1.1+cup*.42).rot(finger + '2R', curl * 1.3+cup)
+          .rot(finger + '3R', curl * .76+cup*.37);
       });
-      rig.rot('t1R', 0.52 * smooth(13.2, 15, t)).rot('t2R', 0.66 * smooth(13.6, 15.1, t));
+      const oppose=smooth(12.56,14.16,t), tuck=smooth(13.21,14.95,t), tip=smooth(13.54,15.12,t);
+      rig.rot('t1R',.33*oppose,-.18*oppose,.17*oppose)
+        .rot('t2R',-.27*tuck,-.60*tuck,.90*tuck)
+        .rot('t3R',-.21*tip,-.39*tip,.62*tip);
     };
     s.afterPose=()=>{
-      const hands=s.get('hands'), pad=new THREE.Vector3(.005,.035,.033);
+      grael.lift.rotation.z=1.415+.04*spent;
+      grael.lift.position.set(2.27,s.ground(-2.13,-10.65)-grael.group.position.y+.89-.095*spent,0);
+      grael.group.updateMatrixWorld(true);
+      const hands=s.get('hands'), pad=new THREE.Vector3(.006,.036,.041);
       const raised=smooth(7.2,11.6,t), catchWeight=bump(12.05,13.0,t);
       const wrist=hands.bones.wristR, forearm=hands.bones.elbowR;
       const desired=s.camera.getWorldQuaternion(new THREE.Quaternion()).multiply(palmUp);
-      const turn=desired.clone().multiply(wrist.getWorldQuaternion(new THREE.Quaternion()).invert());
-      const axis=wrist.getWorldPosition(new THREE.Vector3()).sub(forearm.getWorldPosition(new THREE.Vector3())).normalize();
-      const twist=2*Math.atan2(turn.x*axis.x+turn.y*axis.y+turn.z*axis.z,turn.w);
-      axis.applyQuaternion(forearm.getWorldQuaternion(new THREE.Quaternion()).invert());
-      forearm.rotateOnAxis(axis,.52*raised*Math.atan2(Math.sin(twist),Math.cos(twist)));
+      // The inside of the wrist gives under the flower's weight. The
+      // thumb returns towards the throat before the last fingertip closes.
+      desired.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        -.14*catchWeight+.22*smooth(13.3,15.2,t),
+        .16*bump(10.1,12.2,t)-.14*smooth(12.8,15.1,t),
+        -.22*bump(8.6,11.7,t)+.10*catchWeight,
+      )));
+      // Supination belongs to the forearm. Carry the palm on its long
+      // axis, leaving just the yielding bend to the wrist and heel.
+      const carry=forearm.parent!.getWorldQuaternion(new THREE.Quaternion()).invert()
+        .multiply(desired).multiply(new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(-.21-.10*catchWeight,.06,.19-.11*smooth(13.3,15.2,t))));
+      forearm.quaternion.slerp(carry,smooth(7.2,10.0,t));
       const local=forearm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(desired);
       wrist.quaternion.slerp(local,raised);
-      const inFrame=new THREE.Vector3(.085,-.45+.39*raised-.012*catchWeight,-.53-.015*raised);
+      const lower=smooth(15.25,17,t);
+      const inFrame=new THREE.Vector3(.092+.038*lower,-.47+.424*raised-.016*catchWeight-.45*lower,-.54-.015*raised);
       const actual=s.camera.worldToLocal(hands.bones.handR.localToWorld(pad.clone()));
       hands.group.position.add(inFrame.sub(actual));
+      hands.group.visible=raised>0 && lower<1;
       const to=hands.bones.handR.localToWorld(pad);
-      const take=smooth(7,12.2,t), melt=smooth(12.7,14.65,t);
-      garden.forEach((flower, i) => {
-        const open = smooth(1 + i * 0.15, 3.4 + i * 0.15, t);
-        flower.set(open, open * (1 - smooth(13, 17, t)) * 0.8, t);
+      const take=smooth(7,11.72,t), melt=smooth(12.7,14.65,t);
+      roots.forEach(({mesh,delay})=>{
+        const rows=Math.floor(64*smooth(delay,delay+3.15,t));
+        mesh.geometry.setDrawRange(0,rows*8*6);
+        mesh.visible=rows>0;
       });
-      const {group:stem,blossom}=garden[0];
-      const size=1-.71*smooth(7.6,11.9,t);
-      const place=stem.localToWorld(from.clone()).lerp(to,take);
-      place.y+=1.14*Math.sin(Math.PI*take);
-      place.x+=.26*Math.sin(TAU*take)*Math.sin(Math.PI*take);
-      // The stem stays rooted. The bloom rolls its open throat toward us in flight.
-      // At contact its lower petals come to rest on the palm before losing their shape.
-      blossom.rotation.x+=2.45*take;
-      blossom.rotation.z=-.51*Math.sin(Math.PI*take)+.22*take;
+      buds.forEach(({flower,delay},i)=>{
+        const rise=smooth(delay,delay+1.06,t), open=smooth(delay+.52,delay+2.43,t);
+        const growth=(.001+.999*rise)*(1-.997*smooth(14.8+i*.09,16.95,t));
+        flower.group.scale.setScalar(growth);
+        flower.group.visible=rise>0 && growth>.005;
+        // The gift wraps its petals around the light as it turns over.
+        // It opens into a shallow cup just before the palm reaches it.
+        const curl=i===0?.32*bump(7.3,11.9,t):0;
+        flower.set(open-curl,open*(1-smooth(13,16,t))*.88,t,i===0?smooth(9.1,11.98,t):0);
+      });
+      const {group:stem,blossom}=buds[0].flower;
+      const size=1-.785*smooth(7.6,11.9,t);
+      // The lift is wide in the distance, but becomes a short roll
+      // above the fingers. A constant metre-high arc exits the framing
+      // near the player, just as the blossom should begin to settle.
+      const place=s.camera.worldToLocal(stem.localToWorld(from.clone()).lerp(to,take));
+      const lift=Math.sin(Math.PI*take)*1.14*Math.tanh(-.191*place.z/1.14);
+      // Clear the fingertips before dropping onto the palm. Approaching
+      // the hand on a straight line puts the calyx behind the knuckles.
+      const hover=smooth(9.64,11.50,t)*(1-smooth(11.46,12.29,t));
+      place.y+=lift+.142*hover;
+      place.x+=.023*hover;
+      place.x+=lift*.32*Math.sin(TAU*take);
+      s.camera.localToWorld(place);
+      // The stem stays rooted. Carry the calyx to the palm, not the
+      // pollen at the opening of the bell. Its local -Y is the throat.
+      const face=stem.getWorldQuaternion(new THREE.Quaternion()).invert()
+        .multiply(s.camera.getWorldQuaternion(new THREE.Quaternion()))
+        .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.1+.09*catchWeight,.14,.24)));
+      blossom.rotation.set(blossom.rotation.x,0,0);
+      blossom.quaternion.slerp(face,smooth(7.65,11.96,t));
+      blossom.rotateY(.78*Math.sin(take*Math.PI)+.18*take);
+      blossom.rotateZ(-.44*Math.sin(Math.PI*take));
       blossom.scale.set(size*(1+.24*melt)*(1-melt),size*(1-melt)**2,size*(1-melt));
-      const throat=new THREE.Vector3(0,-.075,0).multiply(blossom.scale).applyQuaternion(blossom.quaternion);
-      blossom.position.copy(stem.worldToLocal(place.clone())).addScaledVector(throat,-take);
+      blossom.position.copy(stem.worldToLocal(place.clone()));
       blossom.visible=melt<1;
-      honey.place(to);
-      honey.sprite.material.opacity=bump(12.7,16,t)*.62;
-      s.stage.illuminate(0,place,luminance,bump(2,16.8,t)*1.7,5);
+      const warmth=bump(12.35,15.68,t);
+      honey.sprite.material.opacity=warmth*.69;
+      honey.trail.opacity=warmth*.29;
+      if(warmth>0) honey.place(to);
+      s.stage.illuminate(0,place,luminance,smooth(2,5.8,t)*(1-smooth(13.3,16.6,t))*(1.68-.99*take),3.8-2.8*take);
 
     };
   },
 };
-const blooms = new WeakMap<Shot, { garden: Array<ReturnType<typeof lanternFlower>>; from: THREE.Vector3; honey: ReturnType<Shot['lumen']> }>();
+const blooms = new WeakMap<Shot, ReturnType<typeof lastRoots> & { from: THREE.Vector3; honey: ReturnType<Shot['lumen']> }>();
+
+/** A root finds the fold in the bank. The flowers follow the moving tip,
+ * carried at the surface of the same wood even on a sloping battlefield. */
+function lastRoots(s:Shot) {
+  const buds:Array<{flower:ReturnType<typeof lanternFlower>;delay:number}>=[];
+  const roots:Array<{mesh:THREE.Mesh;delay:number}>=[];
+  function grow(delay:number,points:[number,number][],sprouts:[number,number][]) {
+    const line=new THREE.CatmullRomCurve3(points.map(([x,z])=>s.at(x,z)));
+    const place=(u:number)=>{
+      const p=line.getPointAt(u);
+      p.y=s.ground(p.x,p.z)+.026+.052*Math.sin(u*12+delay);
+      return p;
+    };
+    const spine=new THREE.CatmullRomCurve3(Array.from({length:65},(_,i)=>place(i/64)));
+    const shape=new THREE.TubeGeometry(spine,64,1,8,false);
+    const pos=shape.getAttribute('position'), color=new THREE.Color(), paint:number[]=[];
+    const edge=new THREE.Color('#b89958'), stem=new THREE.Color('#614635'), low=new THREE.Color('#342b29');
+    for(let i=0;i<=64;i++){
+      const u=i/64, p=spine.getPointAt(u), radius=.165*(1-u)**.83+.004;
+      for(let j=0;j<=8;j++){
+        const k=9*i+j, dir=new THREE.Vector3().fromBufferAttribute(pos,k).sub(p);
+        const rib=.5+.5*Math.cos(j*Math.PI/2+u*6+delay);
+        const v=p.clone().addScaledVector(dir,radius*(.92+.22*rib));
+        pos.setXYZ(k,v.x,v.y,v.z);
+        color.copy(low).lerp(stem,.58+.39*dir.y).lerp(edge,.42*rib* Math.max(0,dir.y));
+        paint.push(color.r,color.g,color.b);
+      }
+    }
+    shape.setAttribute('color',new THREE.Float32BufferAttribute(paint,3));
+    shape.computeVertexNormals();
+    const mesh=new THREE.Mesh(shape,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
+    mesh.name='Grael · root runner';
+    mesh.castShadow=mesh.receiveShadow=true;
+    s.add(mesh);
+    roots.push({mesh,delay});
+    for(const [u,height] of sprouts){
+      const flower=lanternFlower(height);
+      flower.group.position.copy(place(u));
+      flower.group.position.y=Math.max(flower.group.position.y,s.ground(flower.group.position.x,flower.group.position.z));
+      if(buds.length)flower.group.rotation.y=u*13+delay*4;
+      buds.push({flower,delay:delay+u*3.15});
+      s.add(flower.group);
+    }
+  }
+  grow(.44,[[-1.37,-7.95],[-1.02,-7.31],[-.39,-7.03],[.56,-7.18],[1.28,-6.69],[2.31,-6.39]],
+    [[.26,.71],[.37,.34],[.71,.49],[.78,.27],[.85,.39]]);
+  grow(.88,[[-3.63,-8.53],[-3.66,-7.6],[-4.10,-7.30],[-4.67,-7.51],[-5.29,-7.15]],
+    [[.31,.36],[.52,.52],[.80,.29]]);
+  grow(1.33,[[-.55,-7.15],[-.98,-6.54],[-1.89,-6.23],[-2.32,-5.63],[-2.06,-5.31]],
+    [[.33,.29],[.66,.34],[.74,.22]]);
+  return {buds,roots};
+}
 
 const stagFall: Script = {
   id: 'stag-fall', bodyYaw:.44, fallenAt:[0,-9], region: 'antlerhall', mood: 'deeps', duration: 14,
@@ -635,25 +756,79 @@ const widowMemory: Script = {
   },
 };
 
+const shadeScale = new THREE.Vector3().setFromMatrixScale(firstShadeFrame).x;
+const shadeYaw = Math.atan2(firstShadeFrame.elements[8],firstShadeFrame.elements[10]);
+const shadeCamera = (x:number,y:number,z:number):V3 => firstShadePoint(x,y,z).toArray();
+function shadeOffset(x:number,y:number,z:number):THREE.Vector3 {
+  const offset=new THREE.Vector3(x,y,z);
+  return offset.transformDirection(firstShadeFrame).multiplyScalar(Math.hypot(x,y,z)*shadeScale);
+}
+const firstShade = new WeakMap<Shot,{
+  saddle: THREE.Vector3; missing: THREE.Vector3; fork: THREE.Vector3; feet: THREE.Vector3[];
+}>();
+
 const graelMemory: Script = {
-  id: 'grael-memory', region: 'heartwood', mood: 'fen', memory: true, duration: 12,
-  camera: [{ t: 0, p: G(-5.2, 1.9, 1), l: G(0, 4.1, -12), fov: 58 }, { t: 12, p: G(-3.2, 1.4, -3), l: G(0, 2.9, -11), fov: 58 }],
-  lines: [{ at: 4, until: 9.5, text: 'The first tree to fall was the one he planted for shade.', kind: 'caption' }],
+  id: 'grael-memory', region: 'firstshade', mood: 'fen', memory: true, duration: 14,
+  camera: [
+    { t: 0, p: shadeCamera(-7.5,3.3,1.6), l: shadeCamera(-.42,3.42,-9.96), fov: 50 },
+    { t: 4.65, p: shadeCamera(-6.15,3.18,-.15), l: shadeCamera(.45,3.04,-9.85), fov: 47 },
+    { t: 8.9, p: shadeCamera(-4.7,3.24,-2.64), l: shadeCamera(.34,2.66,-9.96), fov: 44 },
+    { t: 14, p: shadeCamera(-4.5,3.12,-2.68), l: shadeCamera(.29,2.46,-9.99), fov: 44 },
+  ],
+  lines: [
+    { at: 1.8, until: 5.8, text: 'This was the first one he planted for shade.', kind: 'caption' },
+    { at: 9.7, until: 13.3, text: 'For a long time he still came to sit here.', kind: 'caption' },
+  ],
+  sounds: [{ at: 7.45, kind: 'bone-creak' }],
   build(s) {
-    s.actor('grael', GRAEL, 1.2, -12, -0.57, 0, 0.5);
-    for (let i = 0; i < 5; i++) {
-      const fallen = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.65, 6.5 - i * 0.48, 12), new THREE.MeshStandardMaterial({ color: i % 2 ? '#44372f' : '#4d4638', roughness: 1 }));
-      fallen.position.copy(s.at(-3 + i * 1.3, -7 - i * 1.5, 0.55));
-      fallen.rotation.set(0.92 - i * 0.19, i * 0.9, Math.PI * 0.46);
-      s.add(fallen);
-    }
+    const seat=firstShadePoint(2.27,0,-8.65);
+    const figure=s.actor('grael',GRAEL,seat.x,seat.z,shadeYaw-1.20,0,.5);
+    figure.group.scale.setScalar(shadeScale);
+    s.actors.get('grael')!.input.continuous=true;
+    const saddle=s.landmark('Stone saddle')??firstShadePoint(-.10,1.04,-10.46);
+    const feet=['L','R'].map(side=>{
+      const foot=figure.bones['ankle'+side].getWorldPosition(new THREE.Vector3());
+      foot.y=s.ground(foot.x,foot.z)+.26*shadeScale;
+      return foot;
+    });
+    firstShade.set(s,{saddle,missing:s.landmark('Missing bough')??saddle.clone().add(shadeOffset(0,.72,0)),
+      fork:s.landmark('Lost limb contact')??firstShadePoint(-.61,1.62,-11.08),feet});
   },
   tick(s, t) {
-    const grief = smooth(1, 6, t);
+    const {saddle,missing,fork,feet}=firstShade.get(s)!;
+    const kneel=smooth(.8,4.65,t), feel=smooth(2.4,5.74,t), lower=smooth(7.24,8.85,t);
+    const reach=missing.clone().lerp(saddle,lower);
+    reach.add(shadeOffset(.20*bump(5.6,7.7,t)-.06*smooth(9,10.5,t),0,.06));
+    const settle=smooth(8.75,10.05,t);
+    const figure=s.get('grael');
     s.act('grael', 'idle');
-    s.actors.get('grael')!.input.extra = (a) => a.rig.rot('spine', 0.34 * grief).rot('head', 0.53 * grief)
-      .rot('shoulderL', -0.8 * grief).rot('elbowL', -0.35 * grief).pos('hips', 0, -0.54 * grief, 0);
-    s.look('grael', s.at(-1, -8, 0.4));
+    s.look('grael',fork.clone().lerp(reach,smooth(1.4,3.2,t)));
+    s.actors.get('grael')!.input.extra=({rig})=>{
+      rig.pos('hips',.23*kneel,-.76*kneel,-.23*kneel)
+        .rot('hips',-.10*kneel,.13*kneel,.075*kneel)
+        .rot('spine',.24*kneel+.08*settle,-.19*feel,.10*feel)
+        .rot('chest',.13*kneel+.11*settle,-.10*feel,.08*settle)
+        .rot('neck',.12*feel+.13*settle,-.10*feel).rot('head',.10*feel+.17*settle,-.16*feel,.07*settle)
+        .rot('wristR',-.69*feel-.27*lower,0,-.11*feel).rot('wristL',-.25*kneel)
+        .rot('beard',-.23*kneel-.20*settle);
+      for(let i=0;i<4;i++){
+        const cup=smooth(4.9+i*.15,5.95+i*.14,t)*(1-smooth(7.66+i*.10,8.91+i*.12,t));
+        rig.rot('digit'+i+'R',.68*cup-.12*settle,0,(i-1.3)*.06*feel)
+          .rot('digit'+i+'TipR',.72*cup-.26*settle)
+          .rot('digit'+i+'L',-.15*kneel);
+      }
+    };
+    s.afterPose=()=>{
+      // His heels stay on their marks while the hips lower. The left knuckles
+      // already bear his weight before the right fingertips feel for the bough.
+      for (const [i,side] of (['L','R'] as const).entries()){
+        const thigh=figure.bones['thigh'+side], knee=figure.bones['knee'+side];
+        placeLimb(thigh,knee,figure.bones['ankle'+side],feet[i],
+          feet[i].clone().add(shadeOffset(-.96,.65,i?-.32:.18)),kneel,new THREE.Vector3());
+      }
+      plantHand(figure,'L',firstShadePoint(1.69,.06,-6.70),firstShadePoint(2.65,1.91,-6.42),kneel,new THREE.Vector3(0,-.59,.25));
+      plantHand(figure,'R',reach,firstShadePoint(.10,2.32,-8.87),feel,new THREE.Vector3(0,-.57,.21));
+    };
   },
 };
 

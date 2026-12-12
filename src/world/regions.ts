@@ -1,5 +1,6 @@
 import { cookyard, patchedShelter } from './goblinCamp.ts';
 import { soilSurface } from './woodlandLayout.ts';
+import { firstShadeFrame, firstShadeTree } from './heartwood.ts';
 import { coldFireGlade, lanternWalk } from './deepsLandmarks.ts';
 import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
@@ -31,7 +32,7 @@ import { glowSprite } from './vfx.ts';
 
 export type RegionKey = 'edge' | 'fen' | 'deeps' | 'throne' | 'dawn';
 export type SetPiece =
-  | 'stile' | 'market' | 'warcamp' | 'bower' | 'chapel' | 'coils' | 'heartwood' | 'gallery' | 'lanterns' | 'coldfire'
+  | 'stile' | 'market' | 'warcamp' | 'bower' | 'chapel' | 'coils' | 'heartwood' | 'firstshade' | 'gallery' | 'lanterns' | 'coldfire'
   | 'orchard' | 'antlerhall' | 'loom' | 'bellfields' | 'origin' | 'lastflower' | 'throne';
 
 export interface RegionSpec { key: RegionKey; depth: number; set?: SetPiece; seed: number; route?: 'aisle' | 'grove' | 'canopy' }
@@ -57,6 +58,7 @@ export function namedRegion(name: string): RegionSpec {
   const sets: Record<string, RegionSpec> = {
     edge: { key: 'edge', depth: 0.2, seed: 11 }, bower: { key: 'edge', depth: 0.9, set: 'bower', seed: 10 },
     fen: { key: 'fen', depth: 0.4, seed: 14 }, heartwood: { key: 'fen', depth: 1, set: 'heartwood', seed: 20 },
+    firstshade: { key: 'fen', depth: 1, set: 'firstshade', seed: 22 },
     deeps: { key: 'deeps', depth: 0.3, seed: 21 }, loom: { key: 'deeps', depth: 1, set: 'loom', seed: 30 },
     origin: { key: 'throne', depth: 0.4, set: 'origin', seed: 35 }, throne: { key: 'throne', depth: 1, set: 'throne', seed: 40 },
     dawn: { key: 'dawn', depth: 0, seed: 41 },
@@ -82,6 +84,11 @@ export const REGION_MOOD: Record<RegionKey, Mood> = { edge: 'edge', fen: 'fen', 
 /* ─────────────────────────────── helpers ─────────────────────────────── */
 
 const CENTRE = new THREE.Vector3(0, 0, -12);
+
+function groundInFrame(matrix: THREE.Matrix4, surface: typeof terrainHeight) {
+  const m = matrix.elements;
+  return (x: number, z: number) => (surface(m[0]*x + m[8]*z + m[12], m[2]*x + m[10]*z + m[14]) - m[13]) / m[5];
+}
 
 /** Keep only position and normal so different builders can be merged into one draw. */
 function plain(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -226,9 +233,11 @@ export class Regions {
   placeLandmark(piece:SetPiece, seed:number, matrix:THREE.Matrix4):void {
     // Props are authored in clearing coordinates. Sample the terrain under
     // each final footprint, including the scale of pocket-sized landmarks.
-    const m=matrix.elements;
-    const surface=PAINTED_WORLD && (piece==='lanterns'||piece==='coldfire') ? soilSurface : terrainHeight;
-    const ground=(x:number,z:number)=>(surface(m[0]*x+m[8]*z+m[12],m[2]*x+m[10]*z+m[14])-m[13])/m[5];
+    // The Fenwyrm's shed ribs lie in the side channel, behind the approach to
+    // the alder. The central tread winds past this site again on the next bend.
+    if (piece === 'coils') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(8, 0, 19));
+    const surface = PAINTED_WORLD && ['lanterns','coldfire','heartwood','coils'].includes(piece) ? soilSurface : terrainHeight;
+    const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground);
     if (DRAWN_LOOK) drawn(this.group);
     this.group.applyMatrix4(matrix);
@@ -748,27 +757,14 @@ export class Regions {
         this.merged(joints,std('#817a69'));this.merged(ribs,std('#a19981'));this.merged(silt,std('#555b46'));
         break;
       }
+      case 'firstshade':
       case 'heartwood': {
-        const roots: THREE.BufferGeometry[] = [];
-        for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * Math.PI * 2, r0 = 4, r1 = 16 + rng() * 6;
-          const p0: V3 = [Math.cos(a) * r0, ground(Math.cos(a) * r0, -20 + Math.sin(a) * r0) - 0.5, -20 + Math.sin(a) * r0];
-          // The front roots spread across the soil beneath Grael and the player's palm.
-          // Farther back, lifted knees still break the skyline around the old heart.
-          const px=Math.cos(a)*(r0+r1)*0.5, pz=-20+Math.sin(a)*(r0+r1)*0.5;
-          const height = Math.sin(a)>0 ? 0.08+rng()*0.23 : 0.9+rng()*1.4;
-          const p1: V3 = [px,ground(px,pz)+height,pz];
-          const ex=Math.cos(a)*r1+Math.sin(a)*1.3, ez=-20+Math.sin(a)*r1;
-          const p2: V3 = [ex,ground(ex,ez)-0.25,ez];
-          roots.push(rough(tube([p0,p1,p2], [0.87,0.49,0.09], { radial: 12, segments: 24 }), 0.06, 1.2, 0.4));
-          const tx=ex+Math.sin(a)*2.3,tz=ez-Math.cos(a)*2.3;
-          roots.push(tube([p1,[(px+tx)*0.5,ground((px+tx)*0.5,(pz+tz)*0.5)+0.09,(pz+tz)*0.5],[tx,ground(tx,tz)-0.18,tz]], [0.24,0.13,0.02],{radial:8}));
-        }
-        this.merged(roots, std('#3a2c20'));
-        const heart = glowSprite('#ffd27a', 7, undefined, 0.45);
-        heart.position.set(0, ground(0, -20) + 0.6, -20);
-        this.add(heart);
-        this.animated.push((t) => { heart.material.opacity = 0.35 + Math.sin(t * 1.4) * 0.1; });
+        const memory = piece === 'firstshade';
+        const soil = memory ? groundInFrame(firstShadeFrame, PAINTED_WORLD ? soilSurface : terrainHeight) : ground;
+        const alder = firstShadeTree(soil, -4.7, -10.8, .33, 1.23);
+        if (memory) alder.group.applyMatrix4(firstShadeFrame);
+        this.add(alder.group);
+        this.animated.push(() => alder.wind(this.env.time.value));
         break;
       }
       case 'gallery': {

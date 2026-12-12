@@ -48,7 +48,7 @@ export const KINDLER_HANDS: Design = {
       b.bone(`wrist${S}`, `elbow${S}`, [X(0.17), -0.205, 0.46]);
       b.bone(`hand${S}`, `wrist${S}`, [X(0.145), -0.135, 0.5], [X(0.14), -0.07, 0.535]);
       // Forearm: oval in section, swelling with muscle toward the elbow, narrowing to the wrist.
-      b.part(tube([[X(0.33), -0.64, 0.17], [X(0.29), -0.5, 0.25], [X(0.24), -0.38, 0.33], [X(0.2), -0.28, 0.41], [X(0.17), -0.205, 0.46], [X(0.152), -0.15, 0.497]], [0.05, 0.05, 0.043, 0.034, 0.03, 0.027], {
+      b.part(tube([[X(0.33), -0.64, 0.17], [X(0.29), -0.5, 0.25], [X(0.24), -0.38, 0.33], [X(0.2), -0.28, 0.41], [X(.195), -.266, .418]], [0.05, 0.05, 0.043, 0.033, 0.026], {
         radial: 16, segments: 30, flatten: { axis: [0, 0, 1], amount: 0.3 },
       }), { color: SKIN, shade: SKIN_DEEP, surface: 'skin', bones: [`elbow${S}`, `wrist${S}`] });
       // The hand is one sculpted surface, smoothly blended, so it reads as a hand and not as jointed
@@ -57,11 +57,14 @@ export const KINDLER_HANDS: Design = {
       const h = new Sculpt();
       h.scale = b.scale;
       const skin = { color: SKIN, shade: SKIN_DEEP, surface: 'skin' as const };
-      h.blob([X(0.185), -0.207, 0.454], [0.008, 0.009, 0.007], { ...skin, bones: [`wrist${S}`], blend: 0.005 });
+      // Let the heel turn with the palm. The forearm tapers inside this
+      // continuous skin so a supinated wrist never pushes a cap through it.
+      h.chain([[X(.202),-.287,.405],[X(.181),-.232,.44],[X(.170),-.205,.460],[X(.157),-.164,.487]],
+        [.027,.026,.024,.020],{...skin,bones:[`elbow${S}`,`wrist${S}`],blend:.008});
       h.blob([X(0.157), -0.168, 0.488], [0.026, 0.031, 0.018], { ...skin, bones: [`wrist${S}`, `hand${S}`], blend: 0.012 }, [0.59, 0, 0]);
       h.box([X(0.138), -0.112, 0.515], [0.037, 0.047, 0.011], 0.01, { ...skin, bones: [`hand${S}`, `wrist${S}`], blend: 0.016 }, [0.38, 0, 0]);
-      h.blob([X(0.118), -0.138, 0.523], [0.017, 0.026, 0.013], { ...skin, bones: [`hand${S}`, `t1${S}`], blend: 0.012 }, [0.38, 0, s * 0.35]);
-      h.blob([X(0.163), -0.142, 0.522], [0.013, 0.024, 0.011], { ...skin, bones: [`hand${S}`], blend: 0.01 }, [0.38, 0, 0]);
+      h.blob([X(0.121), -0.136, 0.512], [0.021, 0.031, 0.014], { ...skin, bones: [`hand${S}`, `t1${S}`], blend: 0.012 }, [0.38, 0, s * 0.35]);
+      h.blob([X(0.158), -0.138, 0.511], [0.017, 0.029, 0.012], { ...skin, bones: [`hand${S}`], blend: 0.01 }, [0.38, 0, 0]);
       for (const f of FINGERS) {
         const shape = FINGER_SHAPE[f];
         const base = new THREE.Vector3(X(shape.x), -0.068, 0.53);
@@ -262,12 +265,17 @@ export function lanternFlower(height = 0.9) {
   const nectar=new THREE.Color('#ffb85a');
   return {
     group, blossom:head,
-    set(open:number,glow:number,time=0){
+    set(open:number,glow:number,time=0,carried=0){
       const o=clamp(open);
       for(const [i,{blade,outer,turn}] of petals.entries()){
         const unfurl=smooth(outer ? .04*i : .15+.016*i,outer ? .88 : 1,o);
         blade.rotation.x=Math.PI-(outer ? .27 : .12)-(outer?1.72:1.05)*unfurl
           +.035*turn*Math.sin(time*.9+i)*unfurl;
+        if(carried>0){
+          // Freed from the stem, the outer whorl turns up to cup the
+          // stamens. None of the tips should extend behind the calyx.
+          blade.rotation.x=THREE.MathUtils.lerp(blade.rotation.x,(outer?1.66:1.89)+.12*turn,carried);
+        }
         blade.rotation.z=turn*(.13+.14*unfurl);
       }
       head.rotation.x=.32-.24*o+.029*Math.sin(time*.8+height*3)*o;

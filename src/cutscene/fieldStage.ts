@@ -39,11 +39,16 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
   // stage itself would change the direction in which the struck body falls.
   const orbitLens=(lens:THREE.Vector3,aim:THREE.Vector3,angle:number)=>
     lens.sub(aim).applyAxisAngle(up,angle).add(aim);
+  // Grael falls across the frame, with the alder as a backdrop. A clear ray to
+  // his hips from behind hides the hand and sweeps the lens through his chest.
+  // Keep the dolly on the player's side, probing the hand as well as the face.
+  const rootwarden=figure?.kind==='grael';
   for (let turn=0; turn<24; turn++) {
     const offset = (turn%2 ? -1 : 1) * Math.ceil(turn/2) * Math.PI/12;
+    if(rootwarden && Math.abs(offset)>Math.PI/4)break;
     const angle=figure?facing:facing+offset;
     const place = (p: THREE.Vector3) => p.clone().sub(anchor).multiplyScalar(scale).applyAxisAngle(up,angle).add(destination);
-    let loss = Math.abs(offset)*.02;
+    let loss = Math.abs(offset)*(rootwarden ? 1.8 : .02);
     for (const sample of samples) {
       const lens = place(sample.eye), aim = place(sample.look);
       if(figure)orbitLens(lens,aim,offset);
@@ -52,7 +57,8 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
       const rangeToAim = lens.distanceTo(aim);
       // Protect the lower third as well. A root against the near plane can
       // cover both hands while leaving a clear ray to the actor's face.
-      const probes = [[0,0],[-.75,0],[.75,0],[-.22*rangeToAim,-.17*rangeToAim],[.22*rangeToAim,-.17*rangeToAim]];
+      const probes = rootwarden ? [[0,0],[-1.65,.15],[-.8,-.38],[.55,-.45]] :
+        [[0,0],[-.75,0],[.75,0],[-.22*rangeToAim,-.17*rangeToAim],[.22*rangeToAim,-.17*rangeToAim]];
       for (const [margin, rise] of probes) {
         direction.copy(aim).addScaledVector(side,margin).sub(lens);
         direction.y += rise;
@@ -72,6 +78,7 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
   const origin=new THREE.Vector3(focus[0],terrainHeight(...focus),focus[1]).multiplyScalar(scale).applyQuaternion(rotation);
   origin.negate().add(new THREE.Vector3(fallen.x,terrainHeight(fallen.x,fallen.z),fallen.z));
   const frame=new THREE.Matrix4().compose(origin,rotation,new THREE.Vector3(scale,scale,scale));
+  const worldToStage=frame.clone().invert();
   const place=(p:THREE.Vector3)=>p.clone().applyMatrix4(frame);
   const emitters=(system:Stage['particles']):Stage['particles']=>({
     emit(p){
@@ -88,6 +95,13 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
     illuminate:(slot,p,...rest)=>base.illuminate(slot,place(p),...rest),
     field:{
       aim(eye,look){if(orbit)orbitLens(eye,look,orbit);},
+      landmark(name){
+        let mark:THREE.Vector3|undefined;
+        for(const group of landmarks)group.traverseVisible(node=>{
+          if(!mark && node.name===name)mark=node.getWorldPosition(new THREE.Vector3()).applyMatrix4(worldToStage);
+        });
+        return mark;
+      },
       ground(x,z){const p=place(new THREE.Vector3(x,0,z));return (terrainHeight(p.x,p.z)-origin.y)/scale;},
       begin(){set.matrix.identity();set.updateMatrixWorld(true);},
       finish(){

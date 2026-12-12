@@ -4,6 +4,7 @@ import { WispHunt } from '../spells/wispHunt.ts';
 import { WAKE_REACH, WAKE_LOFT, WakeStrip, wakeLift, type WakeDriver } from '../spells/blackthorn.ts';
 import type { LevelDef, WaveGroup } from '../game/campaign.ts';
 import { actBossDialogue, BOSS_DIALOGUE } from '../game/bossDialogue.ts';
+import { plantHand } from '../cutscene/reach.ts';
 import type { ArrivalSightline } from './arrivalSightline.ts';
 import { soilSurface } from './woodlandLayout.ts';
 import { PAINTED_WORLD } from './authored.ts';
@@ -280,18 +281,21 @@ export class Encounter {
   }
 
   private readonly placement=new THREE.Matrix4();
+  private bearingStone?: THREE.Vector3;
   private heading=0;
-  startLevel(level: LevelDef, placement?:THREE.Matrix4, heading=0): void {
+  startLevel(level: LevelDef, placement?:THREE.Matrix4, heading=0, bearingStone?:THREE.Vector3): void {
     this.placement.identity(); if(placement) this.placement.copy(placement); this.heading=heading;
     if (this.disposed) return;
     this.stop();
     this.level = level;
+    this.bearingStone = bearingStone;
     this.player.reset();
     this.generation++;
     this.time = 0;
     this.stats = { time: 0, damageTaken: 0, casts: 0, released: 0, hits: 0 };
     this.setMode('intro');
     this.fx.events?.emit({ type: 'encounter', mode: 'active' });
+    if (bearingStone && level.boss === 'grael' && !level.trial && !level.waves.length) this.beginBoss();
   }
 
   private get storyBody():Actor|null {
@@ -310,6 +314,7 @@ export class Encounter {
 
   /** Clear the field (leaving a level, returning to the menu). */
   stop(): void {
+    this.bearingStone = undefined;
     this.ward = undefined;
     this.lastSnareRelease = -Infinity;
     this.lastSnareCinch = -Infinity;
@@ -419,7 +424,21 @@ export class Encounter {
     this.queued.length = 0;
     this.summons.clear();
     if (level.bossVision && !level.trial) this.fx.events?.emit({type:'boss-memory', scene:level.bossVision});
-    this.pendingSpawns.push({ at: this.time + (level.bossVision ? 0 : level.kind === 'final' ? 0.6 : 2.4), kind: level.boss!, from: 'front', slot: 0, boss: true });
+    if (this.bearingStone && level.boss === 'grael') {
+      // He tends it from the near bank, turned across the path. Putting his
+      // feet on the far side would carry his shins and shoulders through the
+      // alder on the first step or on an immediate killing blow.
+      const stone = this.bearingStone;
+      const yaw = Math.atan2(this.camera.position.x - stone.x, this.camera.position.z - stone.z);
+      const feet = new THREE.Vector3(-2.13, 0, 1.05).applyAxisAngle(UP, yaw).add(stone);
+      if (this.obstacles.some(o => Math.hypot(feet.x-o.x, feet.z-o.z) < o.radius + CREATURE_SPECS.grael.radius)) {
+        this.bearingStone = undefined;
+      } else {
+        feet.y = terrainHeight(feet.x,feet.z);
+        this.spawn('grael','front',0,true,feet).figure.setYaw(yaw+.89);
+      }
+    }
+    if (!this.boss) this.pendingSpawns.push({ at: this.time + (level.bossVision ? 0 : level.kind === 'final' ? 0.6 : 2.4), kind: level.boss!, from: 'front', slot: 0, boss: true });
     // The two surviving eggs sit sheltered under opposite sides of the old root.
     if (level.boss === 'widow' && !level.trial) {
       for (const [i, x] of [-3.65, -2.15].entries()) {
@@ -534,7 +553,8 @@ export class Encounter {
     }
     figure.group.position.copy(position);
     figure.setYaw(Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z));
-    figure.awaken(kind === 'herald' && !level?.trial ? 0.12 : boss ? 2.6 : 1.4);
+    const tending = kind === 'grael' && !!this.bearingStone;
+    figure.awaken(tending ? .001 : kind === 'herald' && !level?.trial ? 0.12 : boss ? 2.6 : 1.4);
     this.group.add(figure.group);
     const warning = new THREE.Mesh(this.ringGeometry, new THREE.MeshBasicMaterial({ color: '#dfb47f', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     warning.rotation.x = -Math.PI / 2;
@@ -556,7 +576,7 @@ export class Encounter {
       this.boss = actor;
       if (level?.trial || !BOSS_DIALOGUE[kind]) this.fx.events?.emit({ type: 'boss-arrive', kind, position: position.clone(), pan: this.pan(position) });
     }
-    this.fx.mist?.burst(position.clone().setY(position.y + 0.3), boss ? 26 : 8, { speed: boss ? 2.4 : 1.2, color: new THREE.Color('#4f5c56'), size: boss ? 2.4 : 1.1, sizeEnd: boss ? 5 : 2.4, alpha: 0.35, ttl: 2, drag: 1.4, style: 'mist' });
+    if (!tending) this.fx.mist?.burst(position.clone().setY(position.y + 0.3), boss ? 26 : 8, { speed: boss ? 2.4 : 1.2, color: new THREE.Color('#4f5c56'), size: boss ? 2.4 : 1.1, sizeEnd: boss ? 5 : 2.4, alpha: 0.35, ttl: 2, drag: 1.4, style: 'mist' });
     return actor;
   }
 
@@ -1140,6 +1160,10 @@ export class Encounter {
     let faceYaw: number | null = Math.atan2(dx, dz);
     const speaking = a === this.boss && a.state.alive && this.mode === 'boss-intro' && !this.level?.trial;
     const line = speaking ? BOSS_DIALOGUE[a.kind]?.[this.dialogueIndex] : undefined;
+    const lineProgress = line ? 1 - (this.dialogueUntil - this.modeTime) / line.seconds : 0;
+    const stone = speaking && a.kind === 'grael' ? this.bearingStone : undefined;
+    const release = this.dialogueIndex < 1 ? 0 : this.dialogueIndex > 1 ? 1 : THREE.MathUtils.smoothstep(lineProgress, .47, .90);
+    if (stone && !release) faceYaw = null;
     const entering = speaking && a.kind === 'widow' && this.dialogueIndex < 2 && this.scratch.copy(p).sub(this.camera.position).dot(this.scratch2.set(Math.cos(this.heading),0,Math.sin(this.heading))) > 3.2;
     if (entering) {
       a.velocity.set(-1.48, 0, 0.58).applyAxisAngle(UP,-this.heading);
@@ -1214,7 +1238,8 @@ export class Encounter {
     }
     a.figure.update(motionDt, {
       pose, progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
-      look: this.camera.position, groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
+      look: stone ? this.scratch.copy(stone).lerp(this.camera.position, release) : this.camera.position,
+      groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
       continuous: descending,
       extra: descending ? anim => {
         const rig=anim.rig;
@@ -1224,7 +1249,7 @@ export class Encounter {
         rig.pos('hips',0,-0.32*settle,0).rot('lap',-.65*Math.sin(Math.PI*drop))
           .rot('tail1',0.62*drop*(1-drop)).rot('tail2',-0.49*settle).rot('spine',0.4*settle)
           .rotPair('shoulder',-0.24,0,Math.sin(Math.PI*drop)*0.92).rot('head',0.28*settle);
-      } : line ? (pose) => actBossDialogue(a.kind, this.dialogueIndex, 1 - (this.dialogueUntil - this.modeTime) / line.seconds, pose)
+      } : line || stone ? (pose) => actBossDialogue(a.kind, this.dialogueIndex, lineProgress, pose)
         : a.state.alive && (pin > 0 || buckle > 0) ? ({rig}) => {
           rig.pos('hips', 0, -spec.height * (buckle * 0.12 + pin * 0.022 + crush * 0.074), 0)
             .rotPair('knee', buckle * 0.66 + pin * 0.12 + crush * 0.35).rotPair('thigh', -buckle * 0.38 - pin * 0.07 - crush * 0.19)
@@ -1244,6 +1269,12 @@ export class Encounter {
     if (a.wakeHeight) { a.figure.lift.position.y += a.wakeHeight; a.figure.lift.rotation.x -= 0.24 * a.wakeHeight; }
     if (a.state.alive && !spec.hover) a.figure.lift.position.y -= buckle * Math.min(0.18, spec.height * 0.05);
     if (spec.hover) a.figure.lift.position.y += a.altitude;
+    if (stone && release < 1) {
+      // The elbow takes the lean independently of the hand. Release pressure
+      // through the wrist as he raises his eyes to the warmth in the palms.
+      const pole = a.figure.group.localToWorld(this.scratch.set(3.18, 2.8, .35));
+      plantHand(a.figure,'L',stone,pole,1-release,this.scratch2.set(0,-.55,.22));
+    }
     if (a.blink) a.figure.u.uDissolve.value = a.blink.age < 0.45 ? a.blink.age / 0.45 : Math.max(0, 1 - (a.blink.age - 0.45) / 0.45);
     // Wind-up warning on the ground.
     a.warning.visible = fighting && a.state.pose === 'windup' && (a.state.attack.type === 'melee' || a.state.attack.type === 'charge' || a.state.attack.type === 'dive');

@@ -91,7 +91,7 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   particles: Pick<Particles,'emit'|'burst'>;
   mist: Pick<Particles,'emit'|'burst'>;
-  field?: {ground(x:number,z:number):number;aim?(eye:THREE.Vector3,look:THREE.Vector3):void;begin():void;finish():void;dispose():void};
+  field?: {ground(x:number,z:number):number; landmark?(name:string):THREE.Vector3|undefined; aim?(eye:THREE.Vector3,look:THREE.Vector3):void;begin():void;finish():void;dispose():void};
   light(position: THREE.Vector3, color: THREE.Color, intensity: number, duration: number, distance?: number): void;
   illuminate(slot: number, position: THREE.Vector3, color: THREE.Color, level: number, radius: number): void;
   shake(amount: number): void;
@@ -679,7 +679,10 @@ export class World {
     const frame=trailFrame(progress);
     this.controls.anchor(frame.x,frame.z,frame.heading);
     this.controls.update(0,[],true,0);
-    this.encounter.startLevel(level,encounterMatrix(progress),frame.heading);
+    const stone = level.boss === 'grael'
+      ? this.landmarks.get(level.id)?.group.getObjectByName('Stone saddle')?.getWorldPosition(new THREE.Vector3())
+      : undefined;
+    this.encounter.startLevel(level,encounterMatrix(progress),frame.heading,stone);
   }
 
   stopLevel(): void { this.finishSoilSession(); this.encounter.stop(); this.clearStuckArrows(); }
