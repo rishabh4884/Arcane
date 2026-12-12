@@ -48,16 +48,28 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
       ...SPELL_LIGHTS,...canopyLight,uLanterns:groveLamps,
     },
     vertexShader: /* glsl */`
+      #include <morphtarget_pars_vertex>
       varying vec3 vNormalW; varying vec3 vWorld; varying vec2 vUv; varying vec3 vTint;
+      varying vec3 vGrain;
       void main() {
-        vec4 w = vec4(position, 1.0);
-        vec3 n = normal;
+        vec3 transformed = position;
+        vec3 objectNormal = normal;
+        #include <morphnormal_vertex>
+        #include <morphtarget_vertex>
+        vec4 w = vec4(transformed, 1.0);
+        vec3 n = objectNormal;
         #ifdef USE_INSTANCING
           w = instanceMatrix * w;
           n = mat3(instanceMatrix) * n;
         #endif
         w = modelMatrix * w;
         vWorld = w.xyz;
+        // The brushwork travels with curling bark and knuckles.
+        #ifdef USE_MORPHTARGETS
+          vGrain = position;
+        #else
+          vGrain = w.xyz;
+        #endif
         vNormalW = normalize(mat3(modelMatrix) * n);
         vUv = uv;
         vTint = vec3(1.0);
@@ -73,6 +85,7 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
       uniform vec3 uColor; uniform sampler2D tMap; uniform vec3 uEmissive; uniform float uOpacity;
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uLitColor; uniform vec3 uMidColor; uniform vec3 uShadeColor; uniform vec3 uRimColor;
       uniform float uRimStrength; uniform float uDrawing; uniform vec3 uAir; uniform float uPaintedAir;
+      varying vec3 vGrain;
       varying vec3 vNormalW; varying vec3 vWorld; varying vec2 vUv; varying vec3 vTint;
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
@@ -86,7 +99,7 @@ function inkPropMaterial(source: THREE.MeshStandardMaterial | THREE.MeshBasicMat
         if (!gl_FrontFacing) n = -n;
         vec3 V = normalize(cameraPosition - vWorld);
         // The brush, stuck to the thing: every band edge broken into painted strokes.
-        float brush = ipFbm(vWorld * 2.6) - 0.5;
+        float brush = ipFbm(vGrain * 2.6) - 0.5;
         float t = dot(n, uFillDir) * 0.5 + 0.5 + brush * 0.15;
         float shade=moonThroughWood(vWorld+n*.09);
         #if LIVING_WOOD

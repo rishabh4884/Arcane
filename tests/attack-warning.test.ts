@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { trialLevel } from '../src/game/campaign.ts';
 import { Encounter } from '../src/world/Encounter.ts';
+import { GameEvents, type GameEvent } from '../src/world/events.ts';
 import { traceArc, warningArc, warningPath, disposeWarning, type Warning } from '../src/world/fx/attackWarning.ts';
 import { soilSurface } from '../src/world/woodlandLayout.ts';
 
@@ -23,6 +24,37 @@ function checkSlope(mesh: Warning) {
 }
 
 describe('painted ground warnings', () => {
+  it.each([['grael','roots','root'],['king','hands','hand']] as const)(
+    'times the last %s earth break to the contact frame and cleans up the soil',
+    (kind,attack,growth) => {
+      const camera = new THREE.PerspectiveCamera(64,16/9);
+      camera.position.set(0,1.85,17);
+      camera.updateMatrixWorld();
+      const events = new GameEvents();
+      const encounter = new Encounter(new THREE.Scene(),camera,[],()=>null,{events});
+      let frame=0;
+      const log: {frame:number, event:GameEvent}[] = [];
+      events.on(event=>log.push({frame,event}));
+      const advance = (count:number) => {
+        for (let i=0; i<count; i++) {frame++; encounter.update(1/30,false,false);}
+      };
+      try {
+        encounter.startLevel(trialLevel(kind));
+        advance(270);
+        const baseline = encounter.group.children.length;
+        expect(encounter.forceAttack(attack)).toBe(true);
+        advance(160);
+        const sounds = log.filter(({event})=>event.type==='earth-break' && event.growth===growth);
+        const hurt = log.filter(({event})=>event.type==='player-hurt');
+        expect(sounds).toHaveLength(2);
+        expect(hurt).toHaveLength(1);
+        expect(sounds[0].frame).toBeLessThan(hurt[0].frame);
+        expect(sounds[1].frame).toBe(hurt[0].frame);
+        expect(encounter.group.children).toHaveLength(baseline);
+      } finally { encounter.dispose(); }
+    },
+  );
+
   it('fits every stroke to the bank and keeps the outer edge on the intended radius', () => {
     const arc = warningArc('#ffd07f');
     const centre = new THREE.Vector3(-37.25, 5, 29.78);

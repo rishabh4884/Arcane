@@ -208,6 +208,22 @@ export class AudioEngine {
       case 'player-hurt': this.hurt(); break;
       case 'player-blocked': this.blocked(); break;
       case 'enemy-windup': this.windup(event.kind, event.pan); break;
+      case 'earth-break': {
+        const {pan,near} = event;
+        if (event.growth === 'root') {
+          this.wood(near ? .48 : .26, near ? .86 : 1.23, pan, .13);
+          this.noise({filter:'highpass',freq:2250,freqEnd:940,attack:.006,decay:.125,
+            gain:near ? .118 : .058,pan,tremolo:{rate:39,depth:.52}});
+        } else {
+          // The breath pulls in until the long fingers meet. A faint
+          // overtone follows the gold cuff as it turns into the ground.
+          this.noise({filter:'bandpass',freq:385,freqEnd:1640,q:2.8,attack:.204,decay:.084,
+            gain:near ? .155 : .078,pan,reverb:.31});
+          this.tone({type:'sine',freq:near ? 612 : 918,freqEnd:near ? 453 : 678,
+            attack:.012,when:.221,decay:.335,gain:near ? .048 : .023,pan,reverb:.52});
+        }
+        break;
+      }
       case 'enemy-strike': this.strike(event.kind, event.attack, event.pan, event.attackId); break;
       case 'enemy-hit': if (event.effect !== 'wisps' && event.effect !== 'blade') this.enemyHit(event.pan); break;
       case 'club-ground':

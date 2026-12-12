@@ -7,7 +7,8 @@ import { actBossDialogue, BOSS_DIALOGUE } from '../game/bossDialogue.ts';
 import { plantHand } from '../cutscene/reach.ts';
 import type { ArrivalSightline } from './arrivalSightline.ts';
 import { soilSurface } from './woodlandLayout.ts';
-import { PAINTED_WORLD } from './authored.ts';
+import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
+import { drawn } from './render/DrawnProp.ts';
 import { heraldSeatHeight, sitOnAlder } from './characters/heraldSeat.ts';
 import { DESIGNS } from './characters/index.ts';
 import { COOLDOWNS, CREATURE_SPECS, CreatureState, PlayerState, SPELL_DAMAGE, type AttackSpec, type CreatureKind, type CreatureSpec } from './EncounterState.ts';
@@ -22,7 +23,7 @@ import { BOSS_SNARE_SECONDS, SNARE_RADIUS, SNARE_SECONDS, snareCinch, snareWrapT
 import { EnemyIndicators } from '../ui/EnemyIndicators.ts';
 import { createCreatureProjectile, animateCreatureProjectile, type ProjectileStyle } from './fx/creatureProjectiles.ts';
 import { disposeWarning, traceArc, warningArc, warningPath, type Warning } from './fx/attackWarning.ts';
-import { waveFront, advanceWave, groundGrowth, type WaveSurface } from './fx/groundAttacks.ts';
+import { waveFront, advanceWave, groundGrowth, liftGrowth, brokenEarth, earthHeight, type WaveSurface } from './fx/groundAttacks.ts';
 import { crossWard, WARD_RADIUS, type Ward } from './ward.ts';
 
 /**
@@ -107,6 +108,7 @@ interface Hazard {
   hit: boolean;
   color: THREE.Color;
   spikes?: THREE.Mesh[];
+  soil?: ReturnType<typeof brokenEarth>;
   surface?: WaveSurface;
   source: Actor | null;
 }
@@ -1778,21 +1780,26 @@ export class Encounter {
       this.growthModels.set(style, geometry);
     }
     const material = new THREE.MeshStandardMaterial({
-      vertexColors:true, roughness:1, emissive:dark ? '#251c30' : '#23170d',
+      vertexColors:true, roughness:1,
     });
+    material.userData.paintedRim = dark ? .088 : .047;
+    material.userData.livingWood = !dark;
     const spikes: THREE.Mesh[] = [];
     const count = Math.max(1, Math.ceil(reach / 1.1));
     for (let i = 0; i < count; i++) {
       const s = new THREE.Mesh(geometry, material);
-      const along = Math.min(reach, (i + 1) * 1.1);
-      const lateral = i+1 === count ? 0 : (Math.random()-.5)*.54;
+      const along = (i + 1) * reach / count;
+      const lateral = (i%2 ? -1 : 1) * (.29 + Math.random()*.14);
       const at = from.clone().addScaledVector(dir,along);
       at.x += dir.z*lateral;
       at.z -= dir.x*lateral;
-      at.y = terrainHeight(at.x,at.z);
-      const size = 0.95+Math.random()*.32;
-      s.scale.set((i%2 ? -1 : 1)*size,size,size);
-      s.rotation.y = Math.atan2(dir.x,dir.z) + (Math.random()-.5)*.65;
+      at.y = earthHeight(at.x,at.z);
+      // Leave the caster room to see the next tell as the last crook
+      // comes up beside their knees, inside the near camera.
+      const size = (.95+Math.random()*.25) * (.75+.25*THREE.MathUtils.smoothstep(reach-along,0,1.85));
+      s.scale.set((i%2 ? 1 : -1)*size,size,size);
+      s.rotation.order = 'YXZ';
+      s.rotation.y = Math.atan2(dir.x,dir.z) - lateral*.92 + (Math.random()-.5)*.26;
       s.position.copy(at);
       s.userData.base = at.y;
       s.userData.along = along;
@@ -1800,8 +1807,10 @@ export class Encounter {
       holder.add(s);
       spikes.push(s);
     }
-    this.group.add(holder);
-    this.hazards.push({ kind: 'spikes', object: holder, age: 0, life: reach / 11 + 1.4, origin: from, dir, reach, speed: 11, damage, hit: false, color, spikes, source: a });
+    const soil = brokenEarth(spikes,dark);
+    holder.add(soil);
+    this.group.add(DRAWN_LOOK ? drawn(holder) : holder);
+    this.hazards.push({ kind: 'spikes', object: holder, age: 0, life: reach / 11 + 1.4, origin: from, dir, reach, speed: 11, damage, hit: false, color, spikes, soil, source: a });
   }
 
   private queueDamage(delay: number, damage: number, origin: THREE.Vector3): void {
@@ -1809,7 +1818,7 @@ export class Encounter {
   }
 
   private groundBurst(at: THREE.Vector3, color: THREE.Color, force: number): void {
-    const ground = at.clone().setY(terrainHeight(at.x, at.z) + 0.1);
+    const ground = at.clone().setY(earthHeight(at.x, at.z) + 0.1);
     this.fx.mist?.burst(ground, Math.round(10 * force), { speed: 2.4 * force, direction: UP, spread: 2.4, color: new THREE.Color('#5d5448'), size: 1.2 * force, sizeEnd: 2.6 * force, alpha: 0.35, ttl: 1.2, drag: 1.8, style: 'mist' });
     this.fx.particles?.burst(ground, Math.round(18 * force), { speed: 4 * force, direction: UP, spread: 1.4, color: new THREE.Color('#8a7a64'), size: 0.06, ttl: 0.8, gravity: 9, drag: 0.6, style: 'spark' });
     this.fx.particles?.burst(ground, Math.round(10 * force), { speed: 2 * force, color, size: 0.12, sizeEnd: 0.01, ttl: 0.6, drag: 2, style: 'glow' });
@@ -1848,7 +1857,7 @@ export class Encounter {
         if (Math.random() < dt * 40) {
           const a = Math.random() * Math.PI * 2;
           const q = h.origin.clone().add(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
-          q.y = terrainHeight(q.x, q.z) + 0.1;
+          q.y = earthHeight(q.x, q.z) + 0.1;
           if (h.surface === 'frost') {
             this.fx.particles?.burst(q,3,{speed:1.1,direction:UP,spread:1.6,color:h.color,size:.07,sizeEnd:.015,ttl:.7,gravity:1.7,style:'spark'});
           } else if (h.surface !== 'toll') {
@@ -1860,12 +1869,20 @@ export class Encounter {
       } else if (h.kind === 'spikes') {
         const front = h.age * h.speed;
         const retract = THREE.MathUtils.smoothstep(h.age, h.life-.62, h.life);
-        for (const s of h.spikes!) {
-          const phase = front - s.userData.along;
-          const rise = THREE.MathUtils.smoothstep(phase,-1.2,.32)*(1-retract);
-          s.visible = rise > .04;
-          s.position.y = s.userData.base - (1-rise)*2.1*s.scale.y - .08;
-          s.morphTargetInfluences![0] = THREE.MathUtils.smoothstep(phase,-.2,2.5)*(1-.6*retract);
+        h.soil!.material.uniforms.uFront.value = front;
+        h.soil!.material.uniforms.uSink.value = retract;
+        const shoots = h.spikes!;
+        const hand = h.source?.kind === 'king';
+        for (let j=0; j<shoots.length; j++) {
+          const s = shoots[j], phase = front - s.userData.along;
+          liftGrowth(s, phase, retract, hand);
+          // Answer the release at the middle of a long rake, then at the
+          // player's feet. Cross the mark once even on a slow frame.
+          const near = j === shoots.length-1;
+          if (s.visible && phase >= 0 && phase < h.speed*dt && (near || (shoots.length>=5 && j===Math.floor(shoots.length*.45)))) {
+            this.fx.events?.emit({type:'earth-break',growth:hand?'hand':'root',near,
+              pan:near ? 0 : this.pan(s.position)});
+          }
         }
         if (!h.hit) {
           const x = this.camera.position.x-h.origin.x, z = this.camera.position.z-h.origin.z;
@@ -1891,11 +1908,14 @@ export class Encounter {
 
   private disposeHazard(hazard: Hazard): void {
     hazard.object.removeFromParent();
+    // All the shoots in a wave share their material and their two posed targets.
+    const materials = new Set<THREE.Material>();
     hazard.object.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       if (object.geometry !== this.growthModels.get('hand') && object.geometry !== this.growthModels.get('root')) object.geometry.dispose();
-      (object.material as THREE.Material).dispose();
+      materials.add(object.material);
     });
+    for (const material of materials) material.dispose();
   }
 
   /* ─────────────────────────────── presentation helpers ─────────────────────────────── */

@@ -26,6 +26,7 @@ export type GameEvent =
   | { type: 'ward-impact'; position: THREE.Vector3; remaining: number; absorbed: number; pan: number }
   | { type: 'enemy-windup'; kind: CreatureKind; position: THREE.Vector3; pan: number; attack?: AttackType; boss?: boolean }
   | { type: 'enemy-strike'; kind: CreatureKind; position: THREE.Vector3; pan: number; attack?: AttackType; attackId?: string; boss?: boolean }
+  | { type: 'earth-break'; growth: 'root' | 'hand'; near: boolean; pan: number }
   | { type: 'enemy-hit'; kind: CreatureKind; position: THREE.Vector3; pan: number; effect: SpellEffect; amount?: number; critical?: boolean }
   | { type: 'club-ground'; pan:number }
   | { type: 'enemy-death'; kind: CreatureKind; position: THREE.Vector3; pan: number; height: number; boss?: boolean }
