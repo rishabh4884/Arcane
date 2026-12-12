@@ -4,6 +4,7 @@ import { seedGate } from './seedGate.ts';
 import { trailLamps } from './trailLamps.ts';
 import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
+import {forestStands} from './render/SilverBirch.ts';
 import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight,branchPlan,skySpan} from './render/CanopyLight.ts';
 import {lastGrove,lowBoughs} from './lastGrove.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
@@ -423,7 +424,7 @@ export class PaintedSet {
     const young=lastGrove();
     this.youngOaks.name='The Wood Without Sky';
     this.group.add(this.youngOaks);
-    for (const [kind, list] of byKind) {
+    for (const [kind, trees] of byKind) {
       const family=kind.split('_')[0];
       const treeMaterial=forestPaint(this.time,this.tint,'tree',family);
       treeMaterial.uniforms.uSoilHeights={value:this.soilHeights};
@@ -450,28 +451,30 @@ export class PaintedSet {
         }
         treeMaterial.uniforms.uCrown.value=paint;
       }
-      const full=kinds.get(kind);
-      const shelter=full ? new TreeShelter(full) : undefined;
-      shelter?.stampRoots(list,mask.texture,mask.span);
-      shelter?.stampSky(list,this.branches,skySpan,0);
-      const geometries=[kind,kind+'-lod1',kind+'-lod2'].flatMap((key,tier)=>{
-        const base=kinds.get(key);
-        if(!base)return [];
-        const crown=crownSprays(base,kind,tier,full);
-        shelter?.shade(crown);
-        if(crown!==base)this.geometries.push(crown);
-        return [crown];
-      });
-      if (geometries.length) this.treeDetail.push(new ForestTreeDetail(this.group, geometries, treeMaterial, list));
-      const planting=young.filter(t=>t.kind===kind);
-      if(planting.length && geometries.length){
-        const copies=geometries.map(g=>lowBoughs(g,kind));
-        this.geometries.push(...copies);
-        const roof=new TreeShelter(copies[0]);
-        roof.stampSky(planting,this.branches,skySpan,1);
-        roof.stampRoots(planting,this.branches,skySpan);
-        for(const copy of copies)roof.shade(copy);
-        this.treeDetail.push(new ForestTreeDetail(this.youngOaks,copies,treeMaterial,planting));
+      for(const [list,models] of forestStands(kind,trees,kinds,this.geometries)){
+        const full=models.get(kind);
+        const shelter=full ? new TreeShelter(full) : undefined;
+        shelter?.stampRoots(list,mask.texture,mask.span);
+        shelter?.stampSky(list,this.branches,skySpan,0);
+        const geometries=[kind,kind+'-lod1',kind+'-lod2'].flatMap((key,tier)=>{
+          const base=models.get(key);
+          if(!base)return [];
+          const crown=crownSprays(base,kind,tier,full);
+          shelter?.shade(crown);
+          if(crown!==base)this.geometries.push(crown);
+          return [crown];
+        });
+        if (geometries.length) this.treeDetail.push(new ForestTreeDetail(this.group, geometries, treeMaterial, list));
+        const planting=young.filter(t=>t.kind===kind);
+        if(planting.length && geometries.length){
+          const copies=geometries.map(g=>lowBoughs(g,kind));
+          this.geometries.push(...copies);
+          const roof=new TreeShelter(copies[0]);
+          roof.stampSky(planting,this.branches,skySpan,1);
+          roof.stampRoots(planting,this.branches,skySpan);
+          for(const copy of copies)roof.shade(copy);
+          this.treeDetail.push(new ForestTreeDetail(this.youngOaks,copies,treeMaterial,planting));
+        }
       }
     }
     for (const bank of stoneBanks(sites,ledgeMaterial,mask)) {
