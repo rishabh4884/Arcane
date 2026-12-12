@@ -1,3 +1,5 @@
+import type { Obstacle } from './forestSites.ts';
+import { trailRelief } from './trailRelief.ts';
 import * as THREE from 'three';
 import { openingBankHeight } from './openingBanks.ts';
 
@@ -12,51 +14,13 @@ export function aimAssistRadius(distance: number): number {
   return THREE.MathUtils.clamp(distance * Math.tan(THREE.MathUtils.degToRad(4.25)), 0.38, 1.6);
 }
 export const EYE_HEIGHT = 1.85;
-export const SPAWN = { x: 0, z: 17 };
-export const GUARDIAN = { x: 0, z: -12 };
-export interface Obstacle { x: number; z: number; radius: number; height: number; detour?: boolean }
-export interface TreeSite extends Obstacle { scale: number; phase: number; tier: number }
-
-export function seededRandom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-}
-
-export function pathX(z: number): number {
-  return Math.sin((z + 12) * 0.059) * 6.5;
-}
-
+export { SPAWN, GUARDIAN, seededRandom, pathX, forestLayout, type Obstacle, type TreeSite } from './forestSites.ts';
 /** Flatten the guardian clearing; low, continuous hills elsewhere. */
 export function terrainHeight(x: number, z: number): number {
   const hills = Math.sin(x * 0.057) * 1.6 + Math.sin(z * 0.064 + x * 0.025) * 1.3
     + Math.cos(x * 0.12 - z * 0.043) * 0.48;
   const clearing = THREE.MathUtils.smoothstep(Math.hypot(x, z + 12), 9, 25);
-  return hills * clearing + openingBankHeight(x, z);
-}
-
-export function forestLayout(): TreeSite[] {
-  const random = seededRandom(0xa7ca9e);
-  const sites: TreeSite[] = [];
-  // A few deliberate foreground silhouettes frame the first view without closing it.
-  const add = (x: number, z: number, scale: number) => {
-    sites.push({ x, z, scale, radius: scale * 0.68, height: scale * 14, phase: random() * 6.28, tier: Math.hypot(x, z) > 50 ? 2 : 0 });
-  };
-  add(-10, 10, 1.6); add(12, 6, 1.8); add(-16, -8, 1.85); add(19, -17, 1.6);
-  for (let i = 0; i < 1400 && sites.length < 195; i++) {
-    const x = (random() - 0.5) * 188;
-    const z = (random() - 0.5) * 188;
-    const distance = Math.hypot(x, z);
-    if (distance > 95 || distance < 14 || Math.hypot(x, z + 12) < 16) continue;
-    if (Math.abs(x - pathX(z)) < 4.5 || Math.hypot(x - 25, z + 13) < 12) continue;
-    if (Math.hypot(x + 25, z + 30) < 8 || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6) continue;
-    const scale = 0.85 + random() * 1.25;
-    if (sites.some((site) => Math.hypot(site.x - x, site.z - z) < 4 + scale)) continue;
-    add(x, z, scale);
-  }
-  return sites;
+  return hills * clearing + openingBankHeight(x, z) + trailRelief(x, z);
 }
 
 /** Axis-independent ray/cylinder intersection, including rays starting inside. */

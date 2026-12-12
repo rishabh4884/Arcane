@@ -1,9 +1,12 @@
+import { banks } from './trailRelief.ts';
+import { seededRandom, terrainHeight } from './spatial.ts';
+import { openingBankWeight } from './openingBanks.ts';
 import * as THREE from 'three';
 
-/** A painting of the exposed clay in the first footway. Red describes the
+/** A painting of the exposed clay across the walk. Red describes the
  * warm uphill lip, green the dark torn underside and blue the narrow damp face.
  * The yaw of each group follows that bank's drainage. */
-export const clayBounds = new THREE.Vector4(-45, 6, 16, 28);
+export const clayBounds = new THREE.Vector4(-48, -48, 96, 96);
 const sweeps = [
   // x, z, direction, length, width, turn, water retained
   [-36.60, 30.98, -.63, 1.28, .41, .13, .08],
@@ -21,16 +24,52 @@ const sweeps = [
   [-35.83, 8.63, .45, 1.45, .43, -.23, .16],
 ] as const;
 
-export function openingClayPaint() {
+type Slip = readonly [number,number,number,number,number,number,number];
+
+/** Wet slips are broad and short, left across the tread by water draining
+ * downhill. A companion chip sometimes breaks away from the same bank.
+ * Everything is located in world coordinates, independent of chapter mood. */
+export function clayBeds(): Slip[] {
+  const all: Slip[] = [...sweeps], random=seededRandom(239901);
+  let next=0, lastGlint=-10;
+  for (let i=1; i<banks.length-1; i++) {
+    const bank=banks[i];
+    if (bank.length<next || openingBankWeight(bank.x,bank.z)>.5) continue;
+    const prev=banks[i-1], after=banks[i+1];
+    const tangent=Math.atan2(after.z-prev.z,after.x-prev.x);
+    const nx=-Math.sin(tangent), nz=Math.cos(tangent);
+    const grade=terrainHeight(bank.x+nx,bank.z+nz)-terrainHeight(bank.x-nx,bank.z-nz);
+    const side=random()<.72 ? (grade>0?-1:1) : (grade>0?1:-1);
+    const width=side===1?bank.right:bank.left;
+    const offset=side*width*(.15+.65*random());
+    const x=bank.x+nx*offset,z=bank.z+nz*offset;
+    const h=terrainHeight(x,z);
+    const hollow=(terrainHeight(x+.8,z)+terrainHeight(x-.8,z)+terrainHeight(x,z+.8)+terrainHeight(x,z-.8))*.25-h;
+    const fen=i>232 && i<436;
+    const saturation=.16+4*hollow+(fen?.43:.13)-Math.abs(grade)+.69*(random()-.5);
+    const exposed=bank.length-lastGlint>(fen?4.1:6.6);
+    const water=THREE.MathUtils.clamp(saturation,0,exposed?1:.24);
+    if (water>.30) lastGlint=bank.length;
+    const angle=tangent+side*(.59+random()*.99);
+    const scale=.63+random()*.70;
+    all.push([x,z,angle,scale,.22+.41*random(),random()*.58-.29,water]);
+    if (random()<.52) all.push([x+.29*Math.cos(tangent),z+.29*Math.sin(tangent),angle-.21,
+        scale*(.35+.36*random()),.17+.17*random(),.19*side,water*.27]);
+    next=bank.length+.93+random()*(fen?1.86:3.2);
+  }
+  return all;
+}
+
+export function footwayPaint() {
   const canvas = document.createElement('canvas');
-  canvas.width = 512; canvas.height = 896;
+  canvas.width = canvas.height = 2048;
   const c = canvas.getContext('2d')!;
   c.fillStyle = '#000';
   c.fillRect(0, 0, canvas.width, canvas.height);
   const pixels = canvas.width / clayBounds.z;
   c.setTransform(pixels, 0, 0, pixels, -clayBounds.x*pixels, -clayBounds.y*pixels);
   c.globalCompositeOperation = 'lighter';
-  for (const [index, [x,z,angle,length,width,turn,water]] of sweeps.entries()) {
+  for (const [index, [x,z,angle,length,width,turn,water]] of clayBeds().entries()) {
     c.save();
     c.translate(x, z); c.rotate(angle); c.scale(length, width);
     // An exposed bed of silt feathers into the darker loam on the downhill
@@ -65,17 +104,23 @@ export function openingClayPaint() {
       c.quadraticCurveTo(.29,turn+.02,.47,-.20);
       c.quadraticCurveTo(.22,turn+.12,.04,.17);
       c.quadraticCurveTo(-.23,.31,-.52,.025); c.fill();
-      if (lip===0 && water>.28) {
-        c.fillStyle='rgb(0,0,'+Math.round(210*water)+')';
-        c.beginPath(); c.moveTo(-.38,.12); c.quadraticCurveTo(-.21,.235,.035,.105);
-        c.quadraticCurveTo(-.16,.295,-.38,.12); c.fill();
+      if (lip===0 && water>.30) {
+        c.fillStyle='rgb(0,0,'+Math.round(245*water)+')';
+        c.beginPath(); c.moveTo(-.42,.083); c.quadraticCurveTo(-.18,.224,.112,.064);
+        c.lineTo(.027,.168);c.lineTo(-.083,.164);
+        c.quadraticCurveTo(-.28,.27,-.42,.083); c.fill();
+        if (water>.66) {
+          c.beginPath();c.moveTo(-.16,.253);c.lineTo(.053,.19);
+          c.lineTo(-.02,.25); c.lineTo(-.078,.235);c.closePath();c.fill();
+        }
       }
       c.restore();
     }
     c.restore();
   }
   const texture = new THREE.CanvasTexture(canvas);
-  texture.name='Painted slip and broken clay at the oak banks';
+  texture.name='Painted slip and broken clay along the tread';
+  texture.anisotropy=4;
   texture.flipY=false;
   return texture;
 }

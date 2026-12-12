@@ -23,11 +23,14 @@ describe('the mapped forest trail',()=>{
     }
     expect(gap).toBeGreaterThan(0.42);
   });
-  it('leaves an eye-level sightline around the Deeps bend in both directions',()=>{
+  it.each([
+    { reach: 'Deeps', from: 26.75, to: 29.25, clearance: 1 },
+    { reach: 'Heartwood', from: 21.5, to: 22.6, clearance: 2 },
+  ])('leaves an eye-level sightline around the $reach bend in both directions',({from,to,clearance})=>{
     const trees=treePlacements();
     let nearest=Infinity;
     for(let i=0;i<=125;i++){
-      const {x,z,heading}=trailFrame(checkpointProgress(26.75+i/50));
+      const {x,z,heading}=trailFrame(checkpointProgress(from+(to-from)*i/125));
       const forwardX=Math.sin(heading), forwardZ=-Math.cos(heading);
       for(const tree of trees){
         const dx=tree.x-x, dz=tree.z-z;
@@ -36,6 +39,6 @@ describe('the mapped forest trail',()=>{
         nearest=Math.min(nearest,Math.hypot(dx-along*forwardX,dz-along*forwardZ)/tree.scale);
       }
     }
-    expect(nearest).toBeGreaterThan(1);
+    expect(nearest).toBeGreaterThan(clearance);
   });
 });

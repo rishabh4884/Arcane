@@ -1,16 +1,13 @@
+import { surveyBanks } from './trailRelief.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
-import { LEVELS, trailPoint, TRAIL_SCALE, type LevelDef } from '../game/campaign.ts';
+import { LEVELS, type LevelDef } from '../game/campaign.ts';
+import { trailFrame } from './trailRoute.ts';
 import { terrainHeight } from './spatial.ts';
 
-export const checkpointProgress = (id:number) => (id-1)/(LEVELS.length-1);
+export { trailFrame };
 
-export function trailFrame(progress:number) {
-  const [mx,mz]=trailPoint(progress);
-  const [ax,az]=trailPoint(progress-0.002), [bx,bz]=trailPoint(progress+0.002);
-  const x=(mx-50)*TRAIL_SCALE, z=(mz-50)*TRAIL_SCALE;
-  return {x,z,heading:Math.atan2(bx-ax,az-bz)};
-}
+export const checkpointProgress = (id:number) => (id-1)/(LEVELS.length-1);
 
 export function encounterMatrix(progress:number) {
   const frame=trailFrame(progress);
@@ -55,42 +52,20 @@ export function yardRadius(x:number,z:number):number{
 export function trailMask() {
   const size=768,span=160,unit=span/size;
   const data=new Uint8Array(size*size*4);
-  let previous=trailFrame(0), walked=0;
-  for(let row=1;row<=960;row++){
-    const t=row/960,frame=trailFrame(t);
-    const ax=previous.x,az=previous.z,dx=frame.x-ax,dz=frame.z-az;
-    const length=Math.hypot(dx,dz);
-    if(length<.0001)continue;
-    // One side is undercut, the opposite verge creeps in. The width and the
-    // patches of exposed clay follow actual metres walked around each bend.
-    const left=1.36+.37*Math.sin(walked*.52)+.18*Math.sin(walked*1.17+.6);
-    const right=1.24+.31*Math.sin(walked*.34+1.8)+.21*Math.cos(walked*.92);
-    const width=Math.max(left,right)+unit;
-    const pixel=(v:number)=>Math.max(0,Math.min(size-1,Math.floor(v/unit+size*.5)));
-    for(let z=pixel(Math.min(az,frame.z)-width);z<=pixel(Math.max(az,frame.z)+width);z++){
-      for(let x=pixel(Math.min(ax,frame.x)-width);x<=pixel(Math.max(ax,frame.x)+width);x++){
-        const wx=(x+.5-size*.5)*unit-ax,wz=(z+.5-size*.5)*unit-az;
-        const u=THREE.MathUtils.clamp((wx*dx+wz*dz)/Math.max(.000001,dx*dx+dz*dz),0,1);
-        const lateral=(wx*(-dz)+wz*dx)/length;
-        const verge=lateral<0?left:right;
-        const station=walked+length*u;
-        const wear=Math.max(0,1-Math.hypot(wx-dx*u,wz-dz*u)/verge);
-        if(wear===0)continue;
-        const off=4*(z*size+x);
-        data[off]=Math.max(data[off],Math.round(wear*255));
-        // A heel cuts into the side of the camber. These broken streaks of
-        // clay sweep from one side to the other where the natural grade turns.
-        const seam=.42*Math.sin(station*.42+.7)+.24*Math.sin(station*.19);
-        const pocket=.62*Math.cos(station*.71-.21)+.38*Math.sin(station*1.23+.45);
-        const wetWidth=.12+.21*THREE.MathUtils.smoothstep(pocket,-.1,.72);
-        const slick=(1-THREE.MathUtils.smoothstep(Math.abs(lateral-seam),0,wetWidth))
-          *THREE.MathUtils.smoothstep(pocket,.02,.58)*THREE.MathUtils.smoothstep(wear,.06,.32);
-        data[off+1]=Math.max(data[off+1],Math.round(255*slick));
-      }
-    }
-    walked+=length;
-    previous=frame;
-  }
+  surveyBanks(size,unit,unit*(.5-size*.5),1.25,(index,x,z,distance,width)=>{
+    const wear=Math.max(0,1-distance/width);
+    const offset=4*index;
+    if (Math.round(wear*255)<=data[offset]) return;
+    data[offset]=Math.round(wear*255);
+    // Small concave hollows hold the last moisture. On a long slope
+    // only the downhill edge stays dark. No continuous reflective stripe.
+    const d=.68, y=terrainHeight(x,z);
+    const a=terrainHeight(x-d,z),b=terrainHeight(x+d,z);
+    const c=terrainHeight(x,z-d),e=terrainHeight(x,z+d);
+    const basin=a+b+c+e-4*y, grade=Math.hypot(a-b,c-e);
+    const damp=THREE.MathUtils.smoothstep(.55+basin*3.1-grade*2.3,.12,.89);
+    data[offset+1]=Math.round(255*damp*THREE.MathUtils.smoothstep(wear,0,.58));
+  });
   const midX=Math.round(cookingFire.x/unit+size*.5),midZ=Math.round(cookingFire.z/unit+size*.5);
   const margin=Math.ceil(5/unit);
   for(let z=Math.max(0,midZ-margin);z<=Math.min(size-1,midZ+margin);z++){

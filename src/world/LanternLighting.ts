@@ -38,8 +38,12 @@ export const SPELL_LIGHT_GLSL = `
     for (int i = 0; i < ${SPELL_LIGHT_COUNT}; i++) {
       vec4 l = uSpellLights[i];
       if (l.w <= 0.0) continue;
-      float reach = 1.0 - smoothstep(0.0, max(uSpellColors[i].w, 0.001), length(surface - l.xyz));
-      light += uSpellColors[i].rgb * reach * reach * l.w;
+      vec3 toward = l.xyz - surface;
+      float d = length(toward);
+      float reach = 1.0 - smoothstep(0.0, max(uSpellColors[i].w, 0.001), d);
+      float facing = dot(normal, toward)/max(d,.001);
+      float turn = dot(normal,normal)<.001 ? 1. : mix(.18,1.,smoothstep(-.24,.74,facing));
+      light += uSpellColors[i].rgb * reach * reach * l.w * turn;
     }
     for(int i=0;i<5;i++){
       vec4 lamp=uGladeLights[i];
@@ -73,10 +77,13 @@ export const LANTERN_GLSL = SPELL_LIGHT_GLSL + `
     for (int i = 0; i < 6; i++) {
       vec4 lamp = uLanterns[i];
       vec3 fromLamp = surface - lamp.xyz;
-      float reach = 1.0 - smoothstep(1.0, 9.5, length(fromLamp));
+      float d=length(fromLamp);
+      float reach = 1.0 - smoothstep(.76, 7.25, d);
+      float facing = dot(normal, -fromLamp)/max(d,.001);
+      float turn = dot(normal,normal)<.001 ? 1. : mix(.11,1.,smoothstep(-.29,.82,facing));
       // The metal hood casts the upper half of the lantern into shadow.
       float hood = 1.0 - smoothstep(-0.2, 1.5, fromLamp.y);
-      amount += reach * reach * hood * lamp.w;
+      amount += reach * reach * hood * lamp.w * turn;
     }
     if(uHearth.w>0.){
       vec3 toFire=uHearth.xyz-surface;

@@ -33,12 +33,12 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
       void main(){
         vec2 field=position.xz;
         float phase=dot(field,vec2(.25,.19));
-        float gust=woodlandWind(field,time);
+        float gust=woodlandWind(field,time-.14*clamp(shootHeight,0.,1.));
         float freeHeight=max(0.,shootHeight);
-        float tip=freeHeight*freeHeight/(.55+freeHeight);
+        float tip=freeHeight*freeHeight/(.31+freeHeight);
         float sway=gust*(1.15+.23*sin(time*2.12-phase*1.43-shootHeight*2.4))*tip;
         vec2 shove=rootShock(field);
-        world=position+vec3(.125*sway,0.,.071*sway);
+        world=position+vec3(.155*sway,-.019*sway*sway,.09*sway);
         world.xz+=shove*freeHeight*.84;world.y-=length(shove)*freeHeight*.44;
         n=normalize(normal+vec3(.07*sway,0.,.04*sway));
         pigment=color;blade=shootHeight;
@@ -66,8 +66,16 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         c*=mix(vec3(.46,.55,.67),vec3(1.14,1.18,1.07),openness);
         // Broadleaf and grass share the bank's dark value near their sheaths.
         // On the moonward side only the turning, exposed tip separates.
-        if(blade>=0.)c*=mix(.70,1.,max(openness,tip*.74));
-        c+=pigment*catchLight*tip*vec3(.37,.41,.45);
+        if(blade>=0.){
+          float exposed=smoothstep(.09,.43,blade)*smoothstep(.16,.85,openness);
+          // Most of a stand reads as one deep green shape, with a bright
+          // plane on the open side. Leave undercut sheaths against the bank.
+          float sweep=.5+.5*sin(world.x*1.82+world.z*2.14+.76*sin(world.z*3.2));
+          exposed*=smoothstep(.25,.83,sweep);
+          c*=mix(vec3(.40,.43,.53),vec3(.72,.72,.76),exposed);
+          catchLight*=.35+.65*exposed;
+        }
+        c+=pigment*catchLight*tip*vec3(.23,.25,.32);
         c+=pigment*(spellIllumination(world,normal)+vec3(1.55,.85,.27)*lanternIllumination(world,normal));
         float air=.85*(1.-exp(-max(length(world-cameraPosition)-7.,0.)/59.));
         gl_FragColor=vec4(mix(c,uAir,air),1.);
@@ -121,7 +129,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         const bank=side===0?-1:1,roll=.41+.25*bank*Math.sin(angle+1.24*t)+ruffle*Math.sin(t*13+bank);
         const px=cx-bank*Math.sin(sweep)*w,pz=cz+bank*Math.cos(sweep)*w;
         mixed.copy(bladePaint);
-        if(rooted)mixed.lerp(earth,.87*(1-THREE.MathUtils.smoothstep(t,0,.64)));
+        if(rooted)mixed.lerp(earth,.85*(1-THREE.MathUtils.smoothstep(t,.16,.78)));
         mixed.multiplyScalar((.68+.28*t)*(side===0?.88:1));
         const edge=vertices.length/3;
         if(j===sections){
@@ -197,7 +205,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         const sx=x+Math.sin(flow)*Math.cos(u)*len*1.65+Math.cos(flow)*Math.sin(u)*len*.43;
         const sz=z-Math.cos(flow)*Math.cos(u)*len*1.65+Math.sin(flow)*Math.sin(u)*len*.43;
         const h=(.14+rng()*.29)*scale,young=rng()<.4;
-        const pigment=opening?(young?'#606748':'#485440'):level.chapter===2?(young?'#697951':'#505e46'):(young?'#758050':'#526244');
+        const pigment=opening?(young?'#606748':'#485440'):level.chapter===2?(young?'#67715a':'#48574a'):(young?'#6c754f':'#526244');
         sward?.plant(sx,sz,flow-Math.PI*.5,.42+h*1.65,.27+h*.64);
         for(let j=0;j<7;j++){
           const fan=(j-3)*.63+rng()*.38,azimuth=u+fan;
@@ -205,12 +213,12 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
           const reach=h*(.53+rng()*1.06)*(1.46-.35*verge);
           const rise=h*(.65+rng()*.91)*(.60+.48*verge);
           const w=.014+rng()*.021;
-          if(opening){
+          if(opening || level.chapter===2 || i%4===0){
             // These fans grew along a wet shelf, with long swept leaves leaning
             // over the bare tread. A short, upturned blade sets off the long arc.
             const posture=Math.sin(tuft*3.27+j*2.18+turn);
             if((tuft+j)%4===2)continue;
-            const lay=flow-Math.PI*.5+.38*Math.cos(turn+tuft);
+            const lay=flow-Math.PI*.5+.38*Math.cos(turn+tuft)+(opening?0:.59*Math.sin(x*.68+z*.5));
             const arc=lay+fan*.62+posture*.16;
             const spread=posture>.50?.66:1.28;
             leaf(rx,ground(rx,rz)-.024,rz,arc,reach*spread,rise*(1.60-.60*spread),
@@ -233,16 +241,28 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         }
       }
     }else if(level.chapter===2){
-      sward?.plant(x,z,turn,.63*scale+.33,.42*scale+.22);
+      // Reeds only go to seed on the high side of the wet shelf. Elsewhere
+      // the flood lays a low mat in one direction, with one or two upturns.
+      const flow=frame.heading-Math.PI*.5+.36*Math.sin(x*.66-z*.32);
+      const stand=THREE.MathUtils.smoothstep(Math.sin(x*.64+z*.41)+Math.cos(x*.25-z*.86),-.35,1.22);
+      const tall=stand>.48 && Math.abs(bank)>1.92;
+      sward?.plant(x,z,flow,.69*scale+.43,.42*scale+.22);
       for(let j=0;j<8;j++){
-        const a=turn+j*2.4,h=scale*(.51+rng()*1.16);
-        const rx=x+rng()*.21,rz=z+rng()*.21,ry=ground(rx,rz)-.012,reach=.18+rng()*.27;
-        if(j%4===0){
-          const stalk=leaf(rx,ry,rz,a,reach*.65,h,.012,'#6b714c',.04,.03);
-          seedSpike(t=>stalk(.71+.235*t),.029*scale,'#765a41');
-        }else leaf(rx,ry,rz,a,reach*(1.13+.10*j),h*.73,.032,'#657452',.19+.032*j,.18*Math.sin(a));
+        const fan=(j-3.5)*.47;
+        const h=scale*(.64+rng()*.94);
+        const spread=rng()*.36-.18;
+        const rx=x+spread*Math.cos(flow),rz=z+spread*Math.sin(flow)+rng()*.16;
+        const ry=ground(rx,rz)-.018,reach=.23+rng()*.36;
+        if(tall && (j===3 || (j===5 && i%3===0))){
+          const stalk=leaf(rx,ry,rz,flow+fan,reach*.42,h,.014,'#696d4c',.05,.12);
+          seedSpike(t=>stalk(.67+.29*t),.031*scale,'#806149');
+        }else{
+          const a=flow+fan+.36*Math.cos(turn+fan);
+          const high=.34+.41*stand-.085*Math.abs(fan);
+          leaf(rx,ry,rz,a,reach*(1.22+.31*Math.sin(j)),h*high,.029+scale*.02,
+            j%3?'#465746':'#636f51',.35+.13*Math.abs(fan),.21*Math.sin(a));
+        }
       }
-
     }else if(level.chapter===3){
       const damp=Math.sin(.21*x+.13*z)+.64*Math.cos(z*.31)-.21*y;
       const hollow=Math.sin(x*.43+z*.16)*Math.cos(z*.33);

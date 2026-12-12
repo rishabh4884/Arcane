@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LANTERN_GLSL, groveLamps, SPELL_LIGHTS } from './LanternLighting.ts';
 import { type PaintCamera, viewLogScore } from './paintedShots.ts';
 import { forestLayout } from './spatial.ts';
-import { clayBounds, openingClayPaint } from './footwayPaint.ts';
+import { clayBounds, footwayPaint } from './footwayPaint.ts';
 import { trailMask } from './journeyFrame.ts';
 import { GROUND, paintedGround, rockPlacements, treePlacements } from './woodlandLayout.ts';
 import { ForestTreeDetail } from './render/ForestTreeDetail.ts';
@@ -90,7 +90,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
-      uniform vec3 uFillDir; uniform vec3 uMidColor; uniform vec3 uLitColor; uniform vec3 uShadeColor; uniform vec3 uAir;
+      uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uMidColor; uniform vec3 uLitColor; uniform vec3 uShadeColor; uniform vec3 uAir;
       ${fractureMask}
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
@@ -158,39 +158,38 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             vec4 trail=texture2D(tTread,soil/uTrailSpan+.5);
             float mould=psNoise(soil*vec2(.72,.52)+.49*psNoise(soil*.24));
             float brush=psNoise(soil*mat2(.90,.34,-.47,1.38));
-            float sleeve=smoothstep(.015,.73,trail.r+(mould-.50)*.26+(brush-.5)*.10)*uRoad;
+            float sleeve=smoothstep(.025,.68,trail.r+(mould-.50)*.43+(brush-.5)*.23)*uRoad;
             float yard=smoothstep(.04,.96,trail.b+(mould-.5)*.24)*uRoad;
-            // The damp middle of the footway shares a little of the wood's
-            // pigment. Compressed clay draws across it in broader dry planes.
-            vec3 bank=vColor*(.72+.23*mould);
-            vec3 loam=mix(bank*.65,vec3(.046,.031,.022),.67);
-            float scuff=smoothstep(.29,.70,.57*mould+.43*brush+.10*trail.r);
-            vec3 earth=mix(loam,vec3(.057,.039,.028),scuff);
+            // Large fields of leaf mould and silt cut across the path. Sharper
+            // edges belong to the shoulder that faces the sky.
+            float slope=dot(normalize(vNormalW).xz,normalize(uMoonDir.xz));
+            float cut=smoothstep(.33,.59,brush*.47+.53*mould+slope*1.65);
+            vec3 bank=vColor*mix(vec3(.47,.48,.63),vec3(.79,.71,.76),.71*cut+.29*mould);
+            float verge=smoothstep(.03,.28,sleeve)*(1.-smoothstep(.36,.75,sleeve));
+            bank*=1.-verge*.31;
+            float damp=trail.g*uRoad*(1.-yard);
+            vec3 loam=mix(bank*.65,vec3(.031,.023,.019),.67);
+            float scuff=smoothstep(.36,.59,.56*mould+.44*brush+.08*trail.r+slope*.85);
+            vec3 earth=mix(loam,vec3(.044,.031,.022),scuff);
+            earth=mix(earth,earth*vec3(.64,.70,.84),damp);
             local=mix(bank,earth,max(sleeve,yard));
             local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
             float contact=trail.a;
             local=mix(local,local*vec3(.38,.46,.43),smoothstep(.04,.85,contact));
-            // Moist clay shows a dark interior and one broken stroke of sky.
-            // Its reflection is directional and falls into shade under a bough.
-            float damp=trail.g*uRoad*(1.-yard);
-            float pool=smoothstep(.10,.58,damp+(brush-.52)*.10);
-            vec3 eyeDir=normalize(cameraPosition-vRestWorld);
-            float grazing=1.-max(0.,dot(eyeDir,normalize(vNormalW)));
-            float coolRim=smoothstep(.42,.73,damp)*(1.-smoothstep(.77,1.,damp));
-            coolRim*=smoothstep(.29,.55,brush)*(.19+.81*moon)*(.24+.76*grazing*grazing);
-            local=mix(local,vec3(.020,.023,.026)*(.68+.26*brush),pool*.86);
-            local+=vec3(.028,.040,.050)*coolRim;
             vec2 clayUV=(soil-uClayBounds.xy)/uClayBounds.zw;
             if(uRoad>.5 && all(greaterThanEqual(clayUV,vec2(0.))) && all(lessThanEqual(clayUV,vec2(1.)))){
-              vec3 slip=texture2D(tClay,clayUV).rgb;
-              local*=1.-.67*slip.g;
-              local+=slip.r*vec3(.055,.034,.017)*(.56+.44*brush);
-              local+=slip.b*vec3(.035,.066,.086)*(.28+.72*moon)*(.40+.60*grazing);
+              vec3 slip=texture2D(tClay,clayUV).rgb*(1.-yard);
+              float grazing=1.-max(0.,dot(normalize(cameraPosition-vRestWorld),normalize(vNormalW)));
+              local*=1.-.91*slip.g;
+              local+=slip.r*vec3(.038,.026,.015)*(.55+.45*brush);
+              // A thin facet of reflected sky breaks on the sunken side.
+              float glint=smoothstep(.035,.46,slip.b)*(.62+.38*slip.b);
+              local+=glint*vec3(.047,.092,.141)*(.28+.72*moon)*(.30+.70*grazing);
             }
             // Blades spring from the shaded thatch of their own stand. Keep hoof-worn
             // clay exposed where a clump borders the walking line.
             float bed=texture2D(tSward,soil/uTrailSpan+.5).r*uRoad*(1.-.88*max(sleeve,yard));
-            local=mix(local,local*vec3(.72,.83,.72)+vec3(.005,.008,.003),bed*(.68+.22*mould));
+            local=mix(local,local*vec3(.51,.59,.54)+vec3(.001,.002,.001),bed*(.78+.20*mould));
             // Leaf drifts follow the bank. One curled edge picks up light while the
             // buried half shares the value of the earth, especially under a root.
             vec2 grid=soil*3.15,cell=floor(grid);
@@ -209,7 +208,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             local=mix(local,litter,leaf*(.32+.41*mould)*(1.-.37*bed));
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));
           #endif
-          local*=mix(vec3(.51,.59,.74),vec3(1.34,1.36,1.39),moon);
+          local*=mix(vec3(.51,.59,.74),vec3(1.07,1.13,1.27),moon);
           float air = (1.0 - exp(-max(length(vRestWorld - cameraPosition) - 8.0, 0.0) / 62.0)) * 0.92;
           local = mix(local, uAir, min(air, 0.88));
           float coverage = clamp(w * 8.0, 0.0, 1.0);
@@ -218,7 +217,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           #endif
           vec3 col = mix(local, projected, coverage) * uTint * cloudShade(vRestWorld);
           float lamp=lanternIllumination(vRestWorld,normalize(vNormalW));
-          col+=lamp*(vColor*vec3(1.90,.92,.28)+vec3(.053,.021,.005))*(1.-coverage*.6);
+          col+=lamp*(mix(vColor,local,.62)*vec3(1.61,.83,.30)+vec3(.026,.012,.004))*(1.-coverage*.6);
           col += col * spellIllumination(vRestWorld,normalize(vNormalW)) * 1.2;
         #endif
         gl_FragColor = vec4(col, 1.0);
@@ -325,7 +324,7 @@ export class PaintedSet {
     };
     const sites = forestLayout();
     // The ground: the very terrain the creatures walk on.
-    this.slots.tClay.value=openingClayPaint();
+    this.slots.tClay.value=footwayPaint();
     const mask=trailMask();
     this.slots.tTread.value=mask.texture;this.slots.uTrailSpan.value=mask.span;
     const gd = paintedGround();

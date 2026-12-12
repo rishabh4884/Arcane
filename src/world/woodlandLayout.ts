@@ -1,3 +1,4 @@
+import { stoneSites, type RockPlacement } from './forestSites.ts';
 import { openingBankWeight } from './openingBanks.ts';
 import * as THREE from 'three';
 import { forestLayout, pathX, seededRandom, terrainHeight, type TreeSite } from './spatial.ts';
@@ -53,7 +54,7 @@ export function groundData(sites: readonly TreeSite[] = forestLayout()): GroundD
     c.lerp(humus, edge * 0.8);
     c.lerp(moss, Math.max(0, 1 - near * 0.9) * 0.85);
     c.lerp(trampled, clearing * 0.7);
-    c.lerp(soil, path * 0.75);
+    c.lerp(soil, path * .75 * smooth(Math.abs(z), 42, 50));
     // Cold leaf mould darkens the contact beneath the outward sweep of the roots.
     const rootPocket = (1-smooth(near,.28,1.16))*(.74+.26*wave(x,z,.94));
     c.lerp(humus,rootPocket*.62);
@@ -110,24 +111,11 @@ export function treePlacements(sites: readonly TreeSite[] = forestLayout(), has:
   return out;
 }
 
-export interface RockPlacement { x: number; y: number; z: number; scale: [number, number, number]; rotation: [number, number, number] }
+export type { RockPlacement } from './forestSites.ts';
 
-/** Stones gather: a few clusters near trees and at the clearing's edge, none in the lanes. */
 export function rockPlacements(sites: readonly TreeSite[] = forestLayout()): RockPlacement[] {
-  const rnd = seededRandom(9932);
-  const spots: Array<[number, number, number]> = [];
-  for (let i = 0; i < 400 && spots.length < 26; i++) {
-    const a = rnd() * Math.PI * 2, r = 12 + rnd() * 50;
-    const x = Math.sin(a) * r, z = Math.cos(a) * r - 10;
-    if (Math.abs(x - pathX(z)) < 4 || Math.hypot(x, z + 12) < 11 || Math.hypot(x, z - 17) < 7) continue;
-    if (sites.some((s) => Math.hypot(s.x - x, s.z - z) < s.scale * 1.6)) continue;
-    const cluster = rnd() < 0.6 ? 1 + Math.floor(rnd() * 3) : 1;
-    for (let k = 0; k < cluster; k++) spots.push([x + (rnd() - 0.5) * 2.4, z + (rnd() - 0.5) * 2.4, 0.5 + rnd() * (k ? 0.5 : 1.1)]);
-  }
-  return spots.map(([x, z, s]) => ({
-    x, y: terrainHeight(x, z) - 0.12 * s, z,
-    rotation: [(rnd() - 0.5) * 0.2, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.2] as [number, number, number],
-    scale: [s, s * (0.8 + rnd() * 0.4), s] as [number, number, number],
+  return stoneSites(sites).map(rock => ({
+    ...rock, y: terrainHeight(rock.x, rock.z) - .12 * rock.scale[0],
   }));
 }
 
