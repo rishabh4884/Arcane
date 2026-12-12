@@ -11,7 +11,9 @@ export function lastGrove():TreePlacement[] {
   return [
     tree('oak_edge_a',3.54,-13.08,-1.21,1.19),
     tree('oak_edge_b',4.46,-4.68,.98,1.04),
-    tree('oak_edge_b',11.38,-10.84,-2.29,1.19),
+    // Layer the lower fork over the bank. Its roots still frame the
+    // approach from the Loom without dividing the charge at the last bend.
+    tree('oak_edge_b',11.38,-12.60,-2.29,1.19),
     tree('oak_edge_a',7.67,-1.53,.98,1.12),
     tree('oak_edge_a',15.28,-5.18,-2.82,1.01),
     tree('oak_edge_b',-.89,-14.96,-.62,.96),

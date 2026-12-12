@@ -162,9 +162,18 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
               float pressure=bank+.105*brush+.042*vNormalW.y;
               float fold=smoothstep(.326-spread,.392+spread,pressure);
               float nick=smoothstep(.31,.53,cut);
-              base*=1.-.48*cut-.29*nick;
-              base+=(.68*bank+.40*fold)*(base*vec3(.63,.46,.32)+vec3(.018,.013,.008));
-              float relief=bank*.012-cut*.009;
+              // Split a plate into a broad middle and a short, warm
+              // return along the high side. The edge pinches out before
+              // the grain can form a stripe from the root to the crown.
+              float intoLight=dot(n,uFillDir);
+              float paper=ipNoise(vModel*vec3(5.2,2.1,5.2)+.6*vWoodNormal);
+              float pull=pressure+.13*(paper-.5)+.10*intoLight;
+              float scuff=smoothstep(.49-spread,.56+spread,pull);
+              float flank=smoothstep(-.46,.12,intoLight);
+              base*=1.-.52*cut-.28*nick;
+              base+=(.62*bank+.44*fold)*(base*vec3(.66,.48,.33)+vec3(.019,.012,.008));
+              base+=wood*flank*(.56*scuff+.22*fold)*vec3(.074,.039,.016);
+              float relief=bank*.017-cut*.013;
             #endif
           #endif
           #if !SNAG
@@ -260,6 +269,17 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           exposure*=.53+.47*smoothstep(-.21,.46,n.y);
           col+=base*lit*exposure*mix(vec3(.33,.32,.34),vec3(.19,.24,.20),leaf);
           col+=uRimColor*(rim*lit*exposure*readable)*mix(.088,.024,leaf);
+          #if !BIRCH && !SNAG
+            // A low root receives blue skylight on its rolled shoulder.
+            // Keep contact dark and break the glint at the underlying cut.
+            float heel=(1.-leaf)*readable*(1.-smoothstep(.55,1.55,vModel.y))
+                *smoothstep(.045,.27,vModel.y)*smoothstep(.36,1.14,length(radial));
+            float crest=smoothstep(.46,.78,n.y+.10*brush-.14*cut);
+            float glint=smoothstep(.62,.83,turn+.26*n.y+.08*brush);
+            col*=1.-.23*heel*(1.-shelf);
+            col+=heel*crest*(.12+.88*moon)*(.40+.60*bank)*night*
+                (vec3(.012,.020,.029)+uRimColor*.115*glint);
+          #endif
           col*=1.-.17*retreat;
         #elif OUTCROP
           // Draw the strike of the rock in its sculpt. Only the broken upper

@@ -115,6 +115,17 @@ def build(d: TreeDesign) -> AssetSpec:
                       mark(length, -.15-.12*foot, .84)]
             keys = [(0,.32,.42),(.17,.64,.54),(.34,.79,.86),
                     (.50,1.12,.90),(.65,.82,.68),(.84,.51,.39),(1,.13,.12)]
+            if d.paint == 'oak':
+                # Old roots carry a raised knuckle over the washed bank.
+                # Longer ones bow back out of the soil once before burying
+                # their ends. Keep the last point and the underside planted.
+                arch = width * (.46 if width > .31 else .31)
+                points[2] += .07*axis - .14*bend*cross
+                points[3] += .09*axis + [0, arch*.38, 0]
+                points[4] += [0, arch, 0] + .13*bend*cross
+                points[5] += [0, arch*.31, 0] - .20*bend*cross
+                keys = [(0,.32,.42),(.17,.64,.54),(.34,.84,.93),
+                        (.50,1.12,.96),(.65,.76,.81),(.84,.44,.48),(1,.13,.12)]
             s.limb(points, radii=[(t,width*ru,width*rv) for t,ru,rv in keys],
                    square=[(0,2.15),(.46,2.71),(.73,2.2),(1,1.9)], up=axis,
                    attr=bark,k=.226*foot,twist=[(0,0),(.57,bend*.65),(1,0)])
@@ -127,6 +138,15 @@ def build(d: TreeDesign) -> AssetSpec:
                         points[5]+cross*(1.69*width*hand)-[0,.13,0]]
                 s.limb(branch,radii=[(0,.11,.14),(.35,.184,.18),(.67,.136,.121),(1,.051,.035)],
                        up=axis,attr=bark,k=.094)
+                if d.paint == 'oak':
+                    # A tendon rising from the shoulder runs off to one
+                    # side of the knee. Both ends turn back into the wood.
+                    tendon = [points[1],points[2]+axis*.23,
+                              points[3]+[0,width*.72,0]+cross*(width*.28*hand),
+                              points[4]+[0,width*.63,0]+cross*(width*.42*hand),points[5]]
+                    s.limb(tendon,radii=[(0,.061,.087),(.32,.146,.164),(.57,.155,.142),
+                                         (.78,.109,.090),(1,.048,.060)],
+                           square=[(0,2),(.48,2.51),(1,2)],up=axis,attr=bark,k=.089)
             continue
         else:
             # Start each flute well inside the bole. The exposed ridge grows
@@ -370,6 +390,22 @@ def paint(m: Surface, d: TreeDesign, shelter: Sculpt | None = None) -> Painted:
         hol = np.linalg.norm((P - np.array(d.hollow)) / (np.array([0.24, 0.4, 0.3]) * d.base * 1.25), axis=1) < 1.05
         c = np.where((hol & (m.ao < 0.8))[:, None], srgb_to_linear(np.array([0.04, 0.03, 0.025])), c)
     if d.paint == 'oak':
+        # Each painted return follows its own knee from the standing
+        # flute down to the windward side of the rolled wood. A short
+        # crease separates it from the adjoining fold in the root fan.
+        for angle, h, length, width, bend in d.root_fan:
+            axis = np.array([np.cos(angle),0.,np.sin(angle)])
+            run = P @ axis
+            travel = smoothstep(.76, length*.73, run)
+            across = P @ np.array([-axis[2],0.,axis[0]]) - bend*(travel-.1)
+            across *= 1 if bend < 0 else -1
+            turn = across/width - .33*travel + .11*np.sin(4*run+2*P[:,1])
+            exposed = smoothstep(.43,.93,run) * (1.-smoothstep(.56*h,h,P[:,1]))
+            exposed *= smoothstep(.018,.28,P[:,1]) * smoothstep(-.14,.56,N[:,1]+.15)
+            plate = exposed * (1.-smoothstep(.23,.72,abs(turn)))
+            stroke = exposed * (1.-smoothstep(.04,.32,abs(turn-.75)))
+            c *= 1.-.46*stroke[:,None]
+            c += np.outer(plate,[.054,.032,.017])
         # A cool recess is local to the stem. Keep the raised edge warm.
         a = 3.32 if d.seed == 11 else .84
         near = np.cos(np.arctan2(P[:,2],P[:,0])-a)

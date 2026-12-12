@@ -113,7 +113,13 @@ export function treePlacements(sites: readonly TreeSite[] = forestLayout(), has:
     if (lod < 2 && r > 0.93 && snags < 5) { kind = 'snag_edge_a'; snags++; }
     if (!has(kind)) kind = TREE_KINDS.find(has) ?? kind;
     const sector = Math.floor(((Math.atan2(s.x, s.z + 12) / (Math.PI * 2) + 1) % 1) * SECTORS);
-    out.push({ kind, x: s.x, y: terrainHeight(s.x, s.z) - 0.05, z: s.z, scale: 0.8 + s.scale * 0.32 + (kind === 'birch_edge_a' ? -0.1 : 0), yaw: rnd() * Math.PI * 2, lod, sector });
+    // At the opening bend the two storm oaks used to raise identical
+    // limbs one above the other. Turn the rear arm across the clearing
+    // and let the foreground hollow oak show its near root in profile.
+    let yaw = rnd() * Math.PI * 2;
+    if (Math.hypot(s.x+41.11,s.z-14.21)<.1) yaw = 4.40;
+    if (Math.hypot(s.x+35.40,s.z-26.46)<.1) yaw = 2.18;
+    out.push({ kind, x: s.x, y: terrainHeight(s.x, s.z) - 0.05, z: s.z, scale: 0.8 + s.scale * 0.32 + (kind === 'birch_edge_a' ? -0.1 : 0), yaw, lod, sector });
   }
   return out;
 }
