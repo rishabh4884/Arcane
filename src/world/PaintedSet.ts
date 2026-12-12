@@ -86,7 +86,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       uniform sampler2D tPaintA; uniform sampler2D tDepthA; uniform mat4 uPaintVPA; uniform vec3 uPaintCamA;
       uniform sampler2D tPaintB; uniform sampler2D tDepthB; uniform mat4 uPaintVPB; uniform vec3 uPaintCamB;
       uniform sampler2D tTread,tSward,tClay; uniform vec4 uClayBounds; uniform float uRoad,uTrailSpan;
-      uniform float uMix; uniform float uDepthMax; uniform float uShotGround; uniform vec3 uFallback; uniform vec3 uTint; uniform float uTime;
+      uniform float uMix; uniform float uDepthMax; uniform float uShotGround; uniform vec3 uFallback; uniform vec3 uTint; uniform float uTime,uDaylight;
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
@@ -214,6 +214,18 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
           float coverage = clamp(w * 8.0, 0.0, 1.0);
           #if GROUND
             coverage *= uShotGround;
+            // The old plates have their own sun and their own shadows.
+            // Borrow their pigment and broken brushwork at night without
+            // letting them erase the relief and light of the living set.
+            if(coverage>0.){
+              vec3 weights=vec3(.26,.64,.10);
+              float luma=dot(projected,weights);
+              vec3 dye=projected/max(.004,luma);
+              float wash=.68+.78*smoothstep(.008,.19,luma);
+              vec3 stained=mix(local,dye*dot(local,weights),.39)*wash;
+              projected=mix(stained,projected,uDaylight);
+              coverage*=mix(.68,1.,uDaylight);
+            }
           #endif
           vec3 col = mix(local, projected, coverage) * uTint * cloudShade(vRestWorld);
           float lamp=lanternIllumination(vRestWorld,normalize(vNormalW));

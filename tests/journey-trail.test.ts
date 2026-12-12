@@ -24,6 +24,7 @@ describe('the mapped forest trail',()=>{
     expect(gap).toBeGreaterThan(0.42);
   });
   it.each([
+    { reach: 'Bower', from: 10.75, to: 11.65, clearance: 2 },
     { reach: 'Deeps', from: 26.75, to: 29.25, clearance: 1 },
     { reach: 'Heartwood', from: 21.5, to: 22.6, clearance: 2 },
   ])('leaves an eye-level sightline around the $reach bend in both directions',({from,to,clearance})=>{

@@ -40,13 +40,13 @@ function firstObstruction(mesh: THREE.Mesh) {
 }
 
 describe('walking through planted landmarks', () => {
-  it.each(['stile', 'market', 'antlerhall', 'bellmeadow'] as const)('keeps the lane through %s clear', piece => {
+  it.each(['stile', 'market', 'warcamp', 'bower', 'antlerhall', 'bellmeadow'] as const)('keeps the lane through %s clear', piece => {
     const stop = LEVELS.find(level => regionFor(level).set === piece)!;
     const particles = new ParticleSystem(1);
     const obstacles: ForestEnvironment['obstacles'] = [];
     const site = new Regions({ obstacles } as ForestEnvironment, particles, particles);
     try {
-      site.placeLandmark(piece, regionFor(stop).seed, landmarkMatrix(stop));
+      site.placeLandmark(piece, stop.id*7919, landmarkMatrix(stop));
       site.group.updateMatrixWorld(true);
       let meshes = 0;
       site.group.traverse(object => {
@@ -56,9 +56,25 @@ describe('walking through planted landmarks', () => {
         expect(station, `${object.name || piece} crosses the walking lane at ${station}`).toBeUndefined();
       });
       expect(meshes).toBeGreaterThan(0);
+      const counts: Partial<Record<typeof piece, number>> = { market:6, warcamp:4, bower:7 };
+      const count = counts[piece];
+      if (count) {
+        site.setOnTrail(true);
+        site.setOnTrail(true);
+        expect(obstacles).toHaveLength(count);
+        for (const foot of obstacles) {
+          expect(foot.detour).toBe(true);
+          const gap = Math.min(...banks.map(({x,z}) => Math.hypot(x-foot.x,z-foot.z) - foot.radius));
+          expect(gap).toBeGreaterThan(1);
+        }
+        site.setOnTrail(false);
+        expect(obstacles).toHaveLength(0);
+        site.setOnTrail(true);
+      }
     } finally {
       site.clear();
       particles.dispose();
     }
+    expect(obstacles).toHaveLength(0);
   });
 });

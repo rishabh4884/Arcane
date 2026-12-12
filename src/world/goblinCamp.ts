@@ -77,7 +77,7 @@ export function patchedShelter(x:number,z:number,yaw:number,ground:(x:number,z:n
   group.add(wood.mesh('Forks, lashings and an empty bowl'),awning);group.name='Patched shelter';
   const positions=mesh.getAttribute('position') as THREE.BufferAttribute;
   let last=-1;
-  return {group,update(time:number){
+  return {group,radius:width,height,update(time:number){
     if(Math.abs(time-last)<1/24)return;
     last=time;
     for(let i=0;i<positions.count;i++){
@@ -95,7 +95,7 @@ export function cookyard(ground:(x:number,z:number)=>number,random:()=>number) {
   const wood=(points:V3[],radii:number[],tint:string)=>
     paint.add(tube(points,radii,{segments:Math.max(8,points.length*3),radial:8}),tint);
   for(const [cx,cz,bearing,length,count] of [
-    [-8,-26,-.38,6.2,7],[-3.0,-32,.23,5.6,6],[4.1,-30,.56,5.1,6],[9.1,-25,1.12,4.7,5],
+    [-8.45,-27,-.42,5.2,7],[-3.0,-33,.23,5.6,6],[4.1,-30.5,.51,5.1,6],[8.69,-25,1.44,4.7,5],
   ]){
     const sideX=Math.cos(bearing),sideZ=Math.sin(bearing);
     const seats:V3[]=[];

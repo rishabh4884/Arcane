@@ -69,9 +69,19 @@ layBend(14*samplesPerBend,16*samplesPerBend,(a,b,approach,departure)=>{
   return line;
 });
 
+const stationAt=(id:number)=>trailSamples.findIndex(point=>point[2]>=trailLength*(id-1)/(TRAIL_STATIONS-1));
+// Walk the cool side of the mulberry hollow. From the upper lip the fork
+// frames the Matron on the right without hiding her hands or the pot.
+layBend(stationAt(10.16),stationAt(12.1),(a,b,approach,departure)=>{
+  const hollow=new Vector2(8.84,-35.48);
+  const line=new CurvePath<Vector2>();
+  line.add(new CubicBezierCurve(a,a.clone().addScaledVector(approach,2.25),new Vector2(6.12,-34.9),hollow));
+  line.add(new CubicBezierCurve(hollow,new Vector2(11.56,-36.06),b.clone().addScaledVector(departure,-2.62),b));
+  return line;
+});
+
 // Walk around the southern dripline of the two Heartwood oaks. Threading
 // between their buttresses put Grael's silhouette behind the nearer trunk.
-const stationAt=(id:number)=>trailSamples.findIndex(point=>point[2]>=trailLength*(id-1)/(TRAIL_STATIONS-1));
 layBend(stationAt(21.04),stationAt(23.62),(a,b,approach,departure)=>{
   const opening=new Vector2(12.5,40.9);
   const line=new CurvePath<Vector2>();

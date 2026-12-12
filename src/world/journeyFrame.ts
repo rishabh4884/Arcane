@@ -30,8 +30,11 @@ export function landmarkMatrix(stop:LevelDef):THREE.Matrix4 {
   matrix.scale(new THREE.Vector3(scale,scale,scale));
   const centre=new THREE.Vector3(0,0,-12).applyMatrix4(matrix);
   matrix.elements[13]=terrainHeight(centre.x,centre.z);
-  matrix.elements[12]+=Math.cos(frame.heading)*3.8;
-  matrix.elements[14]+=Math.sin(frame.heading)*3.8;
+  // The far side of the cookyard backs onto the later Widow switchback.
+  // Shift the entire clearing, including its fire, wear mask and tents.
+  const bank = stop.boss === 'gorrik' ? 1.09 : 3.8;
+  matrix.elements[12]+=Math.cos(frame.heading)*bank;
+  matrix.elements[14]+=Math.sin(frame.heading)*bank;
   return matrix;
 }
 

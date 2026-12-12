@@ -5,6 +5,7 @@ import { coldFireGlade, lanternWalk } from './deepsLandmarks.ts';
 import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
+import { mothBower } from './bower.ts';
 import { bellMeadow, crookedStile, antlerWalk } from './roadside.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
@@ -170,9 +171,9 @@ export class Regions {
 
   setOnTrail(visible:boolean) {
     this.group.visible=visible;
-    for (const stone of this.footings) {
-      const i=this.env.obstacles.indexOf(stone);
-      if(visible && i<0)this.env.obstacles.push(stone);
+    for (const foot of this.footings) {
+      const i=this.env.obstacles.indexOf(foot);
+      if(visible && i<0)this.env.obstacles.push(foot);
       if(!visible && i>=0)this.env.obstacles.splice(i,1);
     }
   }
@@ -255,7 +256,7 @@ export class Regions {
     if (piece==='chapel') this.footings=chapelFootings(matrix);
     const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','bellmeadow'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
-    this.set(piece,mulberry(seed),ground);
+    this.set(piece,mulberry(seed),ground,matrix);
     if (DRAWN_LOOK) drawn(this.group);
     this.group.applyMatrix4(matrix);
   }
@@ -644,7 +645,14 @@ export class Regions {
     this.particles.emit({...particle,x:p.x,y:p.y,z:p.z});
   }
 
-  private set(piece: SetPiece, rng: () => number, ground = terrainHeight): void {
+  private set(piece: SetPiece, rng: () => number, ground = terrainHeight, planted?:THREE.Matrix4): void {
+    // Only landmarks placed on the playable trail participate in steering.
+    // The same models can also be built in a film's own coordinate system.
+    const footprint=(x:number,z:number,radius:number,height:number)=>{
+      if(!planted)return;
+      const p=new THREE.Vector3(x,0,z).applyMatrix4(planted), scale=planted.elements[5];
+      this.footings.push({x:p.x,z:p.z,radius:radius*scale,height:height*scale,detour:true});
+    };
     const wood = std('#4a3826'), cloth = std('#6a3a34', { side: THREE.DoubleSide }), stone = std('#6e6b66', { flat: true });
     switch (piece) {
       case 'stile':
@@ -654,18 +662,23 @@ export class Regions {
         const sites=[[-15.5,-7,.61],[1.4,-5.8,-.82],[-14.2,-17.6,.94],[5.3,-17.8,-.91],[-16.3,-26.3,.68],[3.2,-26.8,-.24]];
         sites.forEach(([x,z,yaw],i)=>{
           const shelter=patchedShelter(x,z,yaw,ground,i);
+          footprint(x,z,shelter.radius,shelter.height);
           this.add(shelter.group);this.animated.push(shelter.update);
         });
         break;
       }
       case 'warcamp': {
         this.add(cookyard(ground,rng));
-        [[-4.7,-23.4,.91],[4.65,-26.4,-1.04],[-2.4,-31.0,.20]].forEach(([x,z,yaw],i)=>{
+        const pitches=planted ? [[-3.36,-25.1,.96],[4.65,-26.4,-1.04],[-1.7,-30.55,.20]]
+          : [[-4.7,-23.4,.91],[4.65,-26.4,-1.04],[-2.4,-31.0,.20]];
+        pitches.forEach(([x,z,yaw],i)=>{
           const shelter=patchedShelter(x,z,yaw,ground,i+1);
+          footprint(x,z,shelter.radius,shelter.height);
           this.add(shelter.group);this.animated.push(shelter.update);
         });
         // A bonfire throwing sparks.
         const fx = 0, fz = -22, fy = ground(fx, fz);
+        footprint(fx,fz,1.14,.55);
         const flames=new THREE.Group();
         for(let i=0;i<4;i++){
           const a=i*2.37,dx=Math.cos(a)*.28,dz=Math.sin(a)*.24;
@@ -691,49 +704,9 @@ export class Regions {
         break;
       }
       case 'bower': {
-        // Six rooted nursery trees carry the silk. Every suspension point is sampled from its
-        // visible bough; the anchor stays fixed while only the hanging thread and cocoon sway.
-        const silk = new THREE.MeshBasicMaterial({ color: '#d8d2c4', transparent: true, opacity: 0.45 });
-        const supports: THREE.CatmullRomCurve3[] = [];
-        for (let k = 0; k < 6; k++) {
-          const side = k % 2 ? -1 : 1, x = side * (11 + (k % 3) * 2), z = -7 - Math.floor(k / 2) * 10;
-          const y = ground(x, z), h = 11 + (k % 3);
-          const points: [number, number, number][] = [[x,y-0.2,z], [x+side*0.5,y+4,z-0.5], [x,y+h-2,z], [x-side*3,y+h,z+0.6], [x-side*7,y+h-0.5,z+1.5]];
-          this.add(new THREE.Mesh(tube(points, [0.75,0.56,0.34,0.2,0.035], {radial:12,segments:48}), wood));
-          for (let r = 0; r < 3; r++) {
-            const a = r * Math.PI * 2 / 3;
-            this.add(new THREE.Mesh(tube([[x,y+0.5,z],[x+Math.cos(a),y+0.08,z+Math.sin(a)],[x+Math.cos(a)*2.3,ground(x+Math.cos(a)*2.3,z+Math.sin(a)*2.3)-0.03,z+Math.sin(a)*2.3]], [0.35,0.2,0.02], {radial:8}), wood));
-          }
-          supports.push(new THREE.CatmullRomCurve3(points.map((p)=>new THREE.Vector3(...p)), false, 'centripetal'));
-        }
-        for (let i = 0; i < 26; i++) {
-          const p = supports[i % supports.length].getPoint(0.57 + Math.floor(i / 6) * 0.095), hang = 2.5 + rng() * 3;
-          const g = new THREE.Group();
-          g.position.copy(p);
-          g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, hang, 3).translate(0, -hang / 2, 0), silk));
-          const c = new THREE.Mesh(plain(rough(ellipsoid([0, -hang - 0.5, 0], [0.28, 0.6, 0.28], { widthSegments: 10, heightSegments: 10 }), 0.05, 6, 0.4)), std('#c9c0ae'));
-          g.add(c);
-          this.add(g);
-          const ph = rng() * 6;
-          this.animated.push((t) => { g.rotation.z = Math.sin(t * 0.6 + ph) * 0.05; g.rotation.x = Math.cos(t * 0.45 + ph) * 0.04; });
-        }
-        {
-          const pot = this.add(new THREE.Group());
-          pot.position.set(-2.8,ground(-2.8,-8.5),-8.5);
-          const shell = lathe([[0.46,0.13],[0.71,0.19],[0.84,0.46],[0.79,0.82],[0.68,0.91],[0.72,0.96],[0.67,0.97],[0.63,0.85]],{segments:40});
-          pot.add(new THREE.Mesh(shell,std('#46352f',{side:THREE.DoubleSide})));
-          for(const sign of [-1,1]){
-            const handle = new THREE.Mesh(new THREE.TorusGeometry(0.16,0.035,7,18),wood);
-            handle.position.set(sign*0.77,0.72,0);pot.add(handle);
-          }
-          const broth = new THREE.Mesh(new THREE.CircleGeometry(0.677,40),std('#705739'));
-          broth.rotation.x=-Math.PI/2;broth.position.y=0.84;pot.add(broth);
-          const bowls = [[0.04,0.02],[0.12,0.04],[0.19,0.16],[0.17,0.17],[0.08,0.06]] as const;
-          for(let i=0;i<4;i++){
-            const bowl=new THREE.Mesh(lathe(bowls,{segments:20}),std('#997457',{side:THREE.DoubleSide}));
-            bowl.position.set(-0.9+i*0.48,0,1.2+Math.sin(i)*0.14);pot.add(bowl);
-          }
-        }
+        const bower=mothBower(ground,rng,!!planted);
+        for(const foot of bower.feet)footprint(foot.x,foot.z,foot.radius,foot.height);
+        this.add(bower.group);this.animated.push(bower.update);
         break;
       }
       case 'chapel': {

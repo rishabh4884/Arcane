@@ -179,44 +179,86 @@ const TUCK: Script = {
 const MATRON: Script = {
   id: 'matron', region: 'bower', duration: 27, mood: 'edge',
   camera: [
-    { t: 0, p: G(-4, 1.3, 3), l: G(0, 7, -12), fov: 50 },
-    { t: 8, p: G(-2.2, 1.6, -1.5), l: G(0, 5, -12), fov: 46 },
-    { t: 15, p: G(0.6, 3.2, -5.2), l: G(0, 5.2, -12), fov: 36 },
-    { t: 22, p: G(0.2, 1.8, 2.5), l: G(0, 4.2, -12), fov: 52 },
-    { t: 27, p: G(0, 1.85, 6), l: G(0, 4, -12), fov: 56 },
+    // The smallest case stirs. The shape sheltering it opens her wings.
+    { t: 0, p: G(-6.4,5.86,.6), l: G(-3.2,8.6,-9.2), fov:50 },
+    { t: 3.8, p: G(-4.9,5.54,.3), l:G(-1,10.12,-11), fov:52 },
+    { t: 8.8, p: G(-1.4,1.64,-.85), l:G(0,4.49,-12), fov:47 },
+    { t: 11.6, p:G(-.71,1.63,-1.05), l:G(.21,4.28,-12), fov:43 },
+    // Come close on the hand lifting the cage, away from the title.
+    { t: 13.35, p:G(-.53,1.78,-1.36), l:G(.24,4.2,-12), fov:43 },
+    { t: 13.39, p:G(-2.34,3.65,-5.36), l:G(.01,4.66,-11.6), fov:34, ease:'cut' },
+    { t: 17.19, p:G(-1.87,3.86,-5.68), l:G(.12,4.73,-11.65), fov:33 },
+    { t: 17.84, p:G(-1.82,3.85,-5.68), l:G(-.14,4.46,-11.48), fov:34 },
+    // She checks the bowls before turning her attention to our hands.
+    { t: 17.88, p:G(-1.92,2.64,-3.82), l:G(-2.72,.05,-8.11), fov:42, ease:'cut' },
+    { t: 20.42, p:G(-2.12,2.44,-4.16), l:G(-2.78,.10,-8.13), fov:41 },
+    { t: 20.46, p:G(-1.86,1.36,-2.42), l:G(-.92,3.03,-11.2), fov:53, ease:'cut' },
+    { t: 22.26, p:G(-1.16,1.45,-1.36), l:G(-.39,3.58,-11.67), fov:52 },
+    { t: 27, p:G(.07,1.85,2.94), l:G(.01,3.87,-11.77), fov:47 },
   ],
-  title: { at: 11, until: 17, name: 'The Moth Matron', subtitle: 'Mother of the Bower' },
+  title: { at: 5.83, until: 8.65, name: 'The Moth Matron', subtitle: 'Mother of the Bower' },
   lines: [
-    { at: 9.5, until: 13, speaker: 'The Moth Matron', kind: 'whisper', text: 'Stop there. I can feel your steps in the thread.' },
-    { at: 13.5, until: 17.5, speaker: 'The Moth Matron', kind: 'whisper', text: 'See the little lights above you? I took them off the men who cut through my silk.' },
-    { at: 18, until: 22, speaker: 'The Moth Matron', kind: 'whisper', text: 'The men came back with bigger sacks. I had a pot on by then.' },
-    { at: 22.5, until: 26.5, speaker: 'The Moth Matron', kind: 'whisper', text: 'Come in where I can see you. I want to know who’s been walking under my children.' },
+    { at: 2.3, until: 5.8, speaker:'The Moth Matron', kind:'whisper', text:'There, little one. Back to sleep.' },
+    { at: 9.15, until: 12.96, speaker:'The Moth Matron', kind:'whisper', text:'Stay where you are. I can feel your steps in the silk.' },
+    { at: 13.48, until: 17.65, speaker:'The Moth Matron', kind:'whisper', text:'These were on the men who cut my children down.' },
+    { at: 18, until: 22, speaker:'The Moth Matron', kind:'whisper', text:'They came back for the lights. I had the pot on by then.' },
+    { at: 22.54, until: 26.6, speaker:'The Moth Matron', kind:'whisper', text:'Come a little closer. Let me see your hands.' },
   ],
+  sounds:[{at:3.81,kind:'wingbeat'},{at:7.62,kind:'wingbeat'},{at:14.83,kind:'bone-creak'},{at:22.56,kind:'wingbeat'}],
   build(s) {
-    s.actor('matron', MOTH_MATRON, 0, -12, 0, 10, 0.5);
-    s.actor('m1', GLOOM_MOTH, 3, -10, 0, 3, 0.1);
-    s.actor('m2', GLOOM_MOTH, -3, -10, 0, 3.6, 0.7);
+    s.actor('matron',MOTH_MATRON,-1.46,-12.47,-.5,7.14,.5);
+    s.actor('m1',GLOOM_MOTH,4.9,-12,0,3,.1);
+    s.actor('m2',GLOOM_MOTH,-4.5,-12,0,3.6,.7);
   },
-  tick(s, t, dt) {
-    s.hover('matron', 10 - smooth(2, 9, t) * 8.8);
-    s.act('matron', t > 14 && t < 20 ? 'windup' : t >= 20 ? 'windup' : 'idle', t > 14 && t < 20 ? smooth(14, 17, t) * 0.8 : t >= 20 ? smooth(20, 23, t) : 0, t >= 20 ? 'brood' : 'children');
-    const a = s.actors.get('matron');
-    if (a) a.input.extra = (an) => an.rig.rot('head', -0.16 * bump(13.5, 17.5, t) + 0.24 * bump(18, 22, t), 0.22 * bump(17.3, 22, t), 0.35 * bump(9, 14, t))
-      .rot('shoulderL', -0.36 * smooth(22.5, 25.5, t)).rot('elbowL', -0.31 * smooth(22.5, 25.5, t));
-    for (const [k, r, sp, off] of [['m1', 4.2, 0.55, 0], ['m2', 5.4, -0.42, 2]] as const) {
-      const ang = t * sp + off, x = Math.cos(ang) * r, z = -12 + Math.sin(ang) * r;
-      const m = s.actors.get(k)!;
-      m.figure.group.position.set(x, terrainHeight(x, z), z);
-      m.input.velocity.set(-Math.sin(ang) * r * sp, 0, Math.cos(ang) * r * sp);
-      m.input.faceYaw = Math.atan2(m.input.velocity.x, m.input.velocity.z);
-      m.input.pose = 'walk';
+  tick(s,t,dt) {
+    const hush=1-smooth(3.04,5.1,t),turn=smooth(3.3,7.8,t);
+    const fall=smooth(3.46,8.76,t),brake=bump(6.7,9.96,t),lean=smooth(21.44,25.74,t);
+    const offer=smooth(13.07,15.42,t)*(1-smooth(17,19.23,t));
+    const bowls=smooth(16.8,18.04,t)*(1-smooth(20.7,22.6,t));
+    const stop=bump(8.77,13.54,t),listen=bump(2.98,4.48,t);
+    const mother=s.get('matron'),pos=mother.group.position;
+    pos.copy(s.at(-1.46*(1-turn)+.28*brake-.27*bowls,-12.47+.49*fall+.92*lean));
+    const height=7.14-5.96*fall-.23*brake-.24*lean+.11*listen;
+    s.hover('matron',height);
+    s.face('matron',-.50*hush-.14*offer-.44*bowls+.05*lean);
+    const gaze=s.camera.position.clone().lerp(s.at(-6.5,-6,7.1),hush).lerp(s.at(.2,-11,3.94),offer*.73)
+      .lerp(s.at(-2.8,-8.5,.83),bowls);
+    gaze.y-=height;
+    s.look('matron',gaze);
+    s.act('matron','idle');
+    s.actors.get('matron')!.input.extra=({rig:r})=>{
+      r.rot('head',.09*hush+.08*offer-.13*listen,-.23*listen,.21*hush-.18*stop+.08*lean)
+        .rot('spine',.18*lean-.14*brake,-.14*bowls,.07*brake)
+        .rot('chest',.10*offer+.08*bowls,.22*hush-.08*stop)
+        .rot('antL',-.21*listen,.1*stop,-.26*listen).rot('antR',-.31*listen,.22*hush)
+        .rot('wingL',0,-.52*brake,.27*brake+.14*hush).rot('wingR',0,.44*brake,-.36*brake)
+        .rot('tail1',.42*bump(4.8,9.2,t)-.16*brake,0,-.12*lean)
+        .rot('tail2',.43*bump(5.6,10,t),0,.17*brake)
+        .rot('shoulderR',-.88*hush-.72*stop+.21*bowls,0,-.72*hush-.44*stop)
+        .rot('elbowR',-.46*hush-.66*stop).rot('wristR',.34*stop,0,-.36*stop)
+        .pos('cage',0,.31*offer,.09*offer).rot('cage',-.11*offer,.21*offer)
+        .rotPair('shoulder2',-.42*offer).rotPair('elbow2',-.18*offer)
+        .rot('shoulderL',-.64*offer-1.03*lean,-.14*lean,.56*offer+.43*lean)
+        .rot('elbowL',-.46*offer-.58*bump(22.26,26.97,t))
+        .rot('wristL',.39*lean,-.51*lean,.16*offer).rot('handL',-.27*lean);
+    };
+    // The two children answer from opposite sides of the clearing. Leave
+    // her eyes and cage clear when she holds our gaze, even between keys.
+    for(const [key,side,lag] of [['m1',1,0],['m2',-1,.9]] as const){
+      const m=s.actors.get(key)!,u=t-lag,dart=bump(4.1,10.6,u),come=bump(20.1,27.7,u);
+      const arc=u*.88, radius=5.48-.82*dart-1.09*come;
+      const x=side*(radius+.62*Math.cos(arc)),z=-12.5+1.06*Math.sin(arc)+.72*dart;
+      m.figure.group.position.copy(s.at(x,z));
+      s.hover(key,3.7+.47*Math.sin(u*1.73)+1.43*dart-.81*come);
+      m.input.velocity.set(-side*.55*Math.sin(arc),0,.94*Math.cos(arc));
+      m.input.faceYaw=-side*(.81+.26*Math.sin(arc));m.input.pose='walk';
+      s.look(key,pos);
     }
-    // A storm of small moths wheels about her.
-    for (let i = 0; i < 3; i++) {
-      const ang = Math.random() * TAU, r = 2 + Math.random() * 7, y = 1 + Math.random() * 8;
-      s.stage.mist.emit({ x: Math.cos(ang) * r, y: terrainHeight(0, -12) + y, z: -12 + Math.sin(ang) * r, vx: -Math.sin(ang) * 2.5, vy: (Math.random() - 0.5), vz: Math.cos(ang) * 2.5, color: new THREE.Color('#3a332b'), size: 0.14, sizeEnd: 0.1, alpha: 0.9, ttl: 1.8, drag: 0.2, style: 'mist' });
+    if (Math.random()<dt*12){
+      const a=Math.random()*TAU,r=4+Math.random()*5;
+      s.stage.particles.emit({x:Math.cos(a)*r,y:s.ground(0,-12)+2+Math.random()*7,z:-12+Math.sin(a)*r,
+        vx:-Math.sin(a)*.27,vy:-.19,vz:Math.cos(a)*.29,color:new THREE.Color('#e1c6aa'),size:.028,sizeEnd:.009,ttl:2.9,drag:.28,style:'glow'});
     }
-    if (Math.random() < dt * 20) s.stage.particles.emit({ x: (Math.random() - 0.5) * 12, y: terrainHeight(0, -12) + 1 + Math.random() * 7, z: -12 + (Math.random() - 0.5) * 8, vx: 0, vy: 0.2, vz: 0, color: new THREE.Color('#c9a8ff'), size: 0.05, sizeEnd: 0.01, ttl: 1.6, drag: 1, style: 'glow' });
   },
 };
 
