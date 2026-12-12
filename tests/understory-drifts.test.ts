@@ -4,7 +4,7 @@ import { forestLayout } from '../src/world/forestSites';
 import { stoneBeds } from '../src/world/render/StoneBank';
 import { fungalShade, fungusVertices, plantFungus } from '../src/world/trailFungi';
 import { banks,turfRise } from '../src/world/trailRelief';
-import { bentGrass, fungalDrifts, sedgeDrifts, woodRushes } from '../src/world/understoryDrifts';
+import { bentGrass, fernBank, fungalDrifts, sedgeDrifts, woodRushes } from '../src/world/understoryDrifts';
 import { soilSurface, treePlacements } from '../src/world/woodlandLayout';
 
 type Site = { x:number; z:number };
@@ -16,6 +16,20 @@ describe('mushroom colonies and sedge stands',()=>{
   const sedges = sedgeDrifts();
   const oats=bentGrass();
   const rushes=woodRushes();
+
+  it('turns a fern out of the approach to the bells without leaving its own oak',()=>{
+    const oak=treePlacements().find(t=>gap(t,{x:-13.87,z:4.04})<.1)!;
+    const original={x:-11.36,z:4.48};
+    const bearing=Math.atan2(original.z-oak.z,original.x-oak.x);
+    const radius=gap(oak,original);
+    expect(banks.some(b=>gap(b,original)<.5)).toBe(true);
+    const nestle=fernBank(()=>true);
+    const moved=nestle(oak,bearing,radius)!;
+    expect(gap(oak,moved)).toBeCloseTo(radius);
+    expect(banks.every(b=>gap(b,moved)>.94*Math.max(b.left,b.right)+.37)).toBe(true);
+    expect(nestle(oak,moved.angle,radius)).toEqual(moved);
+    expect(fernBank(()=>false)(oak,bearing,radius)).toBeUndefined();
+  });
 
   it('carries the meadow on raised earth and leaves every stretch of tread at its original height',()=>{
     expect(oats.some(p=>p.ears)).toBe(true);

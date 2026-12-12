@@ -3,7 +3,7 @@ import { caughtLeaves } from './clayShelves.ts';
 import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
 import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
 import { lastGrove } from './lastGrove.ts';
-import { bentGrass, fungalDrifts, sedgeDrifts, woodRushes } from './understoryDrifts.ts';
+import { bentGrass, fernBank, fungalDrifts, sedgeDrifts, woodRushes } from './understoryDrifts.ts';
 import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
@@ -444,6 +444,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
   // Fallen oak and birch leaves bank against the planted wood. Curl the
   // margins over the measured hillside so a passing camera sees their thickness.
   const litterRandom=seededRandom(93078);
+  const nestle=fernBank((x,z)=>yardRadius(x,z)>=1);
   const leafMould=['#8c6445','#a77d4e','#73503b','#71634b','#926c43'];
   // The exposed leaves caught on the clay are close enough to see the
   // stalk, alternating lobes and turned-up end of the central crease.
@@ -475,10 +476,12 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     const birch=tree.kind.startsWith('birch');
     const pockets=birch?2:3;
     for(let pocket=0;pocket<pockets;pocket++){
-      const azimuth=tree.yaw+pocket*2.4+.6*litterRandom();
+      const bearing=tree.yaw+pocket*2.4+.6*litterRandom();
       const radial=tree.scale*(1.1+litterRandom()*1.2);
-      const cx=tree.x+radial*Math.cos(azimuth),cz=tree.z+radial*Math.sin(azimuth);
-      if(yardRadius(cx,cz)<1)continue;
+      const x0=tree.x+radial*Math.cos(bearing),z0=tree.z+radial*Math.sin(bearing);
+      if(yardRadius(x0,z0)<1)continue;
+      const fern=pocket===1?nestle(tree,bearing,radial):undefined;
+      const cx=fern?.x??x0,cz=fern?.z??z0,azimuth=fern?.angle??bearing;
       setPatch(cx,cz);
       for(let j=0;j<9;j++){
         const turn=azimuth+.8+litterRandom()*3;
@@ -495,6 +498,7 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         for(let j=0;j<blades;j++){
           const spread=(j/(blades-1)-.5)*2.6,a=fan+spread+.17*litterRandom();
           const length=.25+.33*litterRandom(),h=.24+.19*litterRandom();
+          if(!fern)continue; // Keep the seed sequence for the next stand.
           const rx=cx+.06*Math.cos(a),rz=cz+.06*Math.sin(a);
           leaf(rx,ground(rx,rz)-.014,rz,a,length,h,.055+.015*Math.cos(spread),
             j%3===0?'#67774b':'#526647',.26+.18*Math.abs(spread),.22*Math.sin(a),.32);

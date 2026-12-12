@@ -188,7 +188,6 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             local=mix(bank,earth,max(sleeve,yard));
             local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
             float contact=max(trail.a,uRoad*textureLod(uBranches,branchUV(vRestWorld),0.).a);
-            local=mix(local,local*vec3(.38,.46,.43),smoothstep(.04,.85,contact));
             vec2 clayUV=(soil-uClayBounds.xy)/uClayBounds.zw;
             if(uRoad>.5 && all(greaterThanEqual(clayUV,vec2(0.))) && all(lessThanEqual(clayUV,vec2(1.)))){
               vec3 slip=texture2D(tClay,clayUV).rgb*(1.-yard);
@@ -199,6 +198,10 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
               float glint=smoothstep(.035,.46,slip.b)*(.62+.38*slip.b);
               local+=glint*vec3(.059,.106,.159)*(.48+.52*moon)*(.30+.70*grazing);
             }
+            // A root blocks the sky reflected by wet clay too. Hold a
+            // narrow dark edge where wood enters the softer leaf mould.
+            local*=mix(vec3(1.),vec3(.36,.42,.44),smoothstep(.035,.70,contact));
+            local*=1.-.42*smoothstep(.49,.85,contact);
             // Blades spring from the shaded thatch of their own stand. Keep hoof-worn
             // clay exposed where a clump borders the walking line.
             float bed=texture2D(tSward,soil/uTrailSpan+.5).r*uRoad*(1.-.88*max(sleeve,yard));

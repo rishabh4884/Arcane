@@ -25,6 +25,21 @@ function clearPockets(){
   };
 }
 
+/** A hart's-tongue nestles between roots. If its original angle puts
+ * the fan out in the road, walk it around the same trunk to a clear
+ * shoulder. Keep the litter and the plant together on that side. */
+export function fernBank(allowed:(x:number,z:number)=>boolean){
+  const clear=clearPockets();
+  return (tree:{x:number,z:number,scale:number},bearing:number,span:number)=>{
+    for(const radius of [span,1.67*tree.scale,2.18*tree.scale]){
+      for(const turn of [0,.45,-.45,.83,-.83,1.31,-1.31,1.99,-1.99,2.66,-2.66,Math.PI]){
+        const angle=bearing+turn,x=tree.x+radius*Math.cos(angle),z=tree.z+radius*Math.sin(angle);
+        if(clear(x,z,.37)&&allowed(x,z))return {x,z,angle};
+      }
+    }
+  };
+}
+
 /** Wood-rush takes hold in the gaps between the oak buttresses.
  * Bearings are in the local XZ section at the foot of the two models.
  * A positive Three.js yaw turns +X toward -Z. */

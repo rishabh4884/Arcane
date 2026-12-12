@@ -119,6 +119,10 @@ export function treePlacements(sites: readonly TreeSite[] = forestLayout(), has:
     let yaw = rnd() * Math.PI * 2;
     if (Math.hypot(s.x+41.11,s.z-14.21)<.1) yaw = 4.40;
     if (Math.hypot(s.x+35.40,s.z-26.46)<.1) yaw = 2.18;
+    // At the switchback before the bells the long toes of two hollow
+    // oaks used to meet the player's line. Turn the forks up the bank.
+    if (Math.hypot(s.x+18.45,s.z-10.26)<.1) yaw = 1.41;
+    if (Math.hypot(s.x+13.87,s.z-4.04)<.1) yaw = 4.04;
     out.push({ kind, x: s.x, y: terrainHeight(s.x, s.z) - 0.05, z: s.z, scale: 0.8 + s.scale * 0.32 + (kind === 'birch_edge_a' ? -0.1 : 0), yaw, lod, sector });
   }
   return out;

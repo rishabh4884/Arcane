@@ -337,6 +337,12 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld,n) * 1.2;
+        #if TREE
+          // The damp foot of the root turns into the same cool dark as
+          // the sheltered earth. Carry the stain a little higher up a cleft.
+          float foot=1.-smoothstep(.046,.31,vModel.y+.095*brush-.075*cut);
+          col*=mix(vec3(1.),vec3(.21,.27,.29),foot*readable*(1.-leaf));
+        #endif
         #if LUMINOUS
           col = base * 1.4;
         #else

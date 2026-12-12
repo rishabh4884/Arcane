@@ -14,6 +14,28 @@ it('selects only the four leaders and three storm oaks around the meadow',()=>{
   expect(new Set([...open,...sheltered])).toEqual(new Set(all));
 });
 
+it('turns the two exposed roots away from the walking line on the way to the bells',async()=>{
+  const bytes=readFileSync('public/art/sets/edge/proxies.glb');
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+  const axis=new THREE.Vector3(0,1,0),point=new THREE.Vector3();
+  for(const [x,z] of [[-18.45,10.26],[-13.87,4.04]]){
+    const tree=treePlacements().find(t=>Math.hypot(t.x-x,t.z-z)<.1)!;
+    const path=banks.filter(b=>Math.hypot(b.x-x,b.z-z)<6);
+    for(const suffix of ['','-lod1','-lod2']){
+      const geometry=(scene.getObjectByName(tree.kind+suffix) as THREE.Mesh).geometry;
+      const pos=geometry.getAttribute('position');
+      let nearest=Infinity;
+      for(let i=0;i<pos.count;i++){
+        if(pos.getY(i)<=.08||pos.getY(i)>1.5)continue;
+        point.fromBufferAttribute(pos,i).multiplyScalar(tree.scale).applyAxisAngle(axis,tree.yaw);
+        for(const step of path)nearest=Math.min(nearest,Math.hypot(tree.x+point.x-step.x,tree.z+point.z-step.z));
+      }
+      expect(nearest).toBeGreaterThan(.39);
+      geometry.dispose();
+    }
+  }
+});
+
 it('keeps painted roots planted and lifts the swept arm above the approaching Hollows at every distance',async()=>{
   const bytes=readFileSync('public/art/sets/edge/proxies.glb');
   const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
