@@ -1,7 +1,7 @@
 import { cutFenBeds } from './fenBeds.ts';
 import { stoneSites } from './forestSites.ts';
 import { openingBankWeight } from './openingBanks.ts';
-import { trailFrame } from './trailRoute.ts';
+import { trailFrame, TRAIL_STATIONS } from './trailRoute.ts';
 
 // One survey for both the silhouette of the bank and the dry edge of its paint.
 // Keep metres of actual travel, including on the hand-routed bends.
@@ -79,6 +79,37 @@ for(const {x,z,scale,rotation} of stoneSites()){
   }
 }
 for(let k=0;k<relief.length;k++)relief[k]+=scree[k];
+
+// Old turf banks run obliquely across the open ground. The player walks
+// through breaks in the crests. Each ridge has a windward and a lee slope.
+// Station, side, half length and width, skew from the path, rise in metres.
+export const turfBanks=[
+  [38.36,-3.7,4.1,1.8,.63,.28],[38.12,3.48,3.1,1.9,-.31,.28],
+  [38.99,-5.7,5.3,2.25,-.46,.48],[39.36,-2.98,3.87,1.48,-.41,.30],
+  [39.68,-6.4,4.76,2.03,.62,.47],[39.82,3.12,4.12,1.56,.22,.32],
+  [40.21,-3.94,3.65,1.85,.48,.30],[40.52,5.6,5.7,2.17,-.54,.51],
+  [40.71,2.59,2.93,1.42,.31,.19],[40.93,-4.46,3.56,2.19,-.27,.38],
+  [47.24,2.85,2.74,1.42,.42,.16],[47.59,-3.66,3.69,1.72,.32,.28],
+  [47.88,2.75,2.77,1.55,-.38,.18],
+].map(([station,side,radius,width,skew,rise])=>{
+  const f=trailFrame((station-1)/(TRAIL_STATIONS-1));
+  const x=f.x+side*Math.cos(f.heading),z=f.z+side*Math.sin(f.heading);
+  const a=f.heading-Math.PI*.5+skew;
+  return {x,z,radius,width,rise,c:Math.cos(a),s:Math.sin(a)};
+});
+const turf=new Float32Array(span*span);
+for(const {x,z,c,s,radius,width,rise} of turfBanks){
+  for(let j=0;j<span;j++)for(let i=0;i<span;i++){
+    const dx=i-half-x,dz=j-half-z,k=j*span+i;
+    const long=(c*dx+s*dz)/radius;
+    if(Math.abs(long)>1||nearest[k]<1.46)continue;
+    const cross=(c*dz-s*dx)/width+.32*long*long;
+    const fullness=fall(long)*fall(cross);
+    const shoulder=Math.min(1,(nearest[k]-1.46)*.92);
+    turf[k]=Math.max(turf[k],rise*fullness*shoulder);
+  }
+}
+for(let k=0;k<relief.length;k++)relief[k]+=turf[k];
 cutFenBeds((x,z,height)=>{
   const k=(z+half)*span+x+half;
   relief[k]+=height*Math.min(1,Math.max(0,nearest[k]-1.7));
@@ -96,3 +127,4 @@ function sample(field:Float32Array,x:number,z:number) {
 
 export const trailRelief=(x:number,z:number)=>sample(relief,x,z);
 export const stoneBankRise=(x:number,z:number)=>sample(scree,x,z);
+export const turfRise=(x:number,z:number)=>sample(turf,x,z);

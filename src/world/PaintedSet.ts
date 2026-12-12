@@ -212,6 +212,10 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             float edge=max(abs(along)-1.,abs(fold)-leafWidth),aa=max(.014,fwidth(edge));
             float leaf=(1.-smoothstep(-aa,aa,edge))*smoothstep(.76-.26*contact-.17*mould,.92-.14*mould,seed);
             leaf*=(1.-smoothstep(.13,.46,length(fwidth(grid))))*(1.-.81*max(sleeve,yard));
+            // The wind scours the open ground and leaves pockets of litter
+            // in the lee of a bank or a root. Keep the long soil strokes clear.
+            float pocket=smoothstep(.42,.71,mould*.47+brush*.53+.33*bed+.46*contact);
+            leaf*=.17+.83*pocket;
             vec3 litter=mix(vec3(.077,.056,.032),vec3(.116,.084,.050),smoothstep(-.12,.21,fold));
             local=mix(local,litter,leaf*(.32+.41*mould)*(1.-.37*bed));
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));

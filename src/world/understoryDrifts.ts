@@ -2,7 +2,7 @@ import { forestLayout, seededRandom } from './forestSites.ts';
 import { treePlacements } from './woodlandLayout.ts';
 import { lastGrove } from './lastGrove.ts';
 import { stoneBeds } from './render/StoneBank.ts';
-import { banks } from './trailRelief.ts';
+import { banks, turfBanks, turfRise } from './trailRelief.ts';
 import { trailFrame, TRAIL_STATIONS } from './trailRoute.ts';
 import type { FungalSite, Fungus } from './trailFungi.ts';
 
@@ -23,6 +23,28 @@ function clearPockets(){
     for(const b of stones)if((x-b.x)**2+(z-b.z)**2<(b.scale*.9+r)**2)return false;
     return true;
   };
+}
+
+/** Sweeps of bent grass share the crest of the raised soil. A few stay
+ * upright and go to seed on the lee side. Leave breaks between patches. */
+export function bentGrass(){
+  const clear=clearPockets(),random=seededRandom(75321);
+  const plants=[];
+  for(const {x,z,c,s,radius,width} of turfBanks){
+    const flow=.43+.33*Math.sin(.39*x-.25*z);
+    for(let i=0;i<radius*11;i++){
+      const u=random()*1.8-.9,v=(random()-.5)*1.16-.22*u*u;
+      const along=u*radius,across=v*width;
+      const px=x+along*c-across*s,pz=z+along*s+across*c;
+      const h=turfRise(px,pz);
+      if(h<.036||!clear(px,pz,.32))continue;
+      const surge=.5+.5*Math.sin(along*2.7+.61*x+1.8*v);
+      const height=(.12+.44*h)*(.58+.74*surge)*(.59+.84*random());
+      plants.push({x:px,z:pz,height,angle:flow+.54*surge+.49*v+.46*random(),
+        ears:v<-.09&&surge>.63&&random()<.43});
+    }
+  }
+  return plants;
 }
 
 // World positions, bearing along the seam in the leaf mould, mature height,

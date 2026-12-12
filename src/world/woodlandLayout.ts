@@ -1,4 +1,4 @@
-import { stoneBankRise } from './trailRelief.ts';
+import { stoneBankRise, turfRise } from './trailRelief.ts';
 import { stoneSites, type RockPlacement } from './forestSites.ts';
 import { openingBankWeight } from './openingBanks.ts';
 import * as THREE from 'three';
@@ -60,6 +60,11 @@ export function groundData(sites: readonly TreeSite[] = forestLayout()): GroundD
     const rootPocket = (1-smooth(near,.28,1.16))*(.74+.26*wave(x,z,.94));
     c.lerp(humus,rootPocket*.62);
     c.lerp(shaleSoil,.89*smooth(stoneBankRise(x,z),.006,.095));
+    const turf=turfRise(x,z);
+    if(turf>0){
+      c.lerp(humus,smooth(turf,0,.11)*.78);
+      c.lerp(grassy,smooth(turf,.08,.32)*.85);
+    }
     const v = (.85 + rnd()*.15)*(1-.27*rootPocket);
     colors.set([c.r * v, c.g * v, c.b * v], k * 3);
   }

@@ -2,7 +2,7 @@ import { fenWater, reedFans } from './fenWater.ts';
 import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
 import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
 import { lastGrove } from './lastGrove.ts';
-import { fungalDrifts, sedgeDrifts } from './understoryDrifts.ts';
+import { bentGrass, fungalDrifts, sedgeDrifts } from './understoryDrifts.ts';
 import { woodlandWindGLSL } from './render/woodlandWind.ts';
 import * as THREE from 'three';
 import { LEVELS } from '../game/campaign.ts';
@@ -369,6 +369,29 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
         seedSpike(t=>[px+t*reach*(a-side*b*.71),py+t*reach*(1.14-.26*t),pz+t*reach*(b+side*a*.71)],
           .026*finish*h,'#a28d61');
       }
+    }
+  }
+  // The high meadow has been combed flat in the direction of the wind.
+  // The oat hulls hang in pairs along a stem, each below its own joint.
+  const hay=seededRandom(7165);
+  for(const {x,z,height:h,angle,ears} of bentGrass()){
+    setPatch(x,z);
+    const y=ground(x,z)-.015,cs=Math.cos(angle),sn=Math.sin(angle);
+    sward?.plant(x+.22*cs,z+.22*sn,angle,h*2.65+.22,h+.12);
+    const lay=hay(),straw=hay()>.76;
+    for(let j=-2;j<3;j++){
+      const slope=angle+(.29+.29*lay)*j+.24*hay(),length=h*(1.08+.39*lay+.97*hay());
+      leaf(x,y,z,slope,length,h*(1.72-.32*Math.abs(j)-.48*lay),.018+h*.074,
+        j===0&&straw?'#a0975e':j===1?'#747846':'#596541',.18+.38*lay+.15*hay(),-.28+.30*hay());
+    }
+    if(!straw&&lay<.34)fallenLeaf(x,z,angle+.6,.23,.068,.071,'#90673e');
+    if(!ears)continue;
+    const stem=leaf(x,y,z,angle,h*(.49+.97*lay),h*2.11,.012,'#997543',.16+.12*lay,-.13);
+    for(let j=0;j<3;j++){
+      const [px,py,pz]=stem(.66+.145*j),side=j%2?1:-1;
+      const length=h*(.39-.063*j);
+      seedSpike(t=>[px+length*t*(cs+side*.57*sn),py+length*t*(.12-t*.69),
+        pz+length*t*(sn-side*.57*cs)],.069*h,'#c09b63');
     }
   }
   // The surviving plant grows from a crescent of spent leaves. Tuck
