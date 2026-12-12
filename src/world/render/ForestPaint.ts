@@ -274,11 +274,14 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
             // Keep contact dark and break the glint at the underlying cut.
             float heel=(1.-leaf)*readable*(1.-smoothstep(.55,1.55,vModel.y))
                 *smoothstep(.045,.27,vModel.y)*smoothstep(.36,1.14,length(radial));
-            float crest=smoothstep(.46,.78,n.y+.10*brush-.14*cut);
-            float glint=smoothstep(.62,.83,turn+.26*n.y+.08*brush);
+            float crest=smoothstep(.46,.78,n.y+.10*brush-.21*cut);
+            // The worn lip catches light. Across the full roll of the
+            // knee a white reflection would read like a painted band.
+            float lip=smoothstep(.46,.72,bank+.075*brush-.23*cut);
+            float glint=smoothstep(.68,.86,turn+.24*n.y+.08*brush);
             col*=1.-.23*heel*(1.-shelf);
-            col+=heel*crest*(.12+.88*moon)*(.40+.60*bank)*night*
-                (vec3(.012,.020,.029)+uRimColor*.115*glint);
+            col+=heel*crest*night*(.18+.82*moon)*
+                (vec3(.006,.010,.015)*(.36+.64*bank)+uRimColor*.051*lip*glint);
           #endif
           col*=1.-.17*retreat;
         #elif OUTCROP

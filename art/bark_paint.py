@@ -67,6 +67,52 @@ def sections(faces, lean, heights, full_height):
     return radius
 
 
+def paint_oak_roots(seed, angle, h, radius, ink, raised, grain):
+    """Run the bark over a bent root. Angles follow the crest measured
+    at four sections from the toe back into the vertical fluting."""
+    # Leave narrow feet and the sheltered face of each big root quiet.
+    # The last two fields give the side of the peeled edge and its width.
+    curves = (
+        [(-3.03, -3.05, -2.78, -2.72, 1, .123),
+         (-.92, -.93, -1.28, -1.15, -1, .078),
+         (.50, .52, .29, .23, -1, .136),
+         (2.42, 2.44, 2.22, 2.25, 1, .097)] if seed == 11 else
+        [(-2.45, -2.45, -2.59, -2.63, -1, .111),
+         (.27, .29, .20, -.05, 1, .154),
+         (1.34, 1.32, 1.56, 1.64, 1, .094)]
+    )
+    stop = np.searchsorted(h[:, 0], 1.41)
+    h, radius, ink, raised, grain = (layer[:stop] for layer in (h, radius, ink, raised, grain))
+    def ease(x):
+        q = np.clip(x, 0., 1.)
+        return q*q*(3.-2.*q)
+    for i, (toe, heel, turn, neck, hand, width) in enumerate(curves):
+        end = (.81, .98, 1.37, 1.12)[i]
+        centre = np.interp(h, [.10, .39, .75, 1.12], [toe, heel, turn, neck])
+        centre = gaussian_filter1d(centre, 7, axis=0, mode='nearest')
+        across = hand * ((angle-centre+np.pi) % (2*np.pi)-np.pi) * radius
+        # Lift the brush over the elbow, then split its point. Vary
+        # pressure on the way down so no two ends line up on the soil.
+        t = np.clip((h-.026)/end, 0., 1.)
+        pull = np.sin(np.pi*t)**.64
+        q = across/width - .34*np.sin(t*6.7+i) - .32*t
+        q += .10*np.sin(16*t+2*i) + .05*np.sin(27*t)
+        brush = pull*ease((q+1.18*pull)*1.43)*ease((.72*pull-q)*7.)
+        chip = ease((t-.24)*11)*ease((.73-t)*5)
+        stroke = q-.72*pull-.06
+        nick = chip*np.exp(-((stroke-.23*chip)/.125)**2)
+        split = ease((t-.18-.03*i)*17)*ease((.56+.03*i-t)*11)
+        tongue = split*ease((stroke-.48)*5)*ease((1.32-1.4*t-stroke)*5)
+        nick *= .24+.76*ease(abs(t-.42-.03*i)*12)
+        fringe = chip*ease((q+.13)*8)*ease((.43-q)*8)
+        # Soften the first broad wash where the wood overlaps itself.
+        # Keep light, cut and surrounding middle separate even on a summit.
+        shadow = pull*ease((stroke+.12)*6.)*ease((1.28-stroke)*1.3)
+        ink[:] = np.maximum(ink*(1.-.54*brush), .53*nick+.16*shadow)
+        raised[:] = np.maximum(raised*(1.-.58*shadow), .76*brush+.19*fringe+.62*tongue)
+        grain[:] = np.maximum(grain*(1.-.61*shadow), .87*brush+.10*fringe+.51*tongue)
+
+
 def paint(name, design):
     lx, lz = design['lean']
     height, seed = design['height'], design['seed']
@@ -204,6 +250,7 @@ def paint(name, design):
                 ink=np.maximum(ink,.56*end*np.exp(-(seam/.046)**2))
                 flap = seam + .074 + .13*fade(.6-lift)
                 raised=np.maximum(raised,.75*stop*fade(1.+lift)*np.exp(-(flap/.087)**2))
+            paint_oak_roots(seed, angle, h, radius, ink, raised, grain)
         else:
             # Layered curls of silver skin at the top of the rough shoe.
             rag=.48+.12*np.sin(angle*2+.2)+.08*np.sin(angle*5)
