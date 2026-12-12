@@ -12,9 +12,11 @@ The oak sculpts, growth plates, wood-rush and worn clay have changed together. A
 
 The crown profiles at 38–41 now break at different heights. Keep the raised crook of the low arm over the approaching Hollows at 40. On the return walk look for the two small shelves of clay between the oak and the grass. The raised ground, paint and trapped oak leaves use the same survey. The inner grove now draws its birch once. The final walk was recorded after these changes.
 
-Continue on the world. Follow the transition into the bell road, check the clay close to the camera at higher resolution, and revisit the second goblin passing behind the opening oak. Check off-center boss finishes, including Gorrik's dropped club and the Herald's planted staff, through the full farewells with dialogue and sound. The scheduled review films cover particular angles and timings.
+The bell road now has two turned oaks, a deeper shadow on the wet lip of the roots and a clear path between the ferns. The last two gallery views cover this change at 1920 × 1080. The high view looking down at the meadow still has very soft earth between the more deliberate shapes.
 
-The latest local review is **The Lantern Road.html** in `~/.codex/visualizations/2026/11/21/01a1fd50-db96-73c2-b56f-e563e283982c/`. It contains 60 paired views and nine linked films. Keep the movies beside the page. The five trail walks, the Herald and the Antlered Hollow are silent. The Widow and ground attacks have isolated timed game sounds.
+Continue on the world. Review the bell road approach during a moving cast and revisit the second goblin passing behind the opening oak. Check off-center boss finishes, including Gorrik's dropped club and the Herald's planted staff, through the full farewells with dialogue and sound. The scheduled review films cover particular angles and timings.
+
+The latest local review is **The Lantern Road.html** in `~/.codex/visualizations/2026/11/21/01a1fd50-db96-73c2-b56f-e563e283982c/`. It contains 62 paired views and nine linked films. Keep the movies beside the page. The five trail walks, the Herald and the Antlered Hollow are silent. The Widow and ground attacks have isolated timed game sounds.
 
 An earlier review is **The Last Grove.html** in the same folder as the earlier gallery. It has 23 pairs and four linked movies. The closing film uses the encounter's actual Hollow, the in-game wave skip and a scheduled replay with sound cues rendered separately from the game engine. The other three are silent. Test more killing positions and the full unskipped transition before signing off the ending. The world still needs an uninterrupted sound and motion review across the route.
 
