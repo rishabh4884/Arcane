@@ -20,17 +20,28 @@ export type Warning = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 const arc = `
   float a = vUv.x * 6.2831853;
   float d = 1. - vUv.y;
-  float pressure = .5 + .27*sin(a*3. + .9) + .16*sin(a*5. - 1.7) + .07*sin(a*11.);
-  float feather = min(.15, .45*fwidth(d) + .018);
+  float feather = min(.16, .48*fwidth(d) + .008);
   float edge = smoothstep(0., feather, d);
-  float width = .08 + .155*pressure;
-  float stroke = 1. - smoothstep(width-feather, width+feather, d);
-  float wisp = 1. - smoothstep(.012, .045+feather, abs(d - .38 - .18*pressure));
-  float wash = 1. - smoothstep(.04, 1., d);
-  float run = .5 + .5*cos(2.*a - uProgress*4.);
-  float shine = run*run*run;
-  float weight = edge*(.105*wash + .69*stroke + .43*wisp*smoothstep(.32,.81,pressure));
-  float light = .74 + .26*pressure + .28*shine;
+  // Sweep a loaded brush out from the feet. The fine dry edge stays
+  // at the limit of the swing even if the attacker is slowed halfway.
+  float bend = sin(3.*a + .6) + .34*sin(7.*a);
+  float cut = 10.*a + bend;
+  float pressure = smoothstep(-.62, .96, sin(cut) + .22*sin(2.*cut + .3));
+  float fleck = smoothstep(.25,.94,sin(3.*cut - 1.8));
+  float reach = smoothstep(.04, .91, uProgress);
+  float nib = .027 + .042*pressure;
+  float line = 1. - smoothstep(nib, nib+feather*1.55, d);
+  float travel = (.59 + .11*bend)*(1.-reach);
+  float offset = travel + .067 + .093*(1.-pressure);
+  float brush = abs(d - offset);
+  float pull = 1.-smoothstep(.048*pressure, .064*pressure+.015+feather, brush);
+  float skip = abs(d - offset - .105 - .043*sin(cut));
+  float tip = 1.-smoothstep(.006, .032+feather, skip);
+  float wash = 1. - smoothstep(.0, .64, brush);
+  float shine = smoothstep(.16, .96, sin(3.*a - 4.*uProgress + .34*bend));
+  float weight = edge*(.056*wash + (.24 + .17*pressure)*line +
+    pressure*(.46*pull + .39*tip*fleck));
+  float light = .70 + .21*pressure + .33*shine;
 `;
 
 // A charge leaves a pair of fine scores travelling towards the player.
@@ -87,6 +98,7 @@ export function warningArc(color: THREE.ColorRepresentation): Warning {
   const geometry = new THREE.PlaneGeometry(1, 1, divisions, 4);
   (geometry.attributes.position as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
   const mesh = new THREE.Mesh(geometry, paint(color));
+  mesh.name = 'Attack reach';
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.renderOrder = 3;

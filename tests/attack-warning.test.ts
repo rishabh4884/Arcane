@@ -73,6 +73,31 @@ describe('painted ground warnings', () => {
     disposeWarning(path);
   });
 
+  it('shows the full reach of the club from the first tell through a slowed backswing', () => {
+    const camera = new THREE.PerspectiveCamera(64,16/9);
+    camera.position.set(0,1.85,17);
+    camera.updateMatrixWorld();
+    const encounter = new Encounter(new THREE.Scene(),camera,[],()=>null);
+    const advance = (n:number) => { for (let i=0; i<n; i++) encounter.update(.05,false,false); };
+    try {
+      encounter.startLevel(trialLevel('gorrik'));
+      advance(186);
+      expect(encounter.forceAttack('club')).toBe(true);
+      const { state, figure } = encounter.targets()[0];
+      state.slow = 4;
+      for (const frames of [1,18,20]) {
+        advance(frames);
+        const arc = encounter.group.getObjectByName('Attack reach') as Warning;
+        expect(arc.visible).toBe(true);
+        expect(state.pose).toBe('windup');
+        expect(arc.material.uniforms.uProgress.value).toBeCloseTo(state.progress);
+        const {position} = arc.geometry.attributes;
+        const {x,z} = figure.group.position;
+        expect(Math.hypot(position.getX(0)-x, position.getZ(0)-z)).toBeCloseTo(4,4);
+      }
+    } finally { encounter.dispose(); }
+  });
+
   it('keeps a slowed rush on the body clock, then removes the lane on interruption', () => {
     const camera = new THREE.PerspectiveCamera(64, 16/9);
     camera.position.set(0,1.85,17);

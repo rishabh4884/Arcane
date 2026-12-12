@@ -1314,7 +1314,7 @@ export class Encounter {
     if (a.warning.visible) {
       const size = a.state.attack.type === 'melee' ? a.state.attack.range[1] + MELEE_EXTENSION : Math.max(1, spec.radius * 2);
       const t = a.state.progress;
-      traceArc(a.warning, p, size * (0.72 + THREE.MathUtils.smoothstep(t, 0, .88) * 0.28), t, .34 + t * .38);
+      traceArc(a.warning, p, size, t, .42 + t * .38);
     }
   }
 
