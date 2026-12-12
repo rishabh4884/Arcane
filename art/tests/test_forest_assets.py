@@ -36,6 +36,30 @@ class ForestAssets(unittest.TestCase):
                 self.assertLess(col[:, :3].mean(), 0.9)
                 self.assertEqual(col.shape[1], 4)
 
+    def test_bare_snag_is_one_trunk_with_six_buried_root_tips_at_every_distance(self):
+        snags = [m for m in self.doc['meshes'] if m['name'].startswith('snag_')]
+        self.assertEqual(len(snags), 3)
+        for mesh in snags:
+            with self.subTest(mesh=mesh['name']):
+                p = mesh['primitives'][0]
+                positions, ids = np.unique(self.read(p['attributes']['POSITION']), axis=0, return_inverse=True)
+                faces = ids[self.read(p['indices']).reshape(-1, 3)]
+                graph = collections.defaultdict(set)
+                for a, b, c in faces:
+                    graph[a].update((b, c))
+                    graph[b].update((a, c))
+                    graph[c].update((a, b))
+                stack = [0]
+                while stack:
+                    stack.extend(graph.pop(stack.pop(), ()))
+                self.assertFalse(graph, 'Detached splinter on the snag')
+                x, y, z = positions.T
+                for angle in (.36, 1.42, 2.18, 3.17, 4.44, 5.52):
+                    wedge = (np.cos(np.arctan2(z, x) - angle) > .91) & (y < .9)
+                    tip = np.argmax(np.hypot(x, z) * wedge)
+                    self.assertGreater(np.hypot(x[tip], z[tip]), 1.3)
+                    self.assertLess(y[tip], -.15)
+
     def test_tree_shells_are_closed_without_duplicate_faces_or_zero_area(self):
         trees = [m for m in self.doc['meshes'] if any(m['name'].startswith(k) for k in ('oak_', 'birch_', 'snag_'))]
         self.assertEqual(len(trees), 12)  # four species, three distances

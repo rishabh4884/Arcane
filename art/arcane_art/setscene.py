@@ -97,6 +97,34 @@ def shelter_in_sculpt(ob, vertices, normals, reach):
     return 1.-np.clip(occluded/np.maximum(.12,total),0.,.88)
 
 
+def _single_trunk(ob: bpy.types.Object) -> None:
+    """A bare snag is one continuous solid. A sampled sliver of a broken
+    twig can survive meshing as a floating island. Remove it before painting
+    so the editable trunk, occlusion bake and all three distances agree."""
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(ob.data)
+        unseen = set(bm.verts)
+        seed = min(unseen, key=lambda v: v.co.z)
+        unseen.remove(seed)
+        stack = [seed]
+        while stack:
+            v = stack.pop()
+            for e in v.link_edges:
+                n = e.other_vert(v)
+                if n in unseen:
+                    unseen.remove(n)
+                    stack.append(n)
+        if unseen:
+            if len(unseen) > len(bm.verts) * .01:
+                raise ValueError(f'{ob.name}: check the attachment of the broken limbs')
+            bmesh.ops.delete(bm, geom=list(unseen), context='VERTS')
+            bm.to_mesh(ob.data)
+            ob.data.update()
+    finally:
+        bm.free()
+
+
 def sculpt_object(name: str, spec, cell_scale: float, paint) -> bpy.types.Object:
     """Mesh an asset's sculpt parts coarsely and paint them (a layout for painting, not a game asset)."""
     from .pipeline import Surface
@@ -105,6 +133,8 @@ def sculpt_object(name: str, spec, cell_scale: float, paint) -> bpy.types.Object
         V, F = mesh_sculpt(part.sculpt, part.cell * cell_scale, log=lambda *a: None)
         ob = bl.mesh_object(f'{name}-{part.sculpt.name}', V, F)
         bl.clean(ob, merge=part.cell * cell_scale * 0.05)
+        if name == 'snag_edge_a' and part.sculpt.name == 'trunk':
+            _single_trunk(ob)
         bl.shade_smooth(ob)
         Vg = bl.verts_game(ob)
         attrs = part.sculpt.attributes(Vg)

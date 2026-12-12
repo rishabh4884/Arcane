@@ -35,6 +35,7 @@ class TreeDesign:
     twist: float = 0.9
     square: float = 2.4
     roots: int = 7
+    root_fan: tuple = ()  # (angle, height at flare, length, width, outward bend)
     root_reach: tuple = (2.0, 3.2)
     limbs: list = field(default_factory=list)   # (height, angle, length, rise, radius)
     broken: tuple | None = None        # (height, angle) of a limb snapped off short
@@ -103,6 +104,25 @@ def build(d: TreeDesign) -> AssetSpec:
         rp = [dv * d.base * 0.4 + np.array([0, h0, 0]), dv * d.base * 1.15 + np.array([0, h0 * 0.4, 0]),
               dv * reach * .64 + np.array([0, .13, 0]) + side * .4, dv * reach + np.array([0, -.20, 0]) + side]
         w = d.base * (0.26 + rng.random() * 0.1)
+        if d.root_fan:
+            # Start each flute well inside the bole. The exposed ridge grows
+            # down the trunk, rolls onto the bank and disappears under it
+            # before the swept section closes. Retain the five draws above so
+            # changing the foot never changes the tree's broken upper limbs.
+            angle, h, length, breadth, bend = d.root_fan[i]
+            axis = np.array([np.cos(angle), 0., np.sin(angle)])
+            cross = np.array([-axis[2], 0., axis[0]])
+            def at(run, rise, sweep):
+                return axis * run + [0, rise, 0] + cross * (bend * sweep)
+            points = [at(.18, h, -.06), at(.41, h*.65, -.17), at(.57, h*.31, .02),
+                      at(.81, h*.111, .24), at(.82 + (length-.82)*.52, -.008, .78),
+                      at(length, -.275, 1.)]
+            keys = [(0, .40, .42), (.18, .58, .59), (.39, .97, 1.12),
+                    (.57, 1., 1.03), (.76, .59, .64), (1, .17, .18)]
+            s.limb(points, radii=[(t, breadth*ru, breadth*rv) for t,ru,rv in keys],
+                   square=[(0,2.1),(.54,2.37),(1,1.84)], up=axis, attr=bark,
+                   k=.18, relief=Relief(.009, 2.2, .36, 'cracks', 4))
+            continue
         if d.paint == 'oak':
             # One long shoulder takes the lean, a second heel braces behind it.
             # The intervening roots stay low in the bank, leaving an unbroken
