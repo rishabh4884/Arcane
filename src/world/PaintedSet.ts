@@ -3,7 +3,8 @@ import { stoneBanks } from './render/StoneBank.ts';
 import { trailLamps } from './trailLamps.ts';
 import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
-import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight} from './render/CanopyLight.ts';
+import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight,branchPlan,skySpan} from './render/CanopyLight.ts';
+import {lastGrove,lowBoughs} from './lastGrove.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -177,7 +178,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             earth=mix(earth,earth*vec3(.64,.70,.84),damp);
             local=mix(bank,earth,max(sleeve,yard));
             local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
-            float contact=trail.a;
+            float contact=max(trail.a,uRoad*textureLod(uBranches,branchUV(vRestWorld),0.).a);
             local=mix(local,local*vec3(.38,.46,.43),smoothstep(.04,.85,contact));
             vec2 clayUV=(soil-uClayBounds.xy)/uClayBounds.zw;
             if(uRoad>.5 && all(greaterThanEqual(clayUV,vec2(0.))) && all(lessThanEqual(clayUV,vec2(1.)))){
@@ -212,6 +213,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));
           #endif
           local*=mix(vec3(.51,.59,.74),vec3(1.07,1.13,1.27),moon);
+          local*=skyUnderBoughs(vRestWorld,moon,1.-uDaylight);
           float air = (1.0 - exp(-max(length(vRestWorld - cameraPosition) - 8.0, 0.0) / 62.0)) * 0.92;
           local = mix(local, uAir, min(air, 0.88));
           float coverage = clamp(w * 8.0, 0.0, 1.0);
@@ -317,7 +319,9 @@ export class PaintedSet {
   private readonly regionPaints = new Map<string, THREE.Texture>();
   private readonly regionLoads = new Map<string, Promise<THREE.Texture | null>>();
   private region = '';
-  private releaseCanopy?:()=>void;
+  private canopy?:ReturnType<typeof paintCanopyLight>;
+  private readonly youngOaks=new THREE.Group();
+  private readonly branches=branchPlan();
   private disposed = false;
   private readonly soilHeights: THREE.DataTexture;
   private readonly barkPaints: THREE.Texture[] = [];
@@ -344,7 +348,7 @@ export class PaintedSet {
       set.slots.tSward.value=sward??null;
       set.manifest = Array.isArray(manifest) ? manifest : [];
       set.build(proxies.scene);
-      set.releaseCanopy=paintCanopyLight(renderer,set.group,set.soilHeights);
+      set.canopy=paintCanopyLight(renderer,set.group,set.soilHeights,set.youngOaks,set.branches);
       set.assign(painting, painting, 0);
       return set;
     } catch (error) {
@@ -353,7 +357,10 @@ export class PaintedSet {
     }
   }
 
-  setTrailVisible(visible:boolean) {this.slots.uRoad.value=visible?1:0;}
+  setTrailVisible(visible:boolean) {
+    this.slots.uRoad.value=visible?1:0;
+    this.canopy?.showTrail(visible);
+  }
 
   private build(proxies: THREE.Object3D): void {
     const make = (surface: Surface, fallback: string) => {
@@ -399,6 +406,9 @@ export class PaintedSet {
     const propMaterial = forestPaint(this.time, this.tint, 'prop');
     const glowMaterial = forestPaint(this.time, this.tint, 'glow');
     this.materials.push(ledgeMaterial, stoneMaterial, propMaterial, glowMaterial);
+    const young=lastGrove();
+    this.youngOaks.name='The Wood Without Sky';
+    this.group.add(this.youngOaks);
     for (const [kind, list] of byKind) {
       const family=kind.split('_')[0];
       const treeMaterial=forestPaint(this.time,this.tint,'tree',family);
@@ -429,6 +439,7 @@ export class PaintedSet {
       const full=kinds.get(kind);
       const shelter=full ? new TreeShelter(full) : undefined;
       shelter?.stampRoots(list,mask.texture,mask.span);
+      shelter?.stampSky(list,this.branches,skySpan,0);
       const geometries=[kind,kind+'-lod1',kind+'-lod2'].flatMap((key,tier)=>{
         const base=kinds.get(key);
         if(!base)return [];
@@ -438,6 +449,16 @@ export class PaintedSet {
         return [crown];
       });
       if (geometries.length) this.treeDetail.push(new ForestTreeDetail(this.group, geometries, treeMaterial, list));
+      const planting=young.filter(t=>t.kind===kind);
+      if(planting.length && geometries.length){
+        const copies=geometries.map(g=>lowBoughs(g,kind));
+        this.geometries.push(...copies);
+        const roof=new TreeShelter(copies[0]);
+        roof.stampSky(planting,this.branches,skySpan,1);
+        roof.stampRoots(planting,this.branches,skySpan);
+        for(const copy of copies)roof.shade(copy);
+        this.treeDetail.push(new ForestTreeDetail(this.youngOaks,copies,treeMaterial,planting));
+      }
     }
     for (const bank of stoneBanks(sites,ledgeMaterial,mask)) {
       this.banks.push(bank);
@@ -561,7 +582,8 @@ export class PaintedSet {
     if (this.disposed) return;
     this.disposed = true;
     this.releaseShots();
-    this.releaseCanopy?.();
+    this.canopy?.dispose();
+    this.branches.dispose();
     for(const texture of this.barkPaints)texture.dispose();
     for(const texture of this.crownPaints.values())texture.dispose();
     this.soilHeights.dispose();

@@ -63,6 +63,29 @@ export class TreeShelter {
     geometry.setAttribute('woodShelter',new THREE.BufferAttribute(shelter,1,true));
   }
 
+  /** Record which vertical rays hit actual branches or leaves. Red holds the
+   * old forest, green the younger trees that only exist on the live trail.
+   * Filtered levels give us a small and a broad patch of sky at the foot. */
+  stampSky(trees:TreePlacement[],texture:THREE.DataTexture,span:number,channel:0|1){
+    const {data,width}=texture.image,unit=span/width;
+    const pixel=(world:number)=>THREE.MathUtils.clamp(Math.floor(world/unit+width*.5),0,width-1);
+    for(const tree of trees){
+      const cos=Math.cos(tree.yaw),sin=Math.sin(tree.yaw);
+      const extent=this.size*this.step;
+      const reach=tree.scale*Math.hypot(Math.max(-this.left,this.left+extent),Math.max(-this.back,this.back+extent));
+      for(let z=pixel(tree.z-reach);z<=pixel(tree.z+reach);z++){
+        for(let x=pixel(tree.x-reach);x<=pixel(tree.x+reach);x++){
+          const dx=((x+.5-width*.5)*unit-tree.x)/tree.scale,dz=((z+.5-width*.5)*unit-tree.z)/tree.scale;
+          const top=this.sample(this.roof,cos*dx-sin*dz,sin*dx+cos*dz,0)*tree.scale;
+          if(top<2.5)continue;
+          const k=4*(z*width+x)+channel;
+          data[k]=Math.max(data[k],Math.round(255*THREE.MathUtils.smoothstep(top,2.5,6.5)));
+        }
+      }
+    }
+    texture.needsUpdate=true;
+  }
+
   /** Write into the unused alpha of the existing ground map. A narrow contact
    * core under each real toe fades into sheltered leaf mould on its banks. */
   stampRoots(trees:Pick<TreePlacement,"x"|"z"|"scale"|"yaw">[],texture:THREE.DataTexture,span:number) {

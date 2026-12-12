@@ -84,11 +84,12 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
         varying vec3 vWoodNormal;
         uniform sampler2D uBark,uCrown;
         uniform vec3 uBole;
-        uniform float uHasBark,uDaylight;
+        uniform float uHasBark;
       #endif
       #if OUTCROP
         varying float vExposure;
       #endif
+      uniform float uDaylight;
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uLitColor; uniform vec3 uMidColor;
       uniform vec3 uShadeColor; uniform vec3 uRimColor; uniform vec3 uAir; uniform vec3 uTint;
       varying vec3 vModel; varying vec3 vColor; varying vec3 vWorld; varying vec3 vRest; varying vec3 vNormalW; varying float vLeaf;
@@ -272,9 +273,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float halfTone=smoothstep(-.27,.19,fill);
           vec3 shade=mix(uShadeColor,uMidColor,.16);
           vec3 col=base*mix(shade,uMidColor,halfTone)*vec3(.70,.74,.74);
-          float open=moonThroughWood(vWorld+n*.065);
+          float moon=moonThroughWood(vWorld+n*.065);
           float high=smoothstep(.19,.65,dot(n,uMoonDir)+.07*brush);
-          col+=base*open*high*vec3(.28,.35,.40);
+          col+=base*moon*high*vec3(.28,.35,.40);
           col*=mix(.52,1.,smoothstep(.0,.38,vModel.y));
         #else
           float light=dot(n,uFillDir)*.5+.5+brush*.07;
@@ -287,6 +288,7 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float moon=moonThroughWood(vWorld+n*.12);
           col*=mix(vec3(.52,.61,.74),vec3(1.0),moon);
         #endif
+        col*=skyUnderBoughs(vWorld,moon,.82*(1.-uDaylight));
         float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld,n) * 1.2;

@@ -10,6 +10,7 @@ import { ArtResources } from './storybook.ts';
 import { forestLayout, intersectObstacle, intersectTerrain, pathX, seededRandom, terrainHeight, type Obstacle } from './spatial.ts';
 import { Woodland } from './Woodland.ts';
 import { PaintedSet } from './PaintedSet.ts';
+import { GroveFootings } from './lastGrove.ts';
 import { stoneObstacles } from './render/StoneBank.ts';
 import { gateSite } from './woodlandLayout.ts';
 import { HERALD_STARS_GLSL } from './render/HeraldStars.ts';
@@ -51,7 +52,12 @@ export class ForestEnvironment {
   private readonly paintTint = new THREE.Color(1, 1, 1);
   readonly sward=PAINTED_WORLD?new SwardBed():undefined;
   private roadVisible=false;
-  setTrailVisible(visible:boolean){this.roadVisible=visible;this.painted?.setTrailVisible(visible);}
+  private readonly groveFootings=new GroveFootings();
+  setTrailVisible(visible:boolean){
+    this.roadVisible=visible;
+    this.painted?.setTrailVisible(visible);
+    this.groveFootings.show(this.obstacles,visible&&!!this.painted);
+  }
   get hasPaintedGround(){return !!this.painted;}
   private paintRegionKey = 'edge';
 
@@ -138,7 +144,7 @@ export class ForestEnvironment {
       if (this.disposed) { set?.dispose(); return; }
       if (!set) { this.obstacles.splice(start, added); this.makeCarpet(); this.makeTrees(); this.makeRocks(); return; }
       this.painted = set;
-      set.setTrailVisible(this.roadVisible);
+      this.setTrailVisible(this.roadVisible);
       set.setTint(this.paintTint);
       void set.useRegion(this.paintRegionKey);
       this.group.add(set.group);

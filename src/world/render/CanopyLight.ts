@@ -4,9 +4,20 @@ import * as THREE from 'three';
 export const woodlandMoon=new THREE.Vector3(-.34,.33,-.88).normalize();
 export const canopyLight={
   uCanopy:{value:null as THREE.Texture|null},
+  uBranches:{value:null as THREE.Texture|null},
+  uPresentWood:{value:0},
   uCanopyVP:{value:new THREE.Matrix4()},
   uHasCanopy:{value:0},
 };
+export const skySpan=160;
+export function branchPlan(){
+  const side=512;
+  const texture=new THREE.DataTexture(new Uint8Array(side*side*4),side,side);
+  texture.magFilter=THREE.LinearFilter;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;
+  return texture;
+}
 /** At the flared base, a bending root follows the actual triangle under it.
  * One tangent plane can hang the tapered end in mid-air on convex banks. */
 export const seatRootsGLSL=`
@@ -33,8 +44,25 @@ export const seatRootsGLSL=`
 const size=1536;
 export const CANOPY_LIGHT_GLSL=`
   uniform sampler2D uCanopy;
+  uniform sampler2D uBranches;
+  uniform float uPresentWood;
   uniform mat4 uCanopyVP;
   uniform float uHasCanopy;
+  // Sky fill comes from a broad opening overhead, even when a low moon
+  // is behind a trunk. Avoid stamping a second hard leaf shadow below it.
+  vec2 branchUV(vec3 p){return p.xz/${skySpan.toFixed(1)}+.5;}
+  float boughCover(vec3 p){
+    if(uHasCanopy<.5)return 0.;
+    vec2 uv=branchUV(p);
+    vec2 a=textureLod(uBranches,uv,1.9).rg;
+    vec2 b=textureLod(uBranches,uv,3.75).rg;
+    vec2 cover=mix(a,b,.46);
+    float canopy=1.-(1.-cover.x)*(1.-uPresentWood*cover.y);
+    return smoothstep(.13,.93,canopy)*(1.-smoothstep(3.2,8.2,p.y));
+  }
+  vec3 skyUnderBoughs(vec3 p,float moon,float strength){
+    return mix(vec3(1.),vec3(.38,.46,.57),boughCover(p)*strength*(1.-.84*moon));
+  }
   float moonThroughWood(vec3 world) {
     if(uHasCanopy<.5)return 1.;
     vec3 p=(uCanopyVP*vec4(world,1.)).xyz*.5+.5;
@@ -54,7 +82,8 @@ export const CANOPY_LIGHT_GLSL=`
 
 /** The planted forest is static. Draw its light map once rather than paying for the
  * entire grove in the combat shadow pass. The second pass is reserved for moving bodies. */
-export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group,soilHeights:THREE.Texture) {
+export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group,soilHeights:THREE.Texture,
+    young:THREE.Group,branches:THREE.DataTexture) {
   const stage=new THREE.Scene(),camera=new THREE.OrthographicCamera(-96,96,86,-86,1,360);
   const target=new THREE.Vector3(0,4,-9);
   camera.position.copy(target).addScaledVector(woodlandMoon,174);camera.lookAt(target);camera.updateMatrixWorld();
@@ -69,7 +98,15 @@ export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group,
       gl_Position=projectionMatrix*modelViewMatrix*p;}`,
     fragmentShader:`void main(){float d=gl_FragCoord.z*255.;gl_FragColor=vec4(floor(d)/255.,fract(d),0.,1.);}`});
   Object.assign(ink.defaultAttributeValues,{baseSoil:[-1000]});
-  const atlas=new THREE.WebGLRenderTarget(size,size,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+  // Retain only the two depth bytes. Switching between the old clearing
+  // and today's arch of branches must not redraw a forest during a cut.
+  const atlas=new THREE.WebGLRenderTarget(size,size,{format:THREE.RGFormat,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+  const trail=atlas.clone();
+  function showTrail(on:boolean){
+    young.visible=on;
+    canopyLight.uPresentWood.value=on?1:0;
+    canopyLight.uCanopy.value=on?trail.texture:atlas.texture;
+  }
   const old=renderer.getRenderTarget(),shadows=renderer.shadowMap.autoUpdate;
   const xr=renderer.xr.enabled;
   stage.background=new THREE.Color(0xffffff);stage.overrideMaterial=ink;
@@ -78,15 +115,25 @@ export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group,
   try {
     stage.add(grove);floor.visible=false;
     renderer.xr.enabled=false;renderer.shadowMap.autoUpdate=false;
-    renderer.setRenderTarget(atlas);renderer.clear();renderer.render(stage,camera);
+    for(const output of [trail,atlas]){
+      young.visible=output===trail;
+      renderer.setRenderTarget(output);renderer.clear();renderer.render(stage,camera);
+    }
     canopyLight.uCanopyVP.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    canopyLight.uCanopy.value=atlas.texture;canopyLight.uHasCanopy.value=1;
+    canopyLight.uBranches.value=branches;canopyLight.uHasCanopy.value=1;
+    showTrail(false);
+  } catch(error) {
+    trail.dispose();atlas.dispose();
+    throw error;
   } finally {
     stage.remove(grove);floor.visible=visible;
     renderer.setRenderTarget(old);renderer.xr.enabled=xr;renderer.shadowMap.autoUpdate=shadows;ink.dispose();
   }
-  return ()=>{
-    if(canopyLight.uCanopy.value===atlas.texture){canopyLight.uCanopy.value=null;canopyLight.uHasCanopy.value=0;}
-    atlas.dispose();
-  };
+  return {showTrail,dispose(){
+    if(canopyLight.uBranches.value===branches){
+      canopyLight.uCanopy.value=null;canopyLight.uBranches.value=null;
+      canopyLight.uHasCanopy.value=0;canopyLight.uPresentWood.value=0;
+    }
+    trail.dispose();atlas.dispose();
+  }};
 }

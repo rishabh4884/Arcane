@@ -1,3 +1,4 @@
+import { lastGrove } from '../src/world/lastGrove';
 import { describe, expect, it } from 'vitest';
 import { forestLayout } from '../src/world/forestSites';
 import { stoneBeds } from '../src/world/render/StoneBank';
@@ -19,7 +20,7 @@ describe('mushroom colonies and sedge stands',()=>{
     expect(sedges).toEqual(sedgeDrifts());
     expect(new Set(fruit.map(p=>p.kind))).toEqual(new Set(['bonnet','bolete','trumpet']));
     expect(sedges.some(p=>p.ears)).toBe(true);
-    const trees=forestLayout(), roots=treePlacements(trees), stones=stoneBeds(trees);
+    const trees=forestLayout(), roots=[...treePlacements(trees),...lastGrove()], stones=stoneBeds(trees);
     for(const p of [...sedges,...fruit]){
       // Measure all nearby legs of the walk, especially the one behind the plant.
       expect(banks.every(b=>gap(p,b)>.9*Math.max(b.left,b.right))).toBe(true);

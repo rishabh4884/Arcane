@@ -1,5 +1,6 @@
 import { forestLayout, seededRandom } from './forestSites.ts';
 import { treePlacements } from './woodlandLayout.ts';
+import { lastGrove } from './lastGrove.ts';
 import { stoneBeds } from './render/StoneBank.ts';
 import { banks } from './trailRelief.ts';
 import { trailFrame, TRAIL_STATIONS } from './trailRoute.ts';
@@ -11,7 +12,7 @@ import type { FungalSite, Fungus } from './trailFungi.ts';
 function clearPockets(){
   const trunks=forestLayout();
   const stones=stoneBeds(trunks);
-  const roots=treePlacements(trunks);
+  const roots=[...treePlacements(trunks),...lastGrove()];
   return (x:number,z:number,r:number)=>{
     for(const b of banks){
       if(Math.abs(x-b.x)>2.6||Math.abs(z-b.z)>2.6)continue;

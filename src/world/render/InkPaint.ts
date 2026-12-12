@@ -106,7 +106,7 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
       uniform float uDrawing; uniform vec3 uAir; uniform float uPaintedAir;
       uniform float uTime; uniform float uDissolve; uniform vec3 uEdge; uniform float uFlash; uniform vec3 uFlashColor;
       uniform float uFrost; uniform float uGroundY; uniform float uMist; uniform float uHeight; uniform vec3 uEyeColor; uniform float uEyes;
-      uniform float uOpacity; uniform float uExposure;
+      uniform float uOpacity; uniform float uExposure; uniform float uDaylight;
       varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorld; varying vec3 vRest; varying vec3 vCol; varying float vAOv; varying vec2 vSurf;
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
@@ -159,6 +159,7 @@ export function inkPaintMaterial(maps: InkMaps | null, u: FigureUniforms): THREE
         col = mix(col, base * 0.35 + uRimColor * 0.62, rim * 0.8);
         float moon=moonThroughWood(vWorld+n*.12);
         col*=mix(vec3(.69,.74,.85),vec3(1.0),moon);
+        col*=skyUnderBoughs(vWorld,moon,.35*(1.-uDaylight));
         float lamp=lanternIllumination(vWorld,n);
         col+=base*lamp*vec3(1.69,.84,.29);
         col += base * spellIllumination(vWorld,n) * 1.2;
