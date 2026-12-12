@@ -89,6 +89,9 @@ export async function artReview(world: World): Promise<void> {
       stage.setMood(lightAt(script, at) as typeof script.mood, 0.01);
       if (kind === 'full') {
         if (at < simulated) { shot.dispose(); shot = new Shot(stage); script.build(shot); simulated = 0; }
+        // A held opening frame needs the authored drawing too. Otherwise
+        // a seated or prone figure stands in its bind pose until time moves.
+        if(at===0){shot.t=0;script.tick(shot,0,0);shot.update(0);}
         while (simulated < at) {
           const dt = Math.min(1 / 30, at - simulated); simulated += dt; shot.t = simulated;
           script.tick(shot, simulated, dt); shot.update(dt);
