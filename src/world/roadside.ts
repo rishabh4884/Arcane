@@ -107,7 +107,7 @@ export function bellMeadow(ground:Ground,rng:()=>number){
     switchWood(posts,[at(-.06,h-.41),at(-.32,h-.08),at(-.36,h+.26)],[.067,.056,.018],'#6d5034');
     const hanger=at(.54,h+.048);
     for(const d of [-.083,0,.082])posts.add(new THREE.TorusGeometry(.083,.025,5,12)
-      .rotateX(Math.PI/2).translate(x-.14,y+h*.51+d,z),'#ad8860');
+      .rotateX(Math.PI/2).translate(...at(-.14,h*.51+d)),'#ad8860');
     const bell=new Paint(),size=.76+.39*rng();
     switchWood(bell,[[0,0,0],[0,-.21,0]],[.021,.024],'#624931');
     bell.add(lathe([[.042,-.19],[.136,-.25],[.193,-.49],[.27,-.61],[.263,-.64],[.226,-.635],[.155,-.49],[.09,-.33]],
