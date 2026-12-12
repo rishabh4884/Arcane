@@ -90,6 +90,26 @@ layBend(stationAt(21.04),stationAt(23.62),(a,b,approach,departure)=>{
   return line;
 });
 
+// The three moss stones pinch the line against the old oak. Turn at the
+// upper bank, pass the cluster on the west and come back between the boles.
+layBend(stationAt(40.06),stationAt(42.76),(a,b,approach,departure)=>{
+  const bank=new Vector2(-15.92,12.15);
+  const line=new CurvePath<Vector2>();
+  line.add(new CubicBezierCurve(a,a.clone().addScaledVector(approach,8.7),new Vector2(-15.92,17.19),bank));
+  line.add(new CubicBezierCurve(bank,new Vector2(-15.92,7.85),b.clone().addScaledVector(departure,-5.76),b));
+  return line;
+});
+
+// Leave the Herald's perch on its old bearing. On the return to the middle
+// of the wood, walk along the lit lip of the hollow below the copper lamp.
+layBend(stationAt(43.35),stationAt(45.33),(a,b,approach,departure)=>{
+  const edge=new Vector2(-3.35,-6.17);
+  const line=new CurvePath<Vector2>();
+  line.add(new CubicBezierCurve(a,a.clone().addScaledVector(approach,3.13),new Vector2(-6.4,-5.43),edge));
+  line.add(new CubicBezierCurve(edge,new Vector2(-.30,-6.91),b.clone().addScaledVector(departure,-3.78),b));
+  return line;
+});
+
 export function trailPoint(progress:number):[number,number] {
   const distance=Math.max(0,Math.min(1,progress))*trailLength;
   let lo=0,hi=trailSamples.length-1;

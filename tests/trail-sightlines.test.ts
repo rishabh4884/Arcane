@@ -40,7 +40,7 @@ function firstObstruction(mesh: THREE.Mesh) {
 }
 
 describe('walking through planted landmarks', () => {
-  it.each(['stile', 'market', 'warcamp', 'bower', 'antlerhall', 'bellmeadow'] as const)('keeps the lane through %s clear', piece => {
+  it.each(['stile', 'market', 'warcamp', 'bower', 'antlerhall', 'bellmeadow', 'bellfields'] as const)('keeps the lane through %s clear', piece => {
     const stop = LEVELS.find(level => regionFor(level).set === piece)!;
     const particles = new ParticleSystem(1);
     const obstacles: ForestEnvironment['obstacles'] = [];
@@ -56,6 +56,7 @@ describe('walking through planted landmarks', () => {
         expect(station, `${object.name || piece} crosses the walking lane at ${station}`).toBeUndefined();
       });
       expect(meshes).toBeGreaterThan(0);
+      if (piece === 'bellfields') expect(site.group.getObjectsByProperty('name', 'Watch bell')).toHaveLength(16);
       const counts: Partial<Record<typeof piece, number>> = { market:6, warcamp:4, bower:7 };
       const count = counts[piece];
       if (count) {

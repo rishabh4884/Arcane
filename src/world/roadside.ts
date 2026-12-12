@@ -127,3 +127,72 @@ export function bellMeadow(ground:Ground,rng:()=>number){
     });
   }};
 }
+
+/** Tall listening posts around the Herald's alder. Four of the old trees
+ * carry a second little bell in the crook of a living side shoot. The walk
+ * to the alder, the camera on his first toll and the lower road stay open. */
+const watchPosts = [
+  // x, z, height of the hook, bearing, height of the answering bell
+  [-10.3,-3.1,2.95,.62,1.89],[-10.5,-6.8,2.28,-.26,0],
+  [-7.2,-9.51,2.42,2.55,0],[-4.45,-11.23,2.12,1.77,0],
+  [-3.02,-12.13,3.11,-2.85,2.27],[-6.92,-17.46,2.93,.37,0],
+  [3.72,-7.31,2.54,3.54,0],[5.38,-9.53,3.06,2.67,1.87],
+  [4.68,-12.34,1.98,.39,0],[8.72,-12.61,2.58,3.03,0],
+  [10.41,-14.28,3.1,.83,2.03],[11.67,-12.36,1.97,1.18,0],
+];
+
+export function alderBells(ground:Ground) {
+  const group=new THREE.Group(), timber=new Paint();
+  const bells:{joint:THREE.Mesh;size:number;lag:number}[]=[];
+  for(const [x,z,h,a,second] of watchPosts){
+    const base=ground(x,z),dx=Math.cos(a),dz=Math.sin(a);
+    const at=(u:number,v:number,w=0):V3=>[x+u*dx-w*dz,base+v,z+u*dz+w*dx];
+    const lean=.135*Math.sin(z);
+    switchWood(timber,[at(0,-.25),at(lean,.44*h),at(-.14,h-.56),at(-.058,h-.23),at(.19,h-.02),
+      at(.53,h),at(.81,h+.12)],[.148,.091,.078,.067,.054,.04,.012],'#69533e');
+    // Leave a strip of the new wood showing down the load-bearing side.
+    switchWood(timber,[at(-.063,h-.54),at(.007,h-.26),at(.117,h-.116),at(.31,h-.06)],
+      [.005,.017,.018,.004],'#a5845a');
+    for(const side of [-1,1]){
+      const heel=at(.32*side,0,.23*side);
+      heel[1]=ground(heel[0],heel[2])-.05;
+      switchWood(timber,[at(0,.49),at(.07*side,.14,.05*side),heel],[.07,.11,.019],'#584735');
+    }
+    const hang=(hook:V3,size:number)=>{
+      const casting=new Paint();
+      const length=.17+.09*size;
+      switchWood(casting,[[0,.014,0],[0,-length,0]],[.017,.014],'#755333');
+      casting.add(new THREE.TorusGeometry(.047,.011,6,12).translate(0,-length-.025,0),'#ae8859');
+      const crown=-length-.062;
+      const shell=lathe([[.027,.007],[.081,-.012],[.125,-.082],[.138,-.212],[.174,-.299],
+        [.216,-.345],[.218,-.365],[.19,-.365],[.148,-.304],[.109,-.203],[.092,-.098],[.017,-.046]],
+        {segments:19,closeTop:true,closeBottom:true});
+      casting.add(shell.translate(0,crown,0),size<.9?'#86937c':'#aa814e');
+      for(const [radius,y] of [[.127,-.104],[.137,-.189],[.207,-.351]]){
+        casting.add(new THREE.TorusGeometry(radius,.011,5,18).rotateX(Math.PI/2).translate(0,crown+y,0),'#d0ab6b');
+      }
+      switchWood(casting,[[0,crown-.04,0],[0,crown-.38,0]],[.011,.018],'#493a37');
+      casting.add(new THREE.SphereGeometry(.053,9,6).scale(.88,1.25,.88).translate(0,crown-.383,0),'#694838');
+      const joint=planted(casting,'Watch bell',.1);
+      joint.position.set(...hook);joint.scale.setScalar(size);joint.rotation.y=-a;
+      group.add(joint);
+      bells.push({joint,size,lag:.38*x-.29*z+size});
+    };
+    hang(at(.53,h),.83+.14*h);
+    if(second){
+      // Run the side branch into the middle of the main stem.
+      const y=second-.43;
+      switchWood(timber,[at(lean,h*.44),at(-.25,y,.04),at(-.54,second-.09,.09),
+        at(-.83,second,.13),at(-.98,second+.11,.17)],[.073,.061,.041,.031,.009],'#755940');
+      hang(at(-.83,second,.13),.76);
+    }
+  }
+  group.add(planted(timber,'The alder watch'));
+  return {group,update(t:number){
+    for(const {joint,size,lag} of bells){
+      const breeze=.5+.5*Math.cos(t*.63+lag);
+      joint.rotation.z=(.011+.068*breeze*breeze)*Math.sin(t*2.21/Math.sqrt(size)+lag);
+      joint.rotation.x=.019*Math.sin(t*1.59-lag);
+    }
+  }};
+}

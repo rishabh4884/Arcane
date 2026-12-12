@@ -6,7 +6,7 @@ import { hearth } from './LanternLighting.ts';
 import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { mothBower } from './bower.ts';
-import { bellMeadow, crookedStile, antlerWalk } from './roadside.ts';
+import { alderBells, bellMeadow, crookedStile, antlerWalk } from './roadside.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
 import { heraldPerch, Paint } from './landmarkArt.ts';
@@ -798,16 +798,8 @@ export class Regions {
       }
       case 'bellfields': {
         this.add(heraldPerch(ground));
-        for (let i = 0; i < 16; i++) {
-          const p = ringPoint(rng, 6, 24, false, ground), h = 2.2 + rng() * 1.2;
-          this.merged([tube([[p.x, p.y - 0.2, p.z], [p.x, p.y + h, p.z]], [0.06, 0.05], { radial: 6 }), tube([[p.x, p.y + h, p.z], [p.x + 0.6, p.y + h, p.z]], [0.04], { radial: 5 })], wood);
-          const bell = new THREE.Group();
-          bell.position.set(p.x + 0.55, p.y + h - 0.02, p.z);
-          bell.add(new THREE.Mesh(plain(lathe([[0.02, 0], [0.09, -0.05], [0.12, -0.2], [0.17, -0.35], [0.18, -0.37]], { closeTop: true, segments: 14 })), std('#8f7d50', { rough: 0.35 })));
-          this.add(bell);
-          const ph = rng() * 6;
-          this.animated.push((t) => { bell.rotation.z = Math.sin(t * 1.1 + ph) * 0.08; });
-        }
+        const watch=alderBells(ground);
+        this.add(watch.group);this.animated.push(watch.update);
         break;
       }
       case 'origin': {
