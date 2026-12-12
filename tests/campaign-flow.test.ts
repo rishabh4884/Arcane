@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LEVELS } from '../src/game/campaign.ts';
 import { Progress } from '../src/game/Progress.ts';
 import { Encounter } from '../src/world/Encounter.ts';
+import { SPELL_DAMAGE } from '../src/world/EncounterState.ts';
 import { GameEvents, type GameEvent } from '../src/world/events.ts';
 
 vi.mock('../src/ui/EnemyIndicators.ts', () => ({
   EnemyIndicators: class {
+    hit() {}
     update() {}
     reset() {}
     dispose() {}
@@ -91,4 +93,53 @@ it('brings a Hollow past the last flower on the trail side and back into strikin
     expect(side).toBeGreaterThan(1);
     expect(Math.hypot(p.x-x,p.z-z)).toBeLessThanOrEqual(3.4);
   }finally{random.mockRestore();encounter.dispose();}
+});
+
+it.each([1,1.18])('keeps a %s scale Antlered Hollow in the shot and the skull target on its lowered head', scale => {
+  const camera = new THREE.PerspectiveCamera(64,16/9);
+  camera.position.set(0,1.85,0);
+  camera.rotation.x = -.06;
+  camera.updateMatrixWorld();
+  const encounter = new Encounter(new THREE.Scene(),camera,[],()=>null,{});
+  const random = vi.spyOn(Math,'random').mockImplementation(seededRandom(5461));
+  try {
+    encounter.startLevel({...LEVELS[0],waves:[[{kind:'hollow',count:1}]]});
+    const step = () => encounter.update(1/30,false,false);
+    for (let i=0;i<300 && !encounter.targets().length;i++) step();
+    const a = encounter.targets()[0], {bones,group} = a.figure;
+    group.scale.setScalar(scale);
+    group.position.set(0,terrainHeight(0,-5.2),-5.2);
+    a.figure.setYaw(0);
+    const joint = (key:string) => bones[key].getWorldPosition(new THREE.Vector3());
+    let tellFrames = 0, high = 0, far = 0, startX = 0;
+    for(let frame=0;frame<540;frame++){
+      step();
+      if(a.state.pose==='windup'){
+        tellFrames++;
+        for(const key of ['eyes','handL','handR']){
+          const ndc=joint(key).project(camera);
+          high=Math.max(high,Math.abs(ndc.y));
+          far=Math.max(far,Math.abs(ndc.x));
+        }
+        if(a.state.progress>.7 && a.state.progress<.85) startX=joint('handR').project(camera).x;
+      }
+      if(a.state.pose==='strike')break;
+    }
+    expect(tellFrames).toBeGreaterThanOrEqual(83);
+    expect(high).toBeLessThan(.95);
+    expect(far).toBeLessThan(.94);
+    expect(encounter.player.health).toBeLessThan(100);
+    expect(joint('handR').project(camera).x).toBeGreaterThan(startX+.1);
+    const eyes=joint('eyes');
+    const ray=new THREE.Ray(camera.position,eyes.clone().sub(camera.position).normalize());
+    expect(encounter.intersectFoe(a,ray,new THREE.Vector3())).not.toBeNull();
+    const point=encounter.bodyPoint(a,ray,new THREE.Vector3());
+    expect(Math.abs(point.y-joint('head').y)).toBeLessThan(.15);
+    const health=a.state.health;
+    encounter.impact(a,'arrow',point)();
+    expect(health-a.state.health).toBe(Math.round(SPELL_DAMAGE.arrow!*1.6));
+  } finally {
+    random.mockRestore();
+    encounter.dispose();
+  }
 });

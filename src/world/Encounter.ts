@@ -175,6 +175,7 @@ export class Encounter {
   private readonly scratch2 = new THREE.Vector3();
   private readonly hitBox = new THREE.Box3();
   private readonly viewPoint = new THREE.Vector3();
+  private readonly skull = new THREE.Vector3();
   private readonly viewForward = new THREE.Vector3();
   private readonly growthModels = new Map<'hand'|'root', THREE.BufferGeometry>();
   private readonly projectileModels = new Map<string, THREE.Group>();
@@ -692,6 +693,12 @@ export class Encounter {
   /* ─────────────────────────────── targeting ─────────────────────────────── */
 
   targets(): Foe[] { return this.actors.filter((a) => a.state.alive && a.figure.fade < 0.6); }
+
+  /** The Antlered Hollow gathers over a metre of cloth under its ribs.
+   * Anchor precise hits to the visible skull, including on the larger elders. */
+  private skullY(a: Actor): number {
+    return a.figure.bones.head.getWorldPosition(this.skull).y;
+  }
   hasFoe(foe: Foe): boolean { return this.actors.includes(foe as Actor); }
 
   intersectFoe(foe: Foe, ray: THREE.Ray, point: THREE.Vector3): number | null {
@@ -702,7 +709,8 @@ export class Encounter {
     const base = p.y + a.wakeHeight + (a.spec.hover ? a.altitude - 0.2 : 0.1);
     const h = a.spec.hover ? a.spec.height + 0.4 : a.spec.height;
     this.hitBox.min.set(p.x - a.spec.radius - padding, base - padding, p.z - a.spec.radius - padding);
-    this.hitBox.max.set(p.x + a.spec.radius + padding, base + h + padding, p.z + a.spec.radius + padding);
+    const top = a.kind === 'hollow' ? this.skullY(a) + 1.2 * a.figure.group.scale.y : base + h;
+    this.hitBox.max.set(p.x + a.spec.radius + padding, top + padding, p.z + a.spec.radius + padding);
     const hit = ray.intersectBox(this.hitBox, point);
     return hit ? hit.distanceTo(ray.origin) : null;
   }
@@ -720,7 +728,8 @@ export class Encounter {
     const side = new THREE.Vector3(normal.z, 0, -normal.x);
     const lateral = THREE.MathUtils.clamp(out.clone().sub(p).dot(side), -a.spec.radius * 0.7, a.spec.radius * 0.7);
     const base = p.y + a.wakeHeight + (a.spec.hover ? a.altitude : 0);
-    const y = THREE.MathUtils.clamp(out.y, base + a.spec.height * 0.3, base + a.spec.height * 0.8);
+    const top = a.kind === 'hollow' ? this.skullY(a) + .06 : base + a.spec.height * .8;
+    const y = THREE.MathUtils.clamp(out.y, base + a.spec.height * .3, top);
     return out.copy(p).addScaledVector(side, lateral).setY(y).addScaledVector(normal, a.spec.radius * 0.4);
   }
 
@@ -930,7 +939,9 @@ export class Encounter {
     // A precise shot to the head or upper body strikes deeper.
     const aimed = effect === 'arrow' || effect === 'lightning' || effect === 'fire' || effect === 'frost';
     const bodyBase = a.figure.group.position.y + a.wakeHeight + (a.spec.hover ? a.altitude : 0);
-    const critical = aimed && a.kind !== 'egg' && amount === undefined && (point.y - bodyBase) / (a.spec.height * a.figure.group.scale.y) > 0.74;
+    const highHit = a.kind === 'hollow' ? this.skullY(a) - .30 * a.figure.group.scale.y
+      : bodyBase + a.spec.height * a.figure.group.scale.y * .74;
+    const critical = aimed && a.kind !== 'egg' && amount === undefined && point.y > highHit;
     if (critical) base = Math.round(base * 1.6);
     const shatter = a.kind !== 'egg' && effect === 'arrow' && power >= 0.8 && a.state.freeze > 0;
     const arrest = effect === 'frost' && a.kind !== 'egg' && (a.rush !== null || a.state.pose === 'windup');
@@ -995,7 +1006,8 @@ export class Encounter {
     else if (effect === 'fire') a.figure.u.uFlashColor.value.set('#ffb066');
     else a.figure.u.uFlashColor.value.set('#fff2d8');
     const top = a.figure.group.position.clone();
-    this.indicators.hit(a.id, this.centre(a, new THREE.Vector3()).setY(top.y + a.spec.height * 0.75 + (a.spec.hover ? a.altitude : 0)), before - a.state.health, critical ? 'critical' : effect);
+    const hitY = a.kind === 'hollow' ? highHit : top.y + a.spec.height * .75 + (a.spec.hover ? a.altitude : 0);
+    this.indicators.hit(a.id, this.centre(a, new THREE.Vector3()).setY(hitY), before - a.state.health, critical ? 'critical' : effect);
     if (a.state.alive) this.fx.events?.emit({ type: 'enemy-hit', kind: a.kind, position: top, pan: this.pan(top), effect, amount: before - a.state.health, critical });
     else this.release(a);
     if (a.kind === 'egg' && !a.state.alive) this.broodLost(a);
@@ -1989,7 +2001,13 @@ export class Encounter {
       const crown = head
         ? head.localToWorld(new THREE.Vector3(0, .21, .04))
         : a.figure.group.position.clone();
-      if (!head) crown.y += a.spec.height * a.figure.group.scale.y + (a.spec.hover ? a.altitude : 0) + .16;
+      if (a.kind === 'hollow') {
+        // From below, the tips pass above the screen. Set the name in
+        // the open space between the tines as the skull descends.
+        a.figure.bones.head.getWorldPosition(crown);
+        const room = THREE.MathUtils.smoothstep(crown.distanceTo(this.camera.position), 4.2, 8);
+        crown.y += (.35 + room * 1.15) * a.figure.group.scale.y;
+      } else if (!head) crown.y += a.spec.height * a.figure.group.scale.y + (a.spec.hover ? a.altitude : 0) + .16;
       return { id: a.id, crown, elder: a.elder, name: a.elder ? `Elder ${a.spec.name.replace(/^The /, '')}` : a.spec.name,
         health: a.state.health, maximum: a.state.maxHealth, state: a.state.pose, progress: a.state.progress };
     });

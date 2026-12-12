@@ -159,6 +159,8 @@ export interface Anim {
   /** Where the player is, relative to the facing: yaw (+ = to the character's left) and pitch. */
   lookYaw: number;
   lookPitch: number;
+  /** Horizontal reach to the gaze target, in the figure's rest-pose units. */
+  lookRange?: number;
   /** 0..1 recency of the last hit (1 = this frame). */
   hit: number;
   /** 1 = alive and moving, 0 = held utterly still (the hush, a held stare). */

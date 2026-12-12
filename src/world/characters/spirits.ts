@@ -483,31 +483,35 @@ export const ANTLERED_HOLLOW: Design = {
       .pairBone('shoulderL', 'chest', [0.42, 3.78, 0])
       .pairBone('elbowL', 'shoulderL', [0.62, 3.0, 0.2])
       .pairBone('wristL', 'elbowL', [0.66, 2.3, 0.42])
-      .pairBone('handL', 'wristL', [0.66, 2.16, 0.46], [0.64, 1.6, 0.58])
+      .pairBone('handL', 'wristL', [0.66, 2.16, 0.46], [0.66, 2.04, 0.48])
+      .bone('train', 'root', [0, 0, 0], [0, 1.1, 0])
       .pairBone('thighL', 'hips', [0.22, 1.95, 0])
       .pairBone('kneeL', 'thighL', [0.24, 1.05, 0.08])
       .pairBone('ankleL', 'kneeL', [0.24, 0.12, 0], [0.24, 0.02, 0.2]);
-    // A floor-length shroud from a narrow collar to a tattered hem; it walks with hidden legs.
+    // The lower folds pool above the ground when it sinks to reap. The hem
+    // is supported by the soil, independently of the descending pelvis.
     b.part(lathe([[0.16, 4.12], [0.3, 4.0], [0.46, 3.8], [0.52, 3.45], [0.5, 3.0], [0.55, 2.5], [0.66, 1.8], [0.78, 1.1], [0.9, 0.5], [1.0, 0.05]], {
-      segments: 34, scaleZ: 0.82,
+      segments: 46, scaleZ: 0.82,
       deform: (o, a, t) => {
-        o.multiplyScalar(1 + Math.sin(a * 8 + t * 3) * 0.05 * t);
+        const pleat = Math.sin(a*7 + t*2.4 + .44*Math.sin(a*3)) + .38*Math.cos(a*4 - t*3);
+        o.multiplyScalar(1 + pleat * .078 * smooth(.22,.93,t));
         if (t > 0.82) o.y += (Math.sin(a * 9) * 0.1 + Math.sin(a * 23 + 1) * 0.05) * (t - 0.82) / 0.18;
       },
-    }), { color: SHROUD, shade: SHROUD_DARK, surface: 'cloth', bones: ['chest', 'spine', 'hips', 'thighL', 'thighR', 'kneeL', 'kneeR'], falloff: 3 });
+    }), { color: SHROUD, shade: SHROUD_DARK, surface: 'fabric', bones: ['chest', 'spine', 'hips', 'train'],
+      bonesAt: v => v.y < .65 ? ['train'] : v.y < 2.35 ? ['hips','train'] : ['hips','spine','chest'], falloff: 3 });
     // A ribcage pressing through the cloth.
     for (let i = 0; i < 4; i++) {
       const y = 3.66 - i * 0.17 - (i % 2) * 0.02, w = 0.4 - i * 0.025;
       for (const s of [1, -1]) {
         const sag = s > 0 ? 0 : 0.03;
         b.part(tube([[0.03 * s, y, 0.41], [w * 0.55 * s, y - 0.04 - sag, 0.395], [w * s, y - 0.12 - sag, 0.22]], [0.016, 0.02, 0.008], { radial: 6, wobble: 0.2 }),
-          { color: '#3d3a38', shade: '#242226', surface: 'cloth', bones: ['chest', 'spine'] });
+          { color: '#3d3a38', shade: '#242226', surface: 'fabric', bones: ['chest', 'spine'] });
       }
     }
-    b.part(tube([[0, 3.78, 0.425], [0, 3.15, 0.41]], [0.022, 0.018], { radial: 6 }), { color: '#3d3a38', surface: 'cloth', bones: ['chest', 'spine'] });
+    b.part(tube([[0, 3.78, 0.425], [0, 3.15, 0.41]], [0.022, 0.018], { radial: 6 }), { color: '#3d3a38', surface: 'fabric', bones: ['chest', 'spine'] });
     // A cowl about the collar and a vertebral neck.
     b.part(lathe([[0.15, 4.18], [0.28, 4.08], [0.42, 3.92], [0.47, 3.8]], { segments: 26, scaleZ: 0.85, deform: (o, a) => o.multiplyScalar(1 + Math.sin(a * 5) * 0.06) }),
-      { color: '#38363b', shade: SHROUD, surface: 'cloth', bones: ['chest', 'neck'] });
+      { color: '#38363b', shade: SHROUD, surface: 'fabric', bones: ['chest', 'neck'] });
     b.part(tube([[0, 3.95, 0.12], [0, 4.15, 0.18], [0, 4.3, 0.28]], [0.075, 0.065, 0.06], { radial: 8, wobble: 0.2, wobbleFrequency: 0 }),
       { color: '#a89d86', surface: 'bone', bones: ['neck', 'head'] });
     // The skull: a long deer skull, sockets sunk deep, stains weeping from them.
@@ -540,13 +544,18 @@ export const ANTLERED_HOLLOW: Design = {
     }
     // Sleeves to the wrist, then bare bone: long pale fingers.
     b.pair(tube([[0.4, 3.82, 0], [0.62, 3.0, 0.2], [0.66, 2.32, 0.42]], [0.15, 0.13, 0.17], { radial: 12, capEnd: false }),
-      { color: SHROUD, shade: SHROUD_DARK, surface: 'cloth', bones: ['shoulderL', 'elbowL', 'wristL', 'chest'] });
+      { color: SHROUD, shade: SHROUD_DARK, surface: 'fabric', bones: ['shoulderL', 'elbowL', 'wristL', 'chest'] });
     b.pair(tube([[0.66, 2.45, 0.38], [0.66, 2.2, 0.45]], [0.035, 0.03], { radial: 6 }), { color: '#bdb39c', surface: 'bone', bones: ['wristL', 'handL'] });
-    b.pair(ellipsoid([0.66, 2.16, 0.46], [0.05, 0.075, 0.032]), { color: '#c8bfa8', shade: '#8a7f6a', surface: 'bone', bones: ['handL'] });
-    for (const dx of [-0.045, -0.015, 0.015, 0.045]) {
-      const len = 0.42 + (dx === -0.015 || dx === 0.015 ? 0.08 : 0);
-      b.pair(tube([[0.66 + dx, 2.1, 0.47], [0.66 + dx * 1.4, 2.1 - len * 0.5, 0.53], [0.64 + dx * 1.7, 2.1 - len, 0.6]], [0.017, 0.013, 0.003], { radial: 6 }),
-        { color: '#d1c7ae', shade: '#9a8e74', surface: 'bone', bones: ['handL'] });
+    b.pair(ellipsoid([0.66, 2.14, 0.46], [0.082, 0.104, 0.043]), { color: '#c8bfa8', shade: '#8a7f6a', surface: 'bone', bones: ['handL'] });
+    b.pair(tube([[.61,2.16,.47],[.55,2.07,.53],[.53,2,.58],[.54,1.96,.62]],[.034,.024,.017,.004],{radial:7}),
+      {color:SKULL,shade:'#8d7361',surface:'bone',bones:['handL']});
+    for (const [i,len] of [.4,.47,.43,.32].entries()) {
+      const dx = (i-1.5)*.042, base:V3=[.66+dx,2.08,.47];
+      const joint:V3 = [.66+dx*1.43,2.08-len*.47,.52], tip:V3 = [.66+dx*1.6,2.08-len,.66];
+      const finger='finger'+i+'L', hook='hook'+i+'L';
+      b.pairBone(finger,'handL',base,joint).pairBone(hook,finger,joint,tip);
+      b.pair(tube([base,[joint[0],joint[1]+.035,.505],joint,[tip[0],tip[1]+.067,.59],tip],
+        [.023,.014,.022,.012,.002],{radial:7}),{ color:SKULL,shade:'#9a8e74',surface:'bone',bones:[finger,hook] });
     }
   },
   animate(a: Anim) {
@@ -560,29 +569,44 @@ export const ANTLERED_HOLLOW: Design = {
     r.rotPair('hand', Math.sin(a.t * 0.8 + a.seed * 3) * 0.1);
     r.rotPair('moss', -a.swayF * 1.5 + Math.sin(a.t * 0.9) * 0.05, 0, a.swayS * 1.4 - a.turn * 0.2);
     const p = a.progress;
-    switch (a.pose) {
-      case 'windup': {
-        // It rises to its full height and opens its arms wide; the jaw falls open.
-        const c = smooth(0, 0.75, p);
-        r.pos('hips', 0, 0.18 * c, -0.1 * c).rot('spine', -0.15 * c).rot('chest', -0.12 * c).rot('head', -0.25 * c);
-        r.rotPair('shoulder', -0.9 * c, 0, 1.15 * c).rotPair('elbow', -0.5 * c).rotPair('hand', -0.4 * c);
-        r.rot('jaw', 0.45 * c + Math.sin(a.t * 30) * 0.03 * smooth(0.6, 1, p));
-        break;
-      }
-      case 'strike': {
-        const hit = smooth(0, 0.35, p), after = smooth(0.35, 1, p);
-        r.pos('hips', 0, 0.18 - 0.35 * hit, 0.3 * hit).rot('spine', 0.55 * hit).rot('chest', 0.3 * hit).rot('head', 0.35 * hit);
-        r.rotPair('shoulder', -0.9 - 0.4 * hit, 0, 1.15 - 1.4 * hit).rotPair('elbow', -0.5 + 0.2 * hit);
-        r.rot('jaw', 0.45 - 0.3 * after);
-        break;
-      }
-      case 'recover':
-        r.rot('head', 0, 0, 0.35 * smooth(0, 0.4, p) * (1 - smooth(0.6, 1, p)));
-        break;
-      case 'stagger':
-        r.rot('chest', -0.25 * bump(0, 1, p)).rot('head', -0.3 * bump(0, 1, p));
-        break;
+    const winding = a.pose === 'windup', striking = a.pose === 'strike', recovering = a.pose === 'recover';
+    // The skull first inclines to study its prey. The shroud gathers as the
+    // weight goes back. A larger elder must fold earlier to meet the same eyes.
+    const range = a.lookRange ?? Infinity;
+    const near = 1 - smooth(3.2,6.4,range);
+    const fold = near * .88 + .41 * (1 - smooth(2.85,3.4,range));
+    const hold = striking ? 1 : recovering ? 1-smooth(0,.23,p) : 0;
+    const draw = winding ? smooth(.05,.66,p) : hold;
+    const sweep = striking ? smooth(.01,.26,p) : recovering ? 1 : 0;
+    const reach = sweep * hold;
+    const set = draw * (1-sweep);
+    const bow = near * .13 + reach * .68;
+    const twist = .21 * set - .16 * reach;
+    r.pos('hips',-.08*set, -fold - .12*draw, -.48*fold - .13*set + .18*reach)
+      .scl('train',.06*fold,-.42*fold,.12*fold)
+      .rot('train',0,.08*fold*Math.sin(a.phase*TAU)*a.move - .08*twist)
+      .rot('spine',bow*.62 - .07*set,twist*.6,.055*set)
+      .rot('chest',bow*.38,twist*.4)
+      .rot('neck',-.14*near - .19*reach, -twist*.43)
+      .rot('head',-.11*near - .24*reach, -twist*.57, -.14*set);
+    // The right hand leads. The fingers hang open during the held beat,
+    // then close in sequence and pull back empty before the spine unwinds.
+    const left = winding ? smooth(.22,.83,p) : hold;
+    const cut = reach * (striking ? smooth(.04,.48,p) : 1);
+    r.rot('shoulderR',-.62*draw-1.02*reach,.09*set+.61*cut,-.76*set+.26*reach)
+      .rot('shoulderL',-.49*left-.79*reach,-.14*set,.64*set-.08*reach)
+      .rot('elbowR',-.64*set-.17*reach,.09*set+.24*cut)
+      .rot('elbowL',-.55*set-.13*reach,-.13*set)
+      .rot('wristR',-.27*set+.23*reach,.36*draw+.45*cut,.28*set-.44*cut)
+      .rot('wristL',-.19*set+.1*reach,-.21*draw,-.17*set)
+      .rot('jaw',.39*set+.19*reach+.022*set*Math.sin(a.t*21));
+    for(let i=0;i<4;i++){
+      const curl = striking ? smooth(.10+.055*i,.5+.05*i,p) : recovering ? 1-smooth(.05,.19+i*.025,p) : 0;
+      r.rotPair('finger'+i,-.1+.22*set-.56*curl,0,(i-1.5)*(.11*set+.05*reach))
+        .rotPair('hook'+i,-.11+.16*set-.95*curl);
     }
+    if (recovering) r.rot('head',0,0,.27*smooth(.14,.35,p)*(1-smooth(.52,.83,p)));
+    if (a.pose === 'stagger') r.rot('chest',-.25*bump(0,1,p)).rot('head',-.3*bump(0,1,p));
   },
 };
 

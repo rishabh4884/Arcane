@@ -315,7 +315,8 @@ export class Character {
     LOOK.copy(input.look).sub(this.group.position);
     const lx = LOOK.x * cos - LOOK.z * sin, lz = LOOK.x * sin + LOOK.z * cos;
     const lookYaw = Math.atan2(lx, lz);
-    const lookPitch = Math.atan2(LOOK.y - d.height * 0.85, Math.hypot(lx, lz));
+    const range = Math.hypot(lx, lz);
+    const lookPitch = Math.atan2(LOOK.y - d.height * 0.85, range);
 
     const holding = this.stillFor > 0 && !dead && input.pose !== 'strike';
     this.life += ((holding ? 0 : 1) - this.life) * Math.min(1, dt * (holding ? 5 : 1.6));
@@ -337,7 +338,7 @@ export class Character {
       const a: Anim = {
         rig: this.rig, t: this.t, dt: stepDt, pose: input.pose, progress: input.progress, attack: input.attack ?? '', age: this.poseAge,
         phase: this.phase, move: this.moveAmount, fwd, side, speed, turn: this.turnRate,
-        swayF: this.swayF.value, swayS: this.swayS.value, lookYaw, lookPitch,
+        swayF: this.swayF.value, swayS: this.swayS.value, lookYaw, lookPitch, lookRange: range / this.group.scale.x,
         hit: Math.exp(-Math.max(0, hitAge) * 5), life: this.life, seed: this.seed, ground: input.groundY, anger: input.anger ?? 0,
       };
       d.animate(a);
