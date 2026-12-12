@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {it,expect} from 'vitest';
 import {ForestTreeDetail} from '../src/world/render/ForestTreeDetail.ts';
-import {soilSurface,type TreePlacement} from '../src/world/woodlandLayout.ts';
+import {soilSurface,treePlacements,type TreePlacement} from '../src/world/woodlandLayout.ts';
 
 it('brings the full tree to the returning lens without duplicating or moving a planted tree',()=>{
   const group=new THREE.Group(),g=new THREE.BoxGeometry(),m=new THREE.MeshBasicMaterial();
@@ -18,10 +18,23 @@ it('brings the full tree to the returning lens without duplicating or moving a p
     expect(transform.elements[14]).toBe(17);
     for(const tier of tiers)for(let i=0;i<tier.count;i++){
       tier.getMatrixAt(i,transform);
-      const x=transform.elements[12];
       const base=tier.geometry.getAttribute('baseSoil');
-      expect(base.getX(i)).toBeCloseTo(soilSurface(x,17),6);
+      expect(base.getX(i)).toBeCloseTo(transform.elements[13]+.05,6);
     }
   }
+  detail.dispose();g.dispose();m.dispose();
+});
+
+it('keeps the outer root five centimetres into its own bank whatever the mound height',()=>{
+  const trees=treePlacements().filter(t=>soilSurface(t.x,t.z)-t.y>.2);
+  expect(trees.length).toBeGreaterThan(1);
+  const group=new THREE.Group(),g=new THREE.BoxGeometry(),m=new THREE.MeshBasicMaterial();
+  const detail=new ForestTreeDetail(group,[g],m,trees);
+  const mesh=group.children[0] as THREE.InstancedMesh,base=mesh.geometry.getAttribute('baseSoil');
+  trees.forEach((tree,i)=>{
+    const bank=soilSurface(tree.x+1.75*tree.scale,tree.z);
+    const rootY=tree.y+(bank-base.getX(i));
+    expect(bank-rootY).toBeCloseTo(.05,5);
+  });
   detail.dispose();g.dispose();m.dispose();
 });

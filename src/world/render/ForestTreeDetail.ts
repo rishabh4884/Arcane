@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { soilSurface,type TreePlacement } from '../woodlandLayout.ts';
+import type { TreePlacement } from '../woodlandLayout.ts';
 
 /** Preserve the planted transforms as the lens moves between the three painted meshes. */
 export class ForestTreeDetail {
   private readonly matrices: THREE.Matrix4[];
   private readonly meshes: THREE.InstancedMesh[];
   private readonly privateGeometries:THREE.BufferGeometry[]=[];
-  private readonly baseSoil: number[];
   private readonly tiers: Uint8Array;
   private readonly lastEye = new THREE.Vector2(Infinity, Infinity);
 
@@ -20,7 +19,6 @@ export class ForestTreeDetail {
       dummy.updateMatrix();
       return dummy.matrix.clone();
     });
-    this.baseSoil=trees.map(({x,z})=>soilSurface(x,z));
     this.tiers = new Uint8Array(trees.length).fill(255);
     this.meshes = geometries.map((source, index) => {
       // A reused fallback LOD shares vertices but needs its own instance ordering.
@@ -56,7 +54,9 @@ export class ForestTreeDetail {
       const mesh = this.meshes[this.tiers[i]];
       const slot=mesh.count++;
       mesh.setMatrixAt(slot, this.matrices[i]);
-      mesh.geometry.getAttribute('baseSoil').setX(slot,this.baseSoil[i]);
+      // The bole is buried inside a hummock. Carry only the original 5 cm
+      // planting depth out to the toes, not the height of the entire mound.
+      mesh.geometry.getAttribute('baseSoil').setX(slot,this.trees[i].y+.05);
     }
     for (const mesh of this.meshes) {
       mesh.visible = mesh.count > 0;
