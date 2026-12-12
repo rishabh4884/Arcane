@@ -17,10 +17,12 @@ export class FallenPerformance {
   private readonly tilt;
   private readonly body=new THREE.Vector3();
   private readonly aim=new THREE.Quaternion();
+  readonly brood:Character[]=[];
+  private readonly toStage:THREE.Matrix4;
 
   constructor(readonly figure:Character,camera:THREE.PerspectiveCamera,frame:THREE.Matrix4,sceneScale:number){
     this.duration=({herald:2.55,matron:2.35,grael:2.15,stag:1.75,widow:1.65,fenwyrm:1.9,gorrik:1.55,king:1.85} as Record<string,number>)[figure.kind]??1.6;
-    const inverse=frame.clone().invert();
+    const inverse=this.toStage=frame.clone().invert();
     this.eye.copy(camera.position).applyMatrix4(inverse);
     this.look.setFromRotationMatrix(new THREE.Matrix4().extractRotation(frame)).invert().multiply(camera.quaternion);
     this.lens=camera.fov;
@@ -29,6 +31,16 @@ export class FallenPerformance {
     this.tilt=figure.lift.quaternion.clone();
     this.pose=Object.values(figure.bones).map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}));
     figure.group.scale.divideScalar(sceneScale);
+  }
+
+  /** The nest is anchored in the clearing even when she falls far from it. */
+  carryBrood(figures:Character[]):void {
+    for(const shell of figures){
+      shell.group.removeFromParent();
+      shell.group.applyMatrix4(this.toStage);
+      shell.setYaw(Math.atan2(shell.group.matrix.elements[8],shell.group.matrix.elements[10]));
+      this.brood.push(shell);
+    }
   }
 
   mixCamera(cam:THREE.PerspectiveCamera,u:number):void {

@@ -499,6 +499,24 @@ export class AudioEngine {
 
   storySound(kind: import('../cutscene/Cutscene.ts').StorySound): void {
     if (!this.ctx) return;
+    if(kind==='shell-tap'){
+      this.noise({filter:'bandpass',freq:1730,freqEnd:1120,decay:.031,q:1.4,gain:.12,pan:-.28});
+      this.tone({type:'triangle',freq:657,freqEnd:467,decay:.095,gain:.076,pan:-.28,reverb:.14});
+      return;
+    }
+    if(kind==='widow-cry'){
+      this.noise({filter:'bandpass',freq:610,freqEnd:1820,q:2.1,attack:.59,decay:2,gain:.066,reverb:.6,tremolo:{rate:12,depth:.7}});
+      for(const [i,freq] of [221,454,933].entries()){
+        this.tone({type:'sine',freq,freqEnd:freq*1.82,when:i*.12,attack:.81,decay:1.7,
+          gain:.049/(i+1),vibrato:{rate:8.6+i,depth:14+i*11},pan:-.14,reverb:.74});
+      }
+      return;
+    }
+    if(kind==='widow-pulse'){
+      this.tone({type:'sine',freq:138,freqEnd:57,decay:.56,gain:.21,pan:.18});
+      this.tone({type:'sine',freq:460,freqEnd:957,attack:.011,decay:.13,gain:.046,pan:.2,reverb:.46});
+      return;
+    }
     if(kind==='unbinding'){
       // Wood under strain gives first. The notes of Grael's flower climb
       // out of the low breath and separate across the clearing.

@@ -21,9 +21,10 @@ const SKIP_ALL = typeof location !== 'undefined' && ((p) => p.has('nocutscenes')
  */
 
 export type V3 = readonly [number, number, number];
-export interface Line { at: number; until: number; text: string; speaker?: string; kind?: 'whisper' | 'voice' | 'caption' }
+export interface Line { at: number; until: number; text: string; alternate?: (shot:Shot)=>string|undefined; speaker?: string; kind?: 'whisper' | 'voice' | 'caption' }
 export type StorySound = 'vision' | 'bell' | 'cord' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat'
-  | 'grael-bloom' | 'grael-gift' | 'unbinding' | 'first-bird' | 'bloomkin';
+  | 'grael-bloom' | 'grael-gift' | 'unbinding' | 'first-bird' | 'bloomkin'
+  | 'shell-tap' | 'widow-cry' | 'widow-pulse';
 export interface CameraKey { t: number; p: V3; l: V3; fov?: number; ease?: 'inOut' | 'linear' | 'out' | 'in' | 'cut' }
 export interface Script {
   id: string;
@@ -35,7 +36,7 @@ export interface Script {
   fallenAt?:readonly [number,number];
   bodyYaw?:number;
   bodyScale?:number;
-  sounds?: Array<{ at: number; kind: StorySound }>;
+  sounds?: Array<{ at: number; kind: StorySound; when?: (shot:Shot)=>boolean }>;
   /** Mood to settle into while it plays (the ending turns to dawn). */
   toMood?: { mood: Mood; at: number; seconds: number };
   lines: Line[];
@@ -95,10 +96,14 @@ export class Shot {
     if(survivor){this.tookBody=true;this.stage.fall!.floor=this.ground(x,z);}
     figure.group.position.copy(this.at(x, z));
     figure.setYaw(yaw);
+    return this.adopt(key,figure,hover);
+  }
+
+  adopt(key:string,figure:Character,hover=0):Character {
     this.root.add(figure.group);
     this.actors.set(key, {
       figure, hover,
-      input: { pose: 'idle', progress: 0, attack: '', velocity: new THREE.Vector3(), faceYaw: yaw, look: this.camera.position, groundY: figure.group.position.y },
+      input: { pose: 'idle', progress: 0, attack: '', velocity: new THREE.Vector3(), faceYaw: figure.yaw, look: this.camera.position, groundY: figure.group.position.y },
     });
     return figure;
   }
@@ -351,8 +356,8 @@ export class CutscenePlayer {
         script.tick(shot, t, dt);
         shot.update(dt);
         stage.field?.finish();
-        script.sounds?.forEach(({ at, kind }, i) => {
-          if (t >= at) shot.cue(`sound-${i}`, () => this.onSound?.(kind));
+        script.sounds?.forEach(({ at, kind, when }, i) => {
+          if (t >= at) shot.cue(`sound-${i}`, () => {if(!when || when(shot))this.onSound?.(kind);});
         });
         if (script.toMood && t >= script.toMood.at && !shownLines.has(-1)) { shownLines.add(-1); stage.setMood(script.toMood.mood, script.toMood.seconds); }
         // Words.
@@ -363,7 +368,7 @@ export class CutscenePlayer {
             const p = document.createElement('p');
             p.className = `cut-line cut-line--${line.kind ?? 'voice'}`;
             if (line.speaker) { const s = document.createElement('span'); s.className = 'cut-speaker'; s.textContent = line.speaker; p.append(s); }
-            p.append(document.createTextNode(line.text));
+            p.append(document.createTextNode(line.alternate?.(shot) ?? line.text));
             p.dataset.until = String(line.until);
             this.lines.replaceChildren(p);
           }

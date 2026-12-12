@@ -985,8 +985,10 @@ export class World {
       setMood: (mood, seconds) => this.setMood(mood, seconds),
     };
     if (onTrail) {
-      const figure=this.encounter.takeFallenBoss();
+      const brood:Character[]=[];
+      const figure=this.encounter.takeFallenBoss(brood);
       this.cinematic = fieldStage(stage,focus!,onTrail,shots,this.environment.obstacles,this.solidScenery(),figure,bodyYaw,bodyScale);
+      this.cinematic.fall?.carryBrood(brood);
       if(figure)this.stopLevel();
     } else this.cinematic = stage;
     return this.cinematic;

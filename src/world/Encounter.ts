@@ -260,7 +260,8 @@ export class Encounter {
     for (const spawn of queued) this.spawn(spawn.kind, spawn.from, spawn.slot, spawn.boss);
 
     for (const actor of this.actors) {
-      if (!actor.state.alive) continue;
+      // The passive clutch goes into the farewell exactly as the fight left it.
+      if (!actor.state.alive || (actor.kind==='egg' && this.level?.boss==='widow' && !this.level.trial)) continue;
       actor.state.hit('quake', Number.MAX_SAFE_INTEGER);
       this.release(actor);
     }
@@ -303,11 +304,18 @@ export class Encounter {
   }
 
   /** The film assumes ownership. Encounter cleanup still owns every other actor and attack. */
-  takeFallenBoss():Character|undefined {
+  takeFallenBoss(brood?:Character[]):Character|undefined {
     const a=this.storyBody;
     if(!a || a.figure.club?.falling)return;
-    this.actors.splice(this.actors.indexOf(a),1);
-    a.warning.removeFromParent();a.warning.material.dispose();
+    for(let i=this.actors.length-1;i>=0;i--){
+      const actor=this.actors[i];
+      if(actor!==a){
+        if(!brood || a.kind!=='widow' || actor.kind!=='egg' || !actor.state.alive)continue;
+        brood.unshift(actor.figure);
+      }
+      this.actors.splice(i,1);
+      actor.warning.removeFromParent();actor.warning.material.dispose();
+    }
     this.boss=null;
     return a.figure;
   }
@@ -523,7 +531,7 @@ export class Encounter {
       x = SPAWN.x;
       z = SPAWN.z - (2.5 + spec.height * 1.2 + (spec.hover ?? 0));
     }
-    else if (boss && this.level?.boss === 'widow') { x = 12.7; z = -10; }
+    else if (boss && this.level?.boss === 'widow') { x = 4.65; z = -3.6; }
     else if (boss) { x = (r() - 0.5) * 4; z = -24 - r() * 4; }
     else if (from === 'left' || from === 'right') { x = (from === 'left' ? -1 : 1) * (22 + r() * 5); z = -10 + r() * 16; }
     else { x = (r() - 0.5) * 30; z = -18 - r() * 18; }
@@ -1164,12 +1172,18 @@ export class Encounter {
     const stone = speaking && a.kind === 'grael' ? this.bearingStone : undefined;
     const release = this.dialogueIndex < 1 ? 0 : this.dialogueIndex > 1 ? 1 : THREE.MathUtils.smoothstep(lineProgress, .47, .90);
     if (stone && !release) faceYaw = null;
-    const entering = speaking && a.kind === 'widow' && this.dialogueIndex < 2 && this.scratch.copy(p).sub(this.camera.position).dot(this.scratch2.set(Math.cos(this.heading),0,Math.sin(this.heading))) > 3.2;
-    if (entering) {
-      a.velocity.set(-1.48, 0, 0.58).applyAxisAngle(UP,-this.heading);
-      moveOnGround(p, a.velocity.x * dt, a.velocity.z * dt, this.obstacles);
+    const nursery = speaking && a.kind === 'widow' && this.dialogueIndex < 3;
+    if (nursery && this.dialogueIndex < 2) {
+      // Cross the opening in two phrases. Arrive at the near shell, listen,
+      // then place the front feet between the clutch and the stranger.
+      const step = this.dialogueIndex < 0 ? 0 : this.dialogueIndex === 0 ?
+        .83 * THREE.MathUtils.smoothstep(lineProgress, 0, .95) :
+        .83 + .17 * THREE.MathUtils.smoothstep(lineProgress, .04, .38);
+      const mark = this.scratch.set(4.65 - 6.19 * step, 0, -3.6 - 1.55 * step + .51 * Math.sin(step * Math.PI)).applyMatrix4(this.placement);
+      moveOnGround(p, mark.x - p.x, mark.z - p.z, this.obstacles);
       p.y -= EYE_HEIGHT;
-      faceYaw = Math.atan2(a.velocity.x, a.velocity.z);
+      const turn = THREE.MathUtils.smoothstep(step,.52,1);
+      faceYaw = -this.heading - Math.PI * .5 * (1-turn) + .15 * turn;
     }
     if (bound) { a.knock = null; a.blink = null; a.rush = null; faceYaw = null; }
     if (a.knock) this.updateKnock(a, dt);
@@ -1218,9 +1232,10 @@ export class Encounter {
     const struggle = reducedMotion ? 0 : pin * (1 - crush * 0.73) * Math.sin((this.time + a.phase) * 7.5);
     const buckle = a.stormDrop > 0 ? Math.min(1, (0.56 - a.stormDrop) * 16, a.stormDrop * 3.7) * (a.boss ? 0.23 : 1) : 0;
     const search = a.dazzled > 0 ? Math.sin((1.8 - a.dazzled) * 6) * Math.min(1, a.dazzled * 4) : 0;
-    if (motionDt > 0 && !a.blink && !descending && a.velocity.lengthSq() > 0) {
+    if (motionDt > 0 && !a.blink && !descending && (nursery || a.velocity.lengthSq() > 0)) {
       a.velocity.set((p.x - previousX) / motionDt, 0, (p.z - previousZ) / motionDt);
     }
+    const entering = nursery && a.velocity.lengthSq()>.006;
     let pose: CharacterInput['pose'] = entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose;
     if(a.fleeing && a.state.alive && !frozen)pose=a.velocity.lengthSq()>.03?'walk':'idle';
     let progress = a.state.progress;
@@ -1238,7 +1253,9 @@ export class Encounter {
     }
     a.figure.update(motionDt, {
       pose, progress, attack: a.state.attack.id, velocity: a.velocity, faceYaw,
-      look: stone ? this.scratch.copy(stone).lerp(this.camera.position, release) : this.camera.position,
+      look: stone ? this.scratch.copy(stone).lerp(this.camera.position, release) :
+        nursery ? this.scratch.set(-2.15, 1, -8.6).applyMatrix4(this.placement).lerp(this.camera.position,
+          this.dialogueIndex === 2 ? 1 : this.dialogueIndex === 1 ? THREE.MathUtils.smoothstep(lineProgress,.69,.93) : 0) : this.camera.position,
       groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
       continuous: descending,
       extra: descending ? anim => {

@@ -311,8 +311,10 @@ export class ForestEnvironment {
     this.cutout(this.illustration.rock(),stones,'#ffffff',0);
   }
 
-  private inWater(x:number,z:number):boolean{return((x-25)/7.6)**2+((z+15)/4.5)**2<1.2;}
   private makeLandmarks():void {
+    // The old clearing pond occupied the Widow's approach. The painted
+    // road has separate pools in the fen and dry ground in the nursery.
+    if (PAINTED_WORLD) return;
     const gateMap=this.illustration.texture('forgotten-gate',1024,1024,ctx=>{
       const stone=ctx.createLinearGradient(150,100,800,900);stone.addColorStop(0,'#8c9e86');stone.addColorStop(0.45,'#496f61');stone.addColorStop(1,'#234c48');
       const arch=new Path2D('M 175 1000 L 220 395 C 239 84 786 78 808 397 L 857 1000 L 715 1000 L 689 411 C 681 221 352 218 342 413 L 314 1000 Z');
@@ -322,7 +324,7 @@ export class ForestEnvironment {
       ctx.strokeStyle='#789477';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(266,982);ctx.lineTo(282,403);ctx.bezierCurveTo(290,137,751,148,756,407);ctx.stroke();
       ctx.fillStyle='#355d46';for(let i=0;i<60;i++){const a=this.random()*Math.PI,x=512+Math.cos(a)*300,y=390-Math.sin(a)*220;ctx.beginPath();ctx.ellipse(x,y,13+this.random()*20,5+this.random()*6,-a,0,Math.PI*2);ctx.fill();}
     });
-    if (!AUTHORED_WORLD && !PAINTED_WORLD) {
+    if (!AUTHORED_WORLD) {
       this.cutout(gateMap,[{x:-25,y:terrainHeight(-25,-30)-0.1,z:-30,width:8,height:8}],'#ffffff',0);
       this.obstacles.push({x:-28,z:-30,radius:0.8,height:5},{x:-22,z:-30,radius:0.8,height:5});
     }
@@ -340,7 +342,7 @@ export class ForestEnvironment {
         #include <colorspace_fragment>
       }`,
     }));
-    const water=new THREE.Mesh(geometry,material);water.position.set(25,waterY,-15);water.visible=!PAINTED_WORLD;this.group.add(water);this.obstacles.push({x:25,z:-15,radius:7.8,height:0.5});
+    const water=new THREE.Mesh(geometry,material);water.position.set(25,waterY,-15);this.group.add(water);this.obstacles.push({x:25,z:-15,radius:7.8,height:0.5});
   }
 
   private makeAtmosphere():void {

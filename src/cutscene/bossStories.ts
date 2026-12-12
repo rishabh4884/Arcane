@@ -29,22 +29,58 @@ function stageHands(s: Shot): void {
 const palm = (s: Shot) => s.get('hands').bones.handR.localToWorld(new THREE.Vector3(0, 0.013, -0.026));
 const luminance = new THREE.Color('#ffd684');
 
+// Keep the long tarsi on the bank when her pelvis rolls. Each leg absorbs
+// the descent at a different instant, then loses its purchase in the mud.
+function foldWidow(s:Shot, time:number) {
+  const widow=s.get('widow'), bones=widow.bones;
+  const u=s.entrance, settle=smooth(.15,3.6,time);
+  widow.seatContact((x,z)=>s.ground(x,z));
+  for(const side of ['L','R']){
+    const sign=side==='L'?1:-1;
+    for(let k=1;k<=4;k++){
+      const id=k+side;
+      const give=smooth(.19+.05*k,.82+.03*k,u);
+      const fan=(2.5-k)*1.22;
+      const out=3.16+((k===1||k===4) ? .32 : 0)+(.56+(side==='L' ? .38 : 0))*give+.13*settle;
+      const x=sign*out, z=-9.44+fan*(.72+.28*give)+.14*sign;
+      const goal=s.at(x,z,.005);
+      const pole=s.at(sign*1.75,z+.26*fan,3.3);
+      placeLimb(bones['leg'+id],bones['knee'+id],bones['foot'+id],goal,pole,
+        smooth(.01,.28,u),new THREE.Vector3(sign*.06,-.05,.08));
+    }
+  }
+}
+
 const widowGift: Script = {
   id: 'widow-gift', fallenAt:[0,-9], region: 'loom', mood: 'deeps', duration: 18,
   camera: [
-    { t: 0, p: G(2.05, 1.19, -3.2), l: G(0, 1.51, -8.7), fov: 58 },
-    { t: 8, p: G(1.75, 1.02, -4.05), l: G(0, 1.43, -8.4), fov: 54 },
-    { t: 18, p: G(1.75, 1.02, -4.05), l: G(0, 1.25, -8.4), fov: 54 },
+    { t: 0, p: G(-.51, 1.66, -2.57), l: G(-.2, 1.32, -9.4), fov: 57 },
+    { t: 4.1, p: G(-4.8, 3.72, -4.45), l: G(-.56, 1.1, -9.92), fov: 49 },
+    { t: 10.2, p: G(-1.28, 1.41, -4.5), l: G(.45, 1.72, -8.77), fov: 45 },
+    { t: 18, p: G(-.61, 1.18, -4.25), l: G(.43, 1.46, -8.77), fov: 49 },
   ],
   lines: [
-    { at: 1.2, until: 5.2, speaker: 'The Lantern Widow', kind: 'whisper', text: 'Under the longest root. Cup your hands before you touch them. They startle so easily.' },
-    { at: 5.5, until: 9.8, speaker: 'The Lantern Widow', kind: 'whisper', text: 'Once they hear rain, they’ll think I’m coming. Please take them somewhere dry before it starts again.' },
-    { at: 10.2, until: 15.9, speaker: 'The Lantern Widow', kind: 'whisper', text: 'I swallowed every cry so I wouldn’t wake them. There’s no room left in me now. Take it. You don’t have to keep it quiet.' },
+    { at: 2.25, until: 5.45, speaker: 'The Lantern Widow', kind: 'whisper', text: 'There. Two little taps. Cup your hands round them. Gently.',
+      alternate:s=>['Wait. I can usually hear them by now.', 'One. I can still hear one. Cup your hands round her.'][s.stage.fall?.brood.length??2] },
+    { at: 5.5, until: 9.8, speaker: 'The Lantern Widow', kind: 'whisper', text: 'Please get them under cover. When they hear rain, they’ll think I’m coming.',
+      alternate:s=>['I kept listening for the smallest one long after she went quiet, too.', 'Keep her dry for me. When she hears rain, she’ll think I’m coming.'][s.stage.fall?.brood.length??2] },
+    { at: 10.2, until: 15.9, speaker: 'The Lantern Widow', kind: 'whisper', text: 'I swallowed every cry so I wouldn’t wake them. It hurts. Here. You can let it out.' },
+  ],
+  sounds:[
+    {at:1.28,kind:'shell-tap',when:s=>s.actors.has('brood-0')},
+    {at:2.02,kind:'shell-tap',when:s=>s.actors.has('brood-1')},
+    {at:11.5,kind:'widow-cry'},
+    {at:14.61,kind:'widow-pulse'},{at:15.51,kind:'widow-pulse'},
   ],
   build(s) {
     s.actor('widow', WIDOW, 0, -9, 0, 0, 0.5);
-    s.actor('brood-a', EGG, -2, -8, 0, 0, 0.4);
-    s.actor('brood-b', EGG, -2.7, -8.3, 0, 0, 0.8);
+    s.actors.get('widow')!.input.continuous=true;
+    const brood=s.stage.fall?.brood;
+    if(brood)brood.forEach((egg,i)=>s.adopt('brood-'+i,egg));
+    else {
+      s.actor('brood-0', EGG, -1.8, -8, 0, 0, 0.4);
+      s.actor('brood-1', EGG, -2.8, -8.4, 0, 0, 0.8);
+    }
     stageHands(s);
     const drops = Array.from({ length: 13 }, (_, i) => {
       const bead = new THREE.Mesh(new THREE.SphereGeometry(0.013 + (i % 3) * 0.004, 12, 8),
@@ -59,37 +95,74 @@ const widowGift: Script = {
   },
   tick(s, t) {
     s.act('widow', 'dead', 0.46 + 0.45 * smooth(0, 4, t));
-    s.get('widow').overrides.dissolve = 0.08 + 0.12 * smooth(14, 18, t);
+    const widow=s.get('widow');
+    widow.overrides.dissolve = 0.08*smooth(.3,1,s.entrance) + 0.12 * smooth(14, 18, t);
+    const nest=s.actors.get('brood-0')?.figure.group.position;
+    const shell=s.actors.get(t<1.7?'brood-0':'brood-1');
+    if(shell){
+      const answer=bump(1.18,1.57,t)+bump(1.92,2.31,t);
+      shell.input.extra=({rig})=>rig.rot('shell',0,0,.045*answer);
+      s.stage.illuminate(1,shell.figure.group.position.clone().add(new THREE.Vector3(0,.78,0)),new THREE.Color('#ffbe78'),
+        .83*answer,2.4);
+    }
+    if(nest)s.look('widow',nest.clone().add(new THREE.Vector3(0,.8,0)).lerp(s.camera.position,smooth(5.8,9.1,t)));
     const lookToBrood = bump(1.4, 8.6, t), surrender = smooth(10.2, 14.8, t);
     s.actors.get('widow')!.input.extra = (a) => {
-      a.rig.rot('spine', -.13 * lookToBrood, -.11 * lookToBrood)
-        .rot('head', -0.21 * lookToBrood, -0.43 * lookToBrood, -0.11 * surrender)
+      const spent=smooth(13.8,17.4,t);
+      a.rig.rot('spine', -.13 * lookToBrood+.26*spent, -.11 * lookToBrood)
+        .rot('head', -.11*lookToBrood + .49*spent, -.11*lookToBrood, -.11*surrender-.26*spent)
+        .rot('chest',.16*spent,-.07*lookToBrood,-.17*spent)
         .rotPair('fang', Math.sin(t * 19) * 0.08 * (lookToBrood + bump(10.3, 15.7, t)));
       const shelter=bump(1.1,8.3,t);
-      a.rig.rot('shoulderR',-.61*shelter,-.2*shelter,-.75*shelter)
-        .rot('elbowR',-.48*shelter).rot('wristR',.41*shelter,0,.28*shelter);
+      a.rig.rot('shoulderR',.12*shelter,-.2*shelter,-.41*shelter)
+        .rot('elbowR',.29*shelter).rot('wristR',.41*shelter,0,.28*shelter);
       for(let i=0;i<3;i++) a.rig.rot('claw'+i+'R',.16*shelter-.49*surrender);
 
     };
-    s.act('hands', 'strike', smooth(8.5, 11, t));
-    s.actors.get('hands')!.input.extra = (a) => a.rig.rotPair('wrist', -0.16 * lookToBrood, 0.21 * surrender)
-      .rot('wristR', Math.sin(t * 24) * 0.13 * bump(12.8, 16.3, t));
+    const raise=smooth(9.64,12.89,t), lower=smooth(16.21,17.97,t);
+    const ache=bump(14.17,14.92,t)+.6*bump(15.13,15.72,t);
+    s.act('hands','strike',raise);
+    s.actors.get('hands')!.input.continuous=true;
+    s.actors.get('hands')!.input.extra=({rig})=>{
+      rig.pos('elbowL',0,-.75,0).rot('elbowR',-.20,.69,-.15)
+        .rot('wristR',-.66,1.47,-.16).pos('elbowR',-.12,.045,.03);
+      ['p','r','m','i'].forEach((finger,i)=>{
+        const fold=.1*raise+(.59-i*.1)*ache+.44*smooth(15.35+i*.09,16.18+i*.1,t);
+        rig.rot(finger+'1R',fold*.73).rot(finger+'2R',fold).rot(finger+'3R',fold*.69);
+      });
+      rig.rot('t1R',.23*ache,0,.13*surrender).rot('t2R',0,-.19*ache,.42*surrender);
+    };
+    s.afterEntrance=()=>{
+      foldWidow(s,t);
+      const rest=smooth(.34,1,s.entrance);
+      plantHand(widow,'L',s.at(1.46,-8.53,.07),s.at(2.03,-8.87,.86),rest,new THREE.Vector3(0,-.15,0),true);
+    };
     s.afterPose=()=>{
-      const from = s.get('widow').bones.chest.localToWorld(new THREE.Vector3(0,.08,.16)), to = palm(s);
+      widow.rig.restoreBone('shoulderL');widow.rig.restoreBone('elbowL');
+      for(const side of ['L','R'])for(let k=1;k<=4;k++){
+        widow.rig.restoreBone('leg'+k+side);widow.rig.restoreBone('knee'+k+side);
+      }
+      const tremor=Math.sin(t*21)*bump(13.28,16.3,t);
+      const to=offerPalm(s,raise,lower,new THREE.Vector3(.157-.065*surrender+.006*tremor,
+        -.46+.371*raise-.016*ache-.43*lower,-.55+.055*ache),new THREE.Euler(.15*ache-.11,.08*tremor,.22-.21*ache));
+      const from=widow.bones.chest.localToWorld(new THREE.Vector3(0,.08,.16));
       widowDrops.get(s)?.forEach(({ bead, ribbon }, i) => {
         const start = 11.4 + i * 0.14;
         const end = 14.6 + i * 0.11;
         const k = smooth(start, end, t);
         const splay = Math.sin(Math.PI * k);
-        const shiver = Math.sin(Math.floor(t * 36) + i * 0.9) * splay;
-        const at = from.clone().lerp(to, k).add(new THREE.Vector3(shiver * 0.075, splay * 0.47 + Math.sin(t * 21 + i) * splay * 0.07, shiver * 0.07));
+        const shiver = Math.sin(21*t-9*k+i*.44)*splay*(.27+.73*Math.pow(Math.sin(t*6),6));
+        const at=from.clone().lerp(to,k).add(new THREE.Vector3(
+          splay*(-.48+.047*Math.sin(7*k+i))+.029*shiver,
+          splay*(.22+.069*Math.sin(t*6-4*k)+.034*Math.sin(i))+.03*shiver,
+          splay*.17+.04*shiver));
         bead.position.copy(at);
-        bead.scale.set(1 - 0.49 * k, 1.5 + Math.abs(shiver) * 1.4, 1 - 0.49 * k);
+        bead.scale.set(1 - .76*k, (1.5 + Math.abs(shiver)*1.4)*(1-.57*k), 1 - .76*k);
         bead.visible = t > start && t < end;
         ribbon.opacity = bead.visible ? 0.72 * (1 - smooth(0.8, 1, k)) : 0;
         if (bead.visible) ribbon.push(at);
       });
-      s.stage.illuminate(0, to, new THREE.Color('#ee3e67'), bump(13, 17, t) * 2, 4);
+      s.stage.illuminate(0, to, new THREE.Color('#d33952'), bump(13.7, 17, t)*(.68+.23*ache), .72);
     };
   },
 };
@@ -105,6 +178,25 @@ const palmUp = (() => {
     fingers.clone().cross(normal),fingers,normal
   )).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.36));
 })();
+
+/** Supination belongs to the forearm. Carry the palm on its long axis,
+ * leaving the yielding bend to the wrist. Return the contact on the pad. */
+function offerPalm(s:Shot,raised:number,lower:number,inFrame:THREE.Vector3,tilt:THREE.Euler,
+  forearmTurn=raised,bend=new THREE.Euler(-.21,.06,.19)) {
+  const hands=s.get('hands'),pad=new THREE.Vector3(.006,.036,.041);
+  const wrist=hands.bones.wristR,forearm=hands.bones.elbowR;
+  const desired=s.camera.getWorldQuaternion(new THREE.Quaternion()).multiply(palmUp)
+    .multiply(new THREE.Quaternion().setFromEuler(tilt));
+  const carry=forearm.parent!.getWorldQuaternion(new THREE.Quaternion()).invert()
+    .multiply(desired).multiply(new THREE.Quaternion().setFromEuler(bend));
+  forearm.quaternion.slerp(carry,forearmTurn);
+  const local=forearm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(desired);
+  wrist.quaternion.slerp(local,raised);
+  const actual=s.camera.worldToLocal(hands.bones.handR.localToWorld(pad.clone()));
+  hands.group.position.add(inFrame.sub(actual));
+  hands.group.visible=raised>0 && lower<1;
+  return hands.bones.handR.localToWorld(pad);
+}
 
 const graelGift: Script = {
   id: 'grael-gift', fallenAt:[0,-11], region: 'heartwood', mood: 'fen', duration: 17,
@@ -180,31 +272,13 @@ const graelGift: Script = {
       grael.lift.rotation.z=1.415+.04*spent;
       grael.lift.position.set(2.27,s.ground(-2.13,-10.65)-grael.group.position.y+.89-.095*spent,0);
       grael.group.updateMatrixWorld(true);
-      const hands=s.get('hands'), pad=new THREE.Vector3(.006,.036,.041);
-      const raised=smooth(7.2,11.6,t), catchWeight=bump(12.05,13.0,t);
-      const wrist=hands.bones.wristR, forearm=hands.bones.elbowR;
-      const desired=s.camera.getWorldQuaternion(new THREE.Quaternion()).multiply(palmUp);
-      // The inside of the wrist gives under the flower's weight. The
-      // thumb returns towards the throat before the last fingertip closes.
-      desired.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      const raised=smooth(7.2,11.6,t), catchWeight=bump(12.05,13.0,t), lower=smooth(15.25,17,t);
+      const inFrame=new THREE.Vector3(.092+.038*lower,-.47+.424*raised-.016*catchWeight-.45*lower,-.54-.015*raised);
+      const to=offerPalm(s,raised,lower,inFrame,new THREE.Euler(
         -.14*catchWeight+.22*smooth(13.3,15.2,t),
         .16*bump(10.1,12.2,t)-.14*smooth(12.8,15.1,t),
         -.22*bump(8.6,11.7,t)+.10*catchWeight,
-      )));
-      // Supination belongs to the forearm. Carry the palm on its long
-      // axis, leaving just the yielding bend to the wrist and heel.
-      const carry=forearm.parent!.getWorldQuaternion(new THREE.Quaternion()).invert()
-        .multiply(desired).multiply(new THREE.Quaternion().setFromEuler(
-          new THREE.Euler(-.21-.10*catchWeight,.06,.19-.11*smooth(13.3,15.2,t))));
-      forearm.quaternion.slerp(carry,smooth(7.2,10.0,t));
-      const local=forearm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(desired);
-      wrist.quaternion.slerp(local,raised);
-      const lower=smooth(15.25,17,t);
-      const inFrame=new THREE.Vector3(.092+.038*lower,-.47+.424*raised-.016*catchWeight-.45*lower,-.54-.015*raised);
-      const actual=s.camera.worldToLocal(hands.bones.handR.localToWorld(pad.clone()));
-      hands.group.position.add(inFrame.sub(actual));
-      hands.group.visible=raised>0 && lower<1;
-      const to=hands.bones.handR.localToWorld(pad);
+      ),smooth(7.2,10.0,t),new THREE.Euler(-.21-.10*catchWeight,.06,.19-.11*smooth(13.3,15.2,t)));
       const take=smooth(7,11.72,t), melt=smooth(12.7,14.65,t);
       roots.forEach(({mesh,delay})=>{
         const rows=Math.floor(64*smooth(delay,delay+3.15,t));

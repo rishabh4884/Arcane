@@ -810,9 +810,11 @@ export const WIDOW: Design = {
     for (const [x, z, r] of [[0, -0.75, 0.2], [0, -1.25, 0.16], [0, -1.7, 0.12]] as const) {
       b.part(ellipsoid([x, 2.83 - Math.abs(z + 1.35) * 0.3, z], [r, 0.035, r * 1.3]), { color: '#3b2f40', shade: CHITIN, surface: 'chitin', bones: ['abd'] });
     }
+    // The underside is pressed in by 18%. Inlay the red marking into that
+    // surface and share its skin weights through the roll onto her side.
     for (const sign of [1, -1]) {
-      b.part(tube([[0, 1.3, -1.25], [0.13 * sign, 1.28, -1.45], [0.03 * sign, 1.27, -1.6], [0, 1.27, -1.62]], [0.02, 0.07, 0.05, 0.02], { flatten: { axis: [0, 1, 0], amount: 0.85 } }),
-        { color: '#c21f34', shade: '#5a0d18', surface: 'glow', glow: 0.35, bones: ['abd'] });
+      b.part(tube([[0, 1.41, -1.25], [0.13 * sign, 1.40, -1.45], [0.03 * sign, 1.41, -1.6], [0, 1.43, -1.62]], [0.02, 0.07, 0.05, 0.02], { flatten: { axis: [0, 1, 0], amount: 0.85 } }),
+        { color: '#c21f34', shade: '#5a0d18', surface: 'glow', glow: 0.35, bones: ['abd','hips'] });
     }
     for (const x of [-0.07, 0.07]) b.part(tube([[x, 1.8, -2.32], [x * 1.4, 1.62, -2.45], [x * 1.6, 1.5, -2.5]], [0.06, 0.045, 0.015], { radial: 7 }), { color: CHITIN_LIGHT, shade: CHITIN, surface: 'chitin', bones: ['spin'] });
     for (let k = 0; k < 46; k++) {

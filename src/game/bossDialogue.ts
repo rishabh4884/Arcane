@@ -57,8 +57,19 @@ export function actBossDialogue(kind: CreatureKind, index: number, time: number,
   const resolve = index > 2 ? 1 : index === 2 ? smooth(0, 0.42, time) : 0;
   const r = a.rig;
   if (kind === 'widow') {
-    r.rot('head', 0.25 * remembering + 0.4 * considering - 0.29 * resolve, 0.25 * considering, -0.12 * resolve);
-    r.pos('hips', 0, -0.17 * considering + 0.2 * resolve, 0);
+    // Listen for the shell. The nearer arm holds the sheltering curve
+    // for a beat after her eyes find the warmth in the player's hand.
+    const shelter = index === 0 ? smooth(.52,.99,time) : index === 1 ? 1 : index === 2 ? 1-smooth(.1,.51,time) : 0;
+    const listen = index === 1 ? smooth(.19,.4,time)*(1-smooth(.67,.85,time)) : 0;
+    const recoil = index === 2 ? bump(0,.37,time) : 0;
+    r.rot('head', .17*remembering+.22*listen-.23*resolve, .2*listen, -.22*listen-.12*resolve)
+      .rot('neck',.15*listen-.2*recoil)
+      .rot('chest',.12*listen-.16*recoil,.12*shelter,-.08*listen)
+      .rot('shoulderR',-.5*shelter-.98*resolve,0,-.9*shelter-.46*resolve)
+      .rot('elbowR',-.42*shelter-.19*recoil).rot('wristR',.52*listen,.28*shelter,.23*shelter)
+      .rot('shoulderL',-.56*recoil,0,.42*resolve).rotPair('fang',-.24*resolve)
+      .pos('hips',0,-.17*considering+.2*resolve,0);
+    for(let i=0;i<3;i++)r.rot('claw'+i+'R',.22*listen-(.52-.08*i)*resolve);
   } else if (kind === 'grael') {
     const release = index < 1 ? 0 : index === 1 ? smooth(.47,.90,time) : 1;
     const lean = 1 - release;
