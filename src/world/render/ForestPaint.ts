@@ -194,13 +194,30 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           vec3 tilt=(tx*dFdx(relief)+ty*dFdy(relief))*sign(determinant)/max(abs(determinant),1.e-8);
           n=normalize(n-tilt/max(1.,length(tilt)*1.6));
         #elif STONE
-          // Weathered strata cross the exposed face and disappear beneath lichen on the shoulders.
-          float bedding = vModel.y*7.5 + 1.44*vModel.x - .72*vModel.z + .85*brush;
-          float split = 1.-smoothstep(.038,.095+fwidth(bedding),abs(fract(bedding)-.5));
-          float breakUp = smoothstep(-.10,.23,brush+.21*n.z);
-          base *= 1.-.32*split*breakUp*readable;
-          float crust = smoothstep(.44,.65,ipNoise(vModel*4.2+2.9)) * smoothstep(.25,.73,n.y);
-          base = mix(base,base*.77+vec3(.055,.065,.034),crust*readable*.72);
+          // The mason cut the grooves into the stones. Reserve soft mineral
+          // blooms for the faces, and a cooler, wet stain for the footing.
+          float wash=ipNoise(vModel*vec3(1.5,.72,1.6)+2.3);
+          float pool=smoothstep(.46,.53,wash+.32*brush);
+          float chalk=smoothstep(.59,.64,wash-.18*brush);
+          base*=.67+.19*pool+.17*chalk;
+          float wet=1.-smoothstep(.31,1.66,vModel.y+.55*brush);
+          base*=mix(vec3(.86,.93,1.),vec3(.32,.40,.38),wet);
+          base*=mix(.63,1.,smoothstep(-.84,.06,n.y));
+          // Water runs down the two worn corners and pools in the lowest
+          // joint. A rail of warmer sandstone shows through the turned lip.
+          float heel=smoothstep(.1,.53,vModel.y)*(1.-smoothstep(1.1,2.72,vModel.y));
+          vec2 wall=vModel.xy;
+          wall.x=abs(wall.x)-4.28;
+          float scratch=ipNoise(vec3(wall*vec2(6.3,3.1),vModel.z)*1.6);
+          float moss=smoothstep(.48,.54,wash*.59+scratch*.18+.19*wet);
+          base=mix(base,base*vec3(.64,.82,.44),heel*moss);
+          float crack=wall.x-.11-.39*(wall.y-1.13)+.44*abs(wall.y-1.41)
+                     -.23*abs(wall.y-.92)+.115*scratch;
+          float fade=heel*smoothstep(.47,.61,abs(vModel.z))*(1.-smoothstep(1.57,2.04,wall.y))
+                     *smoothstep(-.82,-.56,vModel.z)*smoothstep(.24,.47,scratch);
+          float width=max(.006,fwidth(crack));
+          base*=1.+fade*(.56*(1.-smoothstep(.01,.038+width,abs(crack+.047)))
+                         -.77*(1.-smoothstep(.003,.018+width,abs(crack))));
         #endif
         #if TREE
           // The cool sky reaches a fork from several directions. Its painted

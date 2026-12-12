@@ -1,5 +1,6 @@
 import barkProfiles from '../../art/sets/bark_profiles.json';
 import { stoneBanks } from './render/StoneBank.ts';
+import { seedGate } from './seedGate.ts';
 import { trailLamps } from './trailLamps.ts';
 import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
@@ -472,7 +473,13 @@ export class PaintedSet {
     this.group.add(lamps);
     for (const m of statics) {
       if(m.name.startsWith('static-lantern-'))continue;
-      const placed = new THREE.Mesh(m.geometry, m.name.includes('glass') ? glowMaterial : m.name.includes('gate') ? stoneMaterial : propMaterial);
+      if(m.name.startsWith('static-gate')){
+        const gate=seedGate(stoneMaterial,mask);
+        this.geometries.push(gate.geometry);
+        this.group.add(gate);
+        continue;
+      }
+      const placed = new THREE.Mesh(m.geometry, m.name.includes('glass') ? glowMaterial : propMaterial);
       placed.applyMatrix4(m.matrixWorld);
       placed.name = `Painted ${m.name.slice(7)}`;
       this.group.add(placed);

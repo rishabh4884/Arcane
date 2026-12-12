@@ -12,7 +12,7 @@ import { Woodland } from './Woodland.ts';
 import { PaintedSet } from './PaintedSet.ts';
 import { GroveFootings } from './lastGrove.ts';
 import { stoneObstacles } from './render/StoneBank.ts';
-import { gateSite } from './woodlandLayout.ts';
+import { gateFootings } from './seedGate.ts';
 import { HERALD_STARS_GLSL } from './render/HeraldStars.ts';
 import { woodedHorizon } from './render/WoodedHorizon.ts';
 import { INK } from './render/InkPaint.ts';
@@ -137,8 +137,7 @@ export class ForestEnvironment {
     const start = this.obstacles.length;
     for (const t of sites) this.obstacles.push({ ...t, radius: t.scale * 0.66, height: t.scale * 12 });
     this.obstacles.push(...stoneObstacles(sites));
-    const gate = gateSite();
-    for (const side of [-1, 1]) this.obstacles.push({ x: gate.x + Math.cos(gate.yaw) * gate.span * side, z: gate.z - Math.sin(gate.yaw) * gate.span * side, radius: 0.75, height: 6.5 });
+    this.obstacles.push(...gateFootings());
     const added = this.obstacles.length - start;
     void PaintedSet.load(name,this.renderer,this.time,this.sward?.texture).then((set) => {
       if (this.disposed) { set?.dispose(); return; }
@@ -202,10 +201,14 @@ export class ForestEnvironment {
 
         // Long cloud shoulders frame stretches of almost bare ink. Their
         // broad lee sides and thin lit lips stay in place through a camera turn.
-        vec2 cp=d.xz/max(d.y+.17,.09);
+        // At grazing angles a flat cloud deck compresses to a black strip
+        // across the saddle. Turn the outer bank up into the dome and let
+        // the blue air between the ridges take its underside.
+        float high=smoothstep(.08,.49,d.y);
+        vec2 cp=d.xz/max(d.y+.17+.21*(1.-high),.16);
         vec2 swept=vec2(.91*cp.x+.42*cp.y,-.42*cp.x+.91*cp.y);
-        float cloudMass=fbm(swept*vec2(.83,2.05)+vec2(uTime*.006,uTime*.002));
-        float cloud=smoothstep(.40,.69,cloudMass)*smoothstep(-.04,.20,d.y);
+        float cloudMass=fbm(swept*mix(vec2(1.41,1.58),vec2(.83,2.05),high)+vec2(uTime*.006,uTime*.002));
+        float cloud=smoothstep(.40,.69,cloudMass)*smoothstep(.07,.39,d.y);
         vec3 sky=c*mix(.76,1.,smoothstep(-.14,.40,d.y));
         // Two banks of the stellar river bend across the vault. The lane
         // between them stays in ink. Anchor the brushwork to direction so
@@ -242,7 +245,7 @@ export class ForestEnvironment {
         vec3 horizon=mix(uAir*.79+vec3(.045,.055,.085),uLitColor*vec3(.89,.72,.56),sunward*sunward);
         vec3 zenith=mix(uAir,vec3(.18,.35,.51),.81);
         vec3 daylight=mix(horizon,zenith,smoothstep(-.05,.78,d.y));
-        float cloudBank=smoothstep(.40,.63,cloudMass)*smoothstep(-.08,.08,d.y);
+        float cloudBank=smoothstep(.40,.63,cloudMass)*smoothstep(.01,.29,d.y);
         float brightLip=1.-smoothstep(.00,.113,abs(cloudMass-.49));
         daylight=mix(daylight,mix(vec3(.32,.38,.43),uLitColor*.86,brightLip*(.34+.64*sunward)),cloudBank*.51);
         daylight+=uLitColor*(disc*.6+halo*.24);
