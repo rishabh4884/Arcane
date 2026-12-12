@@ -109,7 +109,7 @@ def paint(name, design):
             fold = np.clip(surface - wide, -.25, .25)
             ink = np.clip((-fold-.020)*1.9, 0, .42)
             raised = np.clip((fold-.035)*2.7, 0, .54)
-        count = 165 if dead else 46
+        count = 165 if dead else 32
         for _ in range(count):
             bottom = rng.uniform(-1.65, height)
             short = rng.random() < .56
@@ -146,6 +146,70 @@ def paint(name, design):
             ink[rows] = np.maximum(ink[rows], cut * taper * rng.uniform(.52, .98))
             raised[rows] = np.maximum(raised[rows], taper * np.exp(-((delta - 1.65 * width) / (1.38 * width))**2))
             grain[rows] = np.maximum(grain[rows], taper * np.exp(-abs((delta - width * 3.1) / (width * 3.8))**3.4))
+    if not dead:
+        # A few broad, sloping pieces of the skin run down into the root fan.
+        # Trace the convex shoulders from the model section instead of using
+        # repeated stripes. A gully is darkest on the side under the roll.
+        angle = (x-.5) * (2*np.pi)
+        h = y[:,None]
+        s = gaussian_filter(surface,(4,3),mode=mode)
+        slope = gaussian_filter1d(s,7,axis=1,order=1,mode='wrap')
+        fade = lambda u: np.clip(u,0,1)**2 * (3-2*np.clip(u,0,1))
+        low = fade((2.94-h)/2.15) if not birch else fade((1.41-h)/1.13)
+        lip = s-gaussian_filter(s,(8,16),mode=mode)
+        trough = fade((-lip-.009)*9)*low
+        turn = fade((lip-.011)*8) * fade((slope+.010)*66) * low
+        ink = np.maximum(ink,.74*trough)
+        raised = np.maximum(raised,.84*turn)
+        # Soft edge along the length, a short chisel edge across the grain.
+        # The plates fan apart near the soil and come together under a fork.
+        if not birch:
+            shoulder = 3.32 if seed==11 else .84
+            mid = height*1.11/(4 if seed==11 else 5)
+            slit = np.arctan2(np.sin(angle-shoulder),np.cos(angle-shoulder))
+            lift = (h-mid)/.67
+            circ = .12*lift - .12 + .065*np.sin(4*lift)
+            swelling = .29*np.exp(-lift**2*2.2)
+            for u, bottom, length, width, sweep in [
+                    (-.37,-.25,3.46,.134,.22),(.36,.02,3.07,.11,-.23),
+                    (.67,.61,2.56,.075,-.095),(-.81,.11,1.85,.095,.32),
+                    (1.18,.42,3.69,.17,-.27),(-1.45,-.4,2.25,.15,.42),
+                    (2.78,.14,2.82,.15,.3),(2.22,.55,2.46,.075,.32),
+                    (-2.31,-.25,4.6,.12,-.48),(-2.,1.41,2.21,.082,-.18)]:
+                t=fade((h-bottom)/length)
+                factor = np.sin(t*np.pi)**.68
+                path = (u + sweep*(t-.42) + .052*np.sin(7*t+u)
+                        + np.sign(u)*swelling*np.exp(-abs(u)*2.6))
+                # Bend the two inner ridges outward around the scar.
+                delta = np.arctan2(np.sin(slit-path),np.cos(slit-path))
+                q = delta/(width*(.03+.97*factor))
+                mark = factor * fade((q+1.8)*.47) * fade((.79-q)*3.9)
+                edge = factor * np.exp(-((q-1.08)/.26)**2)
+                grain = np.maximum(grain,.96*mark)
+                raised = np.maximum(raised,.60*mark)
+                ink = np.maximum(ink,.66*edge)
+            stop=fade((.94-lift)*3.)*fade((lift+1.25)*2.37)
+            if seed == 11:
+                # The open cavity is darkest under the high side of the rim.
+                # Let a slim return of light fall away on the far shoulder.
+                bowl=np.hypot((slit-circ)*2.23,lift*.94)
+                rim=stop*fade(.61+.83*lift-1.6*(slit-circ))
+                ink=np.maximum(ink,.60*rim*np.exp(-((bowl-.61)/.108)**2))
+                raised=np.maximum(raised,.90*rim*np.exp(-((bowl-.81)/.136)**2))
+            else:
+                # A healed slit, not another hollow. The taper opens into
+                # two overlapping folds where the branch once broke off.
+                seam = slit + .025 - .12*lift - .04*np.sin(5*lift)
+                end = fade(.87-lift*lift)
+                ink=np.maximum(ink,.56*end*np.exp(-(seam/.046)**2))
+                flap = seam + .074 + .13*fade(.6-lift)
+                raised=np.maximum(raised,.75*stop*fade(1.+lift)*np.exp(-(flap/.087)**2))
+        else:
+            # Layered curls of silver skin at the top of the rough shoe.
+            rag=.48+.12*np.sin(angle*2+.2)+.08*np.sin(angle*5)
+            peel=np.exp(-((h-rag)/.12)**2)
+            ink=np.maximum(ink,.52*peel*fade(.35+np.cos(7*angle)))
+            raised=np.maximum(raised,.88*np.exp(-((h-rag-.062)/.052)**2))
     # Image rows run downward; the texture upload flips them. Use opaque data
     # so decoding a low radius cannot premultiply away narrow dark cuts.
     channels = np.stack((ink, raised * .62 + grain * .38, radius / 4.), axis=2)

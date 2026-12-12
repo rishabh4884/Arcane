@@ -6,7 +6,11 @@ from assets._trees import Bough, TreeDesign, build
 def spec():
     return build(TreeDesign(
         'oak_edge_b', seed=23, height=7.0, base=1.05, top=0.34, lean=(1.4, 0.6), bends=3, twist=-0.7, square=2.6, roots=5,
-        root_reach=(2.2, 3.6),
+        root_fan=((0.15, 2.17, 3.19, 0.42, 0.43),
+                  (1.46, 1.57, 2.46, 0.32, -0.34),
+                  (2.89, 1.22, 1.92, 0.28, 0.11),
+                  (3.75, 1.84, 2.68, 0.36, 0.23),
+                  (5.06, 1.37, 2.11, 0.25, -0.43)),
         plates=Relief(.013, 1.8, .22, 'cracks', 4),
         limbs=[(3.65, .18, 4.0, 1.35, .46), (4.9, 1.23, 3.1, 1.36, .29),
                (5.4, 5.42, 2.75, 1.35, .32), (6.45, 2.41, 2.5, 1.64, .23)],

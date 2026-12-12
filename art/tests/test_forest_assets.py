@@ -36,6 +36,25 @@ class ForestAssets(unittest.TestCase):
                 self.assertLess(col[:, :3].mean(), 0.9)
                 self.assertEqual(col.shape[1], 4)
 
+    def test_live_tree_feet_keep_their_reach_and_buried_tips_at_every_distance(self):
+        # Nominal bearing and reach of the large buttresses, in model space.
+        fans = {
+            'oak_edge_a': [(.37,2.79),(1.31,1.67),(2.31,2.27),(3.42,3.02),(4.26,1.66),(5.19,2.11)],
+            'oak_edge_b': [(.15,3.19),(1.46,2.46),(2.89,1.92),(3.75,2.68),(5.06,2.11)],
+            'birch_edge_a': [(.47,1.07),(1.83,.79),(3.16,1.29),(5.05,.94)],
+        }
+        for tree, fan in fans.items():
+            meshes = [m for m in self.doc['meshes'] if m['name'].startswith(tree)]
+            self.assertEqual(len(meshes), 3)
+            for mesh in meshes:
+                x, y, z = self.read(mesh['primitives'][0]['attributes']['POSITION']).T
+                for bearing, reach in fan:
+                    with self.subTest(mesh=mesh['name'], bearing=bearing):
+                        low = (np.cos(np.arctan2(z, x) - bearing) > .91) & (y < .92)
+                        r = np.hypot(x, z) * low
+                        self.assertAlmostEqual(float(r.max()), reach, delta=.13)
+                        self.assertLess(y[r.argmax()], -.12)
+
     def test_bare_snag_is_one_trunk_with_six_buried_root_tips_at_every_distance(self):
         snags = [m for m in self.doc['meshes'] if m['name'].startswith('snag_')]
         self.assertEqual(len(snags), 3)

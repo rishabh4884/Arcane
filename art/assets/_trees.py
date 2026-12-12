@@ -36,7 +36,6 @@ class TreeDesign:
     square: float = 2.4
     roots: int = 7
     root_fan: tuple = ()  # (angle, height at flare, length, width, outward bend)
-    root_reach: tuple = (2.0, 3.2)
     limbs: list = field(default_factory=list)   # (height, angle, length, rise, radius)
     broken: tuple | None = None        # (height, angle) of a limb snapped off short
     crown: list = field(default_factory=list)   # (centre, radii)
@@ -95,16 +94,41 @@ def build(d: TreeDesign) -> AssetSpec:
             up=(0, 0, 1), attr=bark, k=d.top*.35)
         carry_forks(leader, design)
     # Each buttress splits into a buried toe. Keep air between the high flutes.
+    # Preserve the sequence for the upper limbs when revising a root fan.
+    rng.random(5*d.roots)
     for i in range(d.roots):
-        a = i / d.roots * 2 * np.pi + rng.random() * 0.5
-        reach = d.root_reach[0] + rng.random() * (d.root_reach[1] - d.root_reach[0])
-        dv = np.array([np.cos(a), 0, np.sin(a)])
-        h0 = d.base * (.85 + rng.random() * 1.28)
-        side = np.array([-dv[2], 0, dv[0]]) * (rng.random() - 0.5) * 0.7
-        rp = [dv * d.base * 0.4 + np.array([0, h0, 0]), dv * d.base * 1.15 + np.array([0, h0 * 0.4, 0]),
-              dv * reach * .64 + np.array([0, .13, 0]) + side * .4, dv * reach + np.array([0, -.20, 0]) + side]
-        w = d.base * (0.26 + rng.random() * 0.1)
-        if d.root_fan:
+        if d.paint in ('oak', 'birch'):
+            # A bent knee, a long rolled tendon and a flattened tongue in
+            # the soil. Carry the compression side of the knee farther up
+            # the trunk. Preserve the random sequence for the upper branches.
+            angle, h, length, width, bend = d.root_fan[i]
+            axis = np.array([np.cos(angle), 0., np.sin(angle)])
+            cross = np.array([-axis[2], 0., axis[0]])
+            foot = d.base
+            def mark(run, y, turn):
+                return run * axis + [0, y, 0] + bend * turn * cross
+            takeoff = foot*.97
+            points = [mark(.32*foot, h, .08), mark(.61*foot, h*.67, -.13),
+                      mark(.77*foot, h*.34, -.12), mark(takeoff,h*.141,.06),
+                      mark(takeoff+(length-takeoff)*.34, width*.24, .58),
+                      mark(takeoff+(length-takeoff)*.69, -.018,.97),
+                      mark(length, -.15-.12*foot, .84)]
+            keys = [(0,.32,.42),(.17,.64,.54),(.34,.79,.86),
+                    (.50,1.12,.90),(.65,.82,.68),(.84,.51,.39),(1,.13,.12)]
+            s.limb(points, radii=[(t,width*ru,width*rv) for t,ru,rv in keys],
+                   square=[(0,2.15),(.46,2.71),(.73,2.2),(1,1.9)], up=axis,
+                   attr=bark,k=.226*foot,twist=[(0,0),(.57,bend*.65),(1,0)])
+            if width>.31:
+                # The lip divides under load, with its smaller child following
+                # the bank to one side rather than radiating from the bole.
+                hand=1 if bend<0 else -1
+                branch=[points[2],points[3]+cross*(.41*width*hand),
+                        points[4]+cross*(.94*width*hand)-[0,.034,0],
+                        points[5]+cross*(1.69*width*hand)-[0,.13,0]]
+                s.limb(branch,radii=[(0,.11,.14),(.35,.184,.18),(.67,.136,.121),(1,.051,.035)],
+                       up=axis,attr=bark,k=.094)
+            continue
+        else:
             # Start each flute well inside the bole. The exposed ridge grows
             # down the trunk, rolls onto the bank and disappears under it
             # before the swept section closes. Retain the five draws above so
@@ -123,47 +147,31 @@ def build(d: TreeDesign) -> AssetSpec:
                    square=[(0,2.1),(.54,2.37),(1,1.84)], up=axis, attr=bark,
                    k=.18, relief=Relief(.009, 2.2, .36, 'cracks', 4))
             continue
-        if d.paint == 'oak':
-            # One long shoulder takes the lean, a second heel braces behind it.
-            # The intervening roots stay low in the bank, leaving an unbroken
-            # reading of the bole instead of a skirt of equally long claws.
-            load = {0: 1., d.roots // 2: .74}.get(i, .22 + .19*np.cos(a)**2)
-            h0 = d.base * (.57 + 1.35*load)
-            w *= .83 + .64*load
-            run = reach * (.56 + .59*load)
-            rp = [dv*d.base*.23 + [0,h0,0],
-                  dv*d.base*(.94+.15*load) + [0,h0*.47,0] + side*.18,
-                  dv*run*.69 + [0,.025+.12*load,0] + side*.61,
-                  dv*run + [0,-.27,0] + side]
-        s.limb(rp, radii=[(0, w, w * 2.0), (0.35, w * 0.72, w * 1.2), (0.75, w * 0.42, w * 0.5), (1, w * 0.2, w * 0.2)],
-               square=[(0, 2.6), (1, 2.2)], up=(0, 1, 0), attr=bark, k=d.base * .30, relief=d.plates)
-        if (d.paint == 'oak' and i in (0, d.roots // 2)) or (d.paint == 'dead' and i % 2 == 0):
-            flank = np.array([-dv[2], 0, dv[0]]) * (1 if i % 4 else -1)
-            toe = rp[2] + dv*.42 + flank*.32
-            s.limb([rp[1], rp[2], toe, toe+dv*.63+flank*.52-[0,.27,0]],
-                   radii=[(0,w*.51,w*.41),(.40,w*.53,w*.48),(1,.046,.04)],
-                   up=(0,1,0),attr=bark,k=w*.32)
     if d.paint == 'oak':
-        # A torn bough leaves a hollow cup with two raised lips of callus. Sweep
-        # the lips back into the root fibres instead of gluing a knot onto the face.
+        # The old oak has an open tear. The leaning oak has knitted over,
+        # with only a short slit in the crook. A high lip folds over the
+        # wound on the compression side, then dies back into ordinary bark.
         angle = 3.32 if d.seed == 11 else .84
         out = np.array([np.cos(angle), 0, np.sin(angle)])
         across = np.array([-out[2], 0, out[0]])
         up = np.array([0., 1., 0.])
-        centre = pts[1] + (pts[2]-pts[1])*.11
-        centre += out*d.base*.60
-        wound = Attr('storm_wood', hexcol('#876851'), 'wound')
-        frame = np.column_stack([across, up, -out])
-        s.sub(Ellipsoid(centre+out*.13, (.28*d.base,.42*d.base,.31*d.base), frame), k=.045)
-        s.add(Ellipsoid(centre-out*.057,(.235*d.base,.34*d.base,.125*d.base),frame),wound,k=.038)
-        for sign in [-1,1]:
-            path = [centre-out*.18-up*.98+across*.09*sign,
-                    centre-up*.43+across*.19*sign,
-                    centre+across*.29*sign+up*.05+out*.045,
-                    centre+across*.19*sign+up*.38,
-                    centre+across*.06*sign+up*.65-out*.15]
-            s.limb(path,radii=[(0,.060,.058),(.35,.103,.102),(.67,.123,.095),(1,.035,.033)],
-                   attr=bark,up=out,k=.089)
+        centre = pts[1] + (pts[2]-pts[1])*.11 + out*d.base*.60
+        def edge(x,y,z):
+            return centre + across*x + up*y + out*z
+        for path in [
+                [edge(.13,-1.36,-.25),edge(-.13,-.57,-.012),edge(-.24,-.054,.041),
+                 edge(-.14,.29,.064),edge(.032,.52,-.035),edge(.24,.92,-.23)],
+                [edge(.12,-.81,-.17),edge(.096,-.34,.036),edge(.203,.036,.006),
+                 edge(.167,.34,-.01),edge(.103,.65,-.17),edge(.05,.76,-.26)]]:
+            s.limb(path,radii=[(0,.053,.036),(.31,.086,.088),(.62,.099,.075),(1,.024,.022)],
+                   attr=bark,up=out,k=.109)
+        if d.seed == 11:
+            frame = np.column_stack([across*.971-up*.239, up*.971+across*.239, -out])
+            s.sub(Ellipsoid(edge(-.028,.02,.073),(.177,.371,.282),frame), k=.048)
+            s.sub(Ellipsoid(edge(.037,.22,.063),(.090,.206,.201),frame), k=.061)
+        else:
+            s.crease([edge(.04,-.48,.082),edge(-.051,-.17,.081),edge(.023,.13,.074),
+                      edge(.121,.43,.016)],.077,.060)
     # Limbs reaching out, each with two branches; one may be snapped short.
     scaffolds = []
     for i, (y, a, ln, rise, r) in enumerate(d.limbs):
@@ -339,6 +347,12 @@ def paint(m: Surface, d: TreeDesign, shelter: Sculpt | None = None) -> Painted:
         c = mix(c, c*1.18, crest*.18)
     moss_amt = smoothstep(0.1, 0.7, -N[:, 2] * 0.6 + N[:, 1] * 0.7 + (noise(P, 1.3, 3, 5) - 0.5) * 0.9) * (1 - smoothstep(1.0, 4.0, P[:, 1]))
     if d.paint == 'birch':
+        # Paper bark gives way to an irregular skirt of old, split bark.
+        # The knee is stained by the bank, even in the lantern's warm pool.
+        above = P[:,1] - np.hypot(P[:,0],P[:,2])*.32
+        peel = smoothstep(.10,.86,above+.26*(g-.5)+.084*np.sin(P[:,0]*18+P[:,2]*9))
+        shoe = srgb_to_linear(np.array([.284,.236,.20]))
+        c = mix(shoe * (.67+.33*m.ao)[:,None], c, .043+.957*peel)
         moss_amt *= 0.4
     moss = srgb_to_linear(np.array([0.22, 0.29, 0.12])) * (0.75 + 0.5 * noise(P, 9, 2, 6))[:, None]
     if d.paint == 'oak':
@@ -355,6 +369,14 @@ def paint(m: Surface, d: TreeDesign, shelter: Sculpt | None = None) -> Painted:
     if d.hollow is not None:
         hol = np.linalg.norm((P - np.array(d.hollow)) / (np.array([0.24, 0.4, 0.3]) * d.base * 1.25), axis=1) < 1.05
         c = np.where((hol & (m.ao < 0.8))[:, None], srgb_to_linear(np.array([0.04, 0.03, 0.025])), c)
+    if d.paint == 'oak':
+        # A cool recess is local to the stem. Keep the raised edge warm.
+        a = 3.32 if d.seed == 11 else .84
+        near = np.cos(np.arctan2(P[:,2],P[:,0])-a)
+        face = smoothstep(.86,.95,near)*(1-smoothstep(.38,.79,abs(P[:,1]-d.height*1.11/(d.bends+2))))
+        pocket = face * (1-smoothstep(.38,.74,m.ao))
+        c *= 1.-pocket[:,None]*.83
+        c *= 1.+np.outer(face*smoothstep(.76,.99,m.ao),[.28,.19,.11])
     # A growth ring turns up around the *actual* branch collar. The narrow
     # recess and its broader rolled lip share a contour and taper into the bole.
     for y, a, length, rise, radius in d.limbs:

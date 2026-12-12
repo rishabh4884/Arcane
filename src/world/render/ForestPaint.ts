@@ -137,8 +137,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float wood=uHasBark*readable*(1.-leaf)*fit*smoothstep(-.024,.009,t)*(1.-smoothstep(.90,1.,t));
           float cut=pigment.r*wood, bank=pigment.g*wood;
           #if BIRCH
-            base*=1.-.69*cut;
-            base=mix(base,base*vec3(1.12,1.10,1.04)+vec3(.038,.032,.023),bank);
+            float peel=smoothstep(.22,.48,cut);
+            base*=1.-.52*cut-.27*peel;
+            base=mix(base,base*vec3(1.15,1.13,1.08)+vec3(.038,.032,.023),bank);
             float relief=(bank*.003-cut*.004);
           #else
             #if SNAG
@@ -152,8 +153,14 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
             #else
               // The rolled edge of a plate shares its pigment with the
               // broad wood face. Avoid a pale line on every cut at night.
-              base*=1.-.51*cut;
-              base+=bank*(base*vec3(.55,.41,.28)+vec3(.013,.010,.007));
+              // One dry edge on a much softer, wider stroke. Let it run
+              // out as the facet turns back into the wall of the hollow.
+              float spread=max(.025,fwidth(bank));
+              float pressure=bank+.105*brush+.042*vNormalW.y;
+              float fold=smoothstep(.326-spread,.392+spread,pressure);
+              float nick=smoothstep(.31,.53,cut);
+              base*=1.-.48*cut-.29*nick;
+              base+=(.68*bank+.40*fold)*(base*vec3(.63,.46,.32)+vec3(.018,.013,.008));
               float relief=bank*.012-cut*.009;
             #endif
           #endif
