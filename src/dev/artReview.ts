@@ -24,6 +24,9 @@ export async function artReview(world: World): Promise<void> {
   let flower: ReturnType<typeof lanternFlower> | null = null;
   let projectile: THREE.Group | null = null;
   let simulated = 0;
+  // The scrubber rounds to hundredths. Feeding its display back into the
+  // clock made a 60 Hz preview advance by .02 s every frame.
+  let playhead = 0;
   let playing = false;
   let request = 0;
   let mode = '';
@@ -80,7 +83,7 @@ export async function artReview(world: World): Promise<void> {
 
   const clear = () => { effect?.group.removeFromParent(); effect?.dispose(); effect = null; };
   const draw = () => {
-    const at = Number(time.value);
+    const at = playhead;
     label.value = `${at.toFixed(2)} s`;
     const [kind, id] = select.value.split(':');
     if (kind === 'scene' || kind === 'full') {
@@ -175,22 +178,28 @@ export async function artReview(world: World): Promise<void> {
     }
     if (ticket !== request) return;
     time.value = initial ? params.get('t') ?? '0.6' : '0.6';
+    playhead = Number(time.value);
     time.disabled = false;
     status.textContent = `${kind === 'scene' ? 'Background only' : 'Animation review'} · H hides controls`;
     draw();
   };
   select.addEventListener('change', () => { void choose(); });
   angle.addEventListener('change', draw); action.addEventListener('change', draw);
-  time.addEventListener('input', () => { if (select.value === mode) draw(); });
+  time.addEventListener('input', () => {
+    playhead = Number(time.value);
+    if (select.value === mode) draw();
+  });
   const requested = params.has('effect') ? `effect:${params.get('effect')}` : params.has('figure') ? `figure:${params.get('figure')}` : params.has('prop') ? `prop:${params.get('prop')}` : params.has('projectile') ? `projectile:${params.get('projectile')}` : `${params.has('full') ? 'full' : 'scene'}:${params.get('scene') ?? 'intro'}`;
   if (Array.from(select.options).some((option) => option.value === requested)) select.value = requested;
   await choose(true);
   let last = performance.now();
   const animate = (now: number) => {
-    const dt = Math.min((now - last) / 1000, 0.05); last = now;
+    const dt = Math.max(0, Math.min((now - last) / 1000, 0.05)); last = now;
     if (playing && !time.disabled) {
-      const at = Number(time.value) + dt;
-      time.value = String(at > Number(time.max) ? 0 : at); draw();
+      const duration=Number(time.max);
+      playhead=(playhead+dt)%duration;
+      time.value=String(playhead);
+      draw();
     }
     requestAnimationFrame(animate);
   };
