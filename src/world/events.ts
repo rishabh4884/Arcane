@@ -29,6 +29,7 @@ export type GameEvent =
   | { type: 'earth-break'; growth: 'root' | 'hand'; near: boolean; pan: number }
   | { type: 'enemy-hit'; kind: CreatureKind; position: THREE.Vector3; pan: number; effect: SpellEffect; amount?: number; critical?: boolean }
   | { type: 'club-ground'; pan:number }
+  | { type: 'widow-landing'; pan:number; near:boolean }
   | { type: 'enemy-death'; kind: CreatureKind; position: THREE.Vector3; pan: number; height: number; boss?: boolean }
   | { type: 'projectile'; position: THREE.Vector3; pan: number; style?: string }
   | { type: 'encounter'; mode: 'active' | 'won' | 'lost' }

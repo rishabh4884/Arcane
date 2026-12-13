@@ -225,6 +225,16 @@ export class AudioEngine {
         break;
       }
       case 'enemy-strike': this.strike(event.kind, event.attack, event.pan, event.attackId); break;
+      case 'widow-landing': {
+        const level=event.near ? 1 : .46;
+        this.noise({filter:'lowpass',freq:490,freqEnd:118,brown:true,decay:.27,gain:.33*level,pan:event.pan});
+        for(const [i,when] of [0,.026,.074,.109].entries()){
+          const pan=Math.min(1,Math.max(-1,event.pan+(i%2?-.29:.29)*level));
+          this.noise({filter:'bandpass',freq:2400-310*i,freqEnd:649,when,q:2.4,decay:.06,gain:.13*level,pan});
+          this.tone({type:'triangle',freq:285-37*i,freqEnd:79,when,decay:.065,gain:.055*level,pan});
+        }
+        break;
+      }
       case 'enemy-hit': if (event.effect !== 'wisps' && event.effect !== 'blade') this.enemyHit(event.pan); break;
       case 'club-ground':
         this.wood(.63,.72,event.pan,.13);
@@ -870,6 +880,11 @@ export class AudioEngine {
       this.noise({ filter: 'bandpass', freq: 420, q: 1.2, attack: 0.04, decay: 0.45, gain: 0.14, pan, tremolo: { rate: 29, depth: 0.8 } });
     } else if (kind === 'widow') {
       if (attackId === 'screech') return;
+      if (attackId === 'pounce') {
+        this.noise({filter:'bandpass',freq:580,freqEnd:2430,attack:.054,decay:.21,q:2,gain:.17,pan});
+        this.tone({type:'triangle',freq:720,freqEnd:146,decay:.14,gain:.045,pan,vibrato:{rate:44,depth:70}});
+        return;
+      }
       this.tone({ type: 'triangle', freq: 470, freqEnd: 170, decay: 0.18, gain: 0.04, pan });
       this.noise({ filter: 'highpass', freq: 2600, decay: 0.12, gain: 0.07, pan });
     } else {

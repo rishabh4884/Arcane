@@ -155,8 +155,46 @@ describe('the last stride of a charge', () => {
     const distance = () => Math.hypot(camera.position.x-p.x,camera.position.z-p.z);
     events.on(e=>{if(e.type==='player-hurt')hits.push(distance());});
     const step = (dt:number) => encounter.update(dt,false,false);
-    return {camera,encounter,actor,p,distance,hits,step};
+    return {camera,encounter,actor,p,distance,hits,step,events};
   }
+
+  it.each([6,8,12,17.7,20])('lands from %f metres with the mask in frame and the claw sound on the plant',gap=>{
+    const {camera,encounter,actor,hits,step,events}=runUp('widow',gap);
+    camera.position.y+=terrainHeight(camera.position.x,camera.position.z);
+    camera.updateMatrixWorld();
+    const feet:number[]=[],beats:number[]=[],hurt:number[]=[];
+    let frame=0;
+    const lastHand=new THREE.Vector3();
+    events.on(event=>{
+      if(event.type==='player-hurt')hurt.push(frame);
+      if(event.type==='widow-landing')beats.push(frame);
+    });
+    try{
+      expect(encounter.forceAttack('pounce')).toBe(true);
+      const f=actor.figure;
+      for(;frame<30*5.3;frame++){
+        step(1/30);
+        if(!beats.length)continue;
+        if(beats[0]===frame){
+          for(const side of ['L','R'])for(let k=1;k<=4;k++){
+            const foot=f.bones['foot'+k+side].localToWorld(new THREE.Vector3(.06*(side==='L'?1:-1),-.05,.08));
+            feet.push(Math.abs(foot.y-soilSurface(foot.x,foot.z)));
+          }
+        }
+        const head=f.bones.head.getWorldPosition(new THREE.Vector3());
+        const hand=f.bones.handL.getWorldPosition(new THREE.Vector3());
+        if(frame>30*4.4 && gap<=17.7)expect(hand.distanceTo(lastHand)).toBeLessThan(.11);
+        lastHand.copy(hand);
+        const aim=new THREE.Ray(camera.position,head.clone().sub(camera.position).normalize());
+        expect(encounter.bodyPoint(actor,aim,new THREE.Vector3()).distanceTo(head)).toBeLessThan(.005);
+        expect(Math.abs(head.project(camera).y)).toBeLessThan(.82);
+      }
+      expect(beats).toHaveLength(1);
+      if(gap<=17.7)expect(hurt).toEqual(beats);
+      else expect(hits).toHaveLength(0);
+      expect(Math.max(...feet)).toBeLessThan(.035);
+    }finally{encounter.dispose();}
+  });
 
   it.each([20,24,30,60])('includes the very end of the painted lane at %i fps', fps=>{
     for (const gap of [17.7,17.7001]) {

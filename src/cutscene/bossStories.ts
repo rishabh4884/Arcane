@@ -939,7 +939,7 @@ const widowMemory: Script = {
       }
       // The middle claw, including its own curl, is the part that feels
       // the tap. Bring the other hand around the cold side a beat later.
-      for(const side of ['L','R']){
+      for(const side of ['L','R'] as const){
         const left=side==='L', sign=left?1:-1;
         const touch=egg.bones.shell.localToWorld(new THREE.Vector3(left?.148:-.234,.95,left?.179:.061));
         if(left)touch.y+=.13*gust+.08*bump(7.4,8.14,t);

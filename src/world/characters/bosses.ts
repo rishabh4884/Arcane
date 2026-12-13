@@ -1,4 +1,5 @@
 import { gripBrambleClub } from './gorrikClub.ts';
+import { widowSpring } from './widowSpring.ts';
 import * as THREE from 'three';
 import { ellipsoid, fbm3, lathe, tube, type Body, type V3 } from '../rig/Body.ts';
 import type { Design } from '../rig/Character.ts';
@@ -920,7 +921,8 @@ export const WIDOW: Design = {
     r.rotPair('wrist',-.12-.3*gather,.16*gather);
     // A spider's gait: two alternating sets of four legs; it skitters sideways as easily as forward.
     const rage = a.anger ?? 0;
-    const w = a.move * a.life, ph = a.phase * TAU;
+    const spring=a.attack==='pounce' && (a.pose==='windup'||a.pose==='strike'||a.pose==='recover');
+    const w = spring ? 0 : a.move * a.life, ph = a.phase * TAU;
     for (const k of LEGS) {
       for (const s of ['L', 'R'] as const) {
         const set = (k + (s === 'L' ? 0 : 1)) % 2;
@@ -947,7 +949,8 @@ export const WIDOW: Design = {
     r.rot('head', 0, 0, Math.sin(a.t * 0.45 + a.seed * 3) * 0.22 * a.life);
     r.rotPair('shoulder', -0.25, 0, 0.1).rotPair('elbow', -0.5);
     const p = a.progress, c = smooth(0, 0.7, p), hit = smooth(0, 0.3, p);
-    if (a.attack === 'screech' && (a.pose === 'windup' || a.pose === 'strike' || a.pose === 'recover')) {
+    if (spring) widowSpring(a);
+    else if (a.attack === 'screech' && (a.pose === 'windup' || a.pose === 'strike' || a.pose === 'recover')) {
       // The screech: she rears, throws her head back, splays her front legs and opens her fangs wide.
       const flare = (a.pose === 'windup' ? c : a.pose === 'recover' ? 1 - smooth(0, 0.8, p) : 1) * (1 + 0.25 * rage);
       const shake = a.pose === 'strike' ? Math.sin(a.t * 60) * 0.05 : 0;
@@ -959,12 +962,10 @@ export const WIDOW: Design = {
       const rear = c * (0.6 + rage * 0.4);
       r.pos('hips', 0, 0.25 * rear, -0.1 * rear).rot('hips', -0.18 * rear).rotPair('leg1', -0.35 * rear, 0, 0.3 * rear).rotPair('fang', -0.3 * rear, 0, 0.35 * rear);
       if (a.attack === 'stab') r.rot('leg1L', -0.6 * c, 0, 0.6 * c).rot('leg1R', -0.6 * c, 0, -0.6 * c).rot('spine', -0.25 * c);
-      else if (a.attack === 'pounce') r.pos('hips', 0, -0.5 * c, -0.2 * c).rot('spine', 0.2 * c);
       else if (a.attack === 'venom') r.rot('abd', 0.5 * c).rotPair('fang', -0.4 * c, 0, 0.5 * c).rot('head', -0.25 * c).rot('spine', -0.15 * c);
       else r.rotPair('shoulder', -0.9 * c, 0, 1.3 * c).rot('head', -0.35 * c);
     } else if (a.pose === 'strike') {
       if (a.attack === 'stab') r.rot('leg1L', -0.6 + 1.0 * hit, 0, 0.6 - 0.9 * hit).rot('leg1R', -0.6 + 1.0 * hit, 0, -0.6 + 0.9 * hit).rot('spine', -0.25 + 0.5 * hit);
-      else if (a.attack === 'pounce') r.pos('hips', 0, -0.5 + bump(0, 0.7, p) * 1.6, 0.4 * hit);
       else if (a.attack === 'venom') r.rot('abd', 0.5 - 0.7 * hit).rotPair('fang', -0.4 + 0.3 * hit, 0, 0.5).rot('head', -0.25 + 0.4 * hit).rot('spine', -0.15 + 0.3 * hit);
     }
   },

@@ -11,6 +11,7 @@ import { clutchSeats } from './nurseryBed.ts';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { heraldSeatHeight, sitOnAlder } from './characters/heraldSeat.ts';
+import { braceWidow } from './characters/widowSpring.ts';
 import { DESIGNS } from './characters/index.ts';
 import { COOLDOWNS, CREATURE_SPECS, CreatureState, PlayerState, SPELL_DAMAGE, type AttackSpec, type CreatureKind, type CreatureSpec } from './EncounterState.ts';
 import type { GameEvents } from './events.ts';
@@ -59,6 +60,8 @@ interface Actor extends Foe {
   warning: Warning;
   /** A charge or dive in progress. */
   rush: { dir: THREE.Vector3; speed: number; hit: boolean; remainder?: number } | null;
+  /** Strike age at the first foot plant. A short spring settles early. */
+  pounceLanded?:number;
   /** Current hover height for fliers. */
   altitude: number;
   ember?: EmberContact;
@@ -776,6 +779,12 @@ export class Encounter {
   bodyPoint(foe: Foe, ray: THREE.Ray, out: THREE.Vector3): THREE.Vector3 {
     const a = foe as Actor;
     const p = a.figure.group.position;
+    // Her mask pitches more than a metre in front of the body plane on
+    // landing. A precise shot should stay on the visible face as she bows.
+    if(a.kind==='widow'){
+      const face=a.figure.bones.head.getWorldPosition(this.skull);
+      if(ray.distanceSqToPoint(face)<.29**2)return ray.closestPointToPoint(face,out);
+    }
     const normal = this.scratch.set(this.camera.position.x - p.x, 0, this.camera.position.z - p.z);
     if (normal.lengthSq() < 1e-6) normal.set(0, 0, 1);
     normal.normalize();
@@ -998,7 +1007,8 @@ export class Encounter {
     const bodyBase = a.figure.group.position.y + a.wakeHeight + (a.spec.hover ? a.altitude : 0);
     const highHit = a.kind === 'hollow' ? this.skullY(a) - .30 * a.figure.group.scale.y
       : bodyBase + a.spec.height * a.figure.group.scale.y * .74;
-    const critical = aimed && a.kind !== 'egg' && amount === undefined && point.y > highHit;
+    const onMask = aimed && a.kind==='widow' && point.distanceToSquared(a.figure.bones.head.getWorldPosition(this.skull))<.3**2;
+    const critical = aimed && a.kind !== 'egg' && amount === undefined && (point.y > highHit || onMask);
     if (critical) base = Math.round(base * 1.6);
     const shatter = a.kind !== 'egg' && effect === 'arrow' && power >= 0.8 && a.state.freeze > 0;
     const arrest = effect === 'frost' && a.kind !== 'egg' && (a.rush !== null || a.state.pose === 'windup');
@@ -1200,6 +1210,7 @@ export class Encounter {
     // through the stagger and spend its remaining strides all at once.
     if (a.rush && (a.state.pose !== 'strike' || !a.state.mobile)) a.rush = null;
     const rushAge = a.rush ? a.state.age : 0;
+    const alreadyDown = a.pounceLanded !== undefined;
     const strike = !emerging && a.state.update(motionDt * a.haste, inView ? distance : Infinity, los, fighting || !a.state.alive, dt);
     const bound = a.state.snare > 0;
     if (previousSnare > 0 && !bound && a.state.alive && inView && this.time - this.lastSnareRelease >= 0.12) {
@@ -1318,6 +1329,23 @@ export class Encounter {
     let pose: CharacterInput['pose'] = entering ? 'walk' : a.state.alive && (a.dazzled > 0 || (bound && !frozen)) ? 'idle' : a.state.pose;
     if(a.fleeing && a.state.alive && !frozen)pose=a.velocity.lengthSq()>.03?'walk':'idle';
     let progress = a.state.progress;
+    // Match the airborne drawing to the stride that actually reaches the
+    // caster. A short pounce has already landed at the old animation's apex.
+    const spring = a.kind==='widow' && a.state.attack.id==='pounce' &&
+      (pose==='windup'||pose==='strike'||pose==='recover');
+    const guarding = a.kind==='widow' && fighting && !bound && !a.fleeing && !a.dazzled &&
+      (pose==='idle'||pose==='walk') && a.velocity.lengthSq()<.01 && distance<6.8;
+    if(spring && a.pounceLanded!==undefined && pose!=='windup'){
+      const extra=a.state.strikeTime-a.pounceLanded;
+      progress=pose==='strike' ? (a.state.age-a.pounceLanded)/(extra+a.state.attack.recovery)
+        : (extra+a.state.age)/(extra+a.state.attack.recovery);
+      pose='recover';
+    } else if(spring && pose==='strike'){
+      const stride=rushSpeed(a)*a.state.strikeTime/a.haste;
+      const remaining=Math.max(0,Math.hypot(p.x-this.camera.position.x,p.z-this.camera.position.z)-spec.radius-RUSH_CONTACT);
+      const travelled=stride*progress;
+      progress=remaining<=1e-8 ? 1 : travelled/Math.min(stride,travelled+remaining);
+    }
     // Swing into the last part of the tell. The encounter still resolves its
     // damage at the original instant, with its live range and ward checks.
     if (a.state.attack.type === 'melee') {
@@ -1336,7 +1364,7 @@ export class Encounter {
         nursery ? this.scratch.set(-2.15, 1, -8.6).applyMatrix4(this.placement).lerp(this.camera.position,
           this.dialogueIndex === 2 ? 1 : this.dialogueIndex === 1 ? THREE.MathUtils.smoothstep(lineProgress,.69,.93) : 0) : this.camera.position,
       groundY: p.y + (spec.hover ? a.altitude : 0), reducedMotion, anger: a.anger,
-      continuous: descending,
+      continuous: descending || spring || guarding,
       extra: descending ? anim => {
         const rig=anim.rig;
         const crouch = drop === 0 ? 1 : Math.max(0,1-drop*3);
@@ -1355,6 +1383,11 @@ export class Encounter {
             .rot('head', 0.21 * buckle + 0.09 * pin + 0.15 * crush)
             .rotPair('shoulder', -0.25 * buckle + struggle * 0.22 + 0.25 * crush, 0, 0.30 * pin - 0.34 * crush);
         }
+        : guarding ? ({rig})=>{
+          const lean=1-THREE.MathUtils.smoothstep(distance,3.8,6.8);
+          rig.pos('hips',0,-1.05*lean,-.25*lean).rot('spine',.79*lean)
+            .rot('chest',.39*lean).rot('neck',-.36*lean).rot('head',-.85*lean);
+        }
         : search && a.state.alive ? (pose) => pose.rig.rot('head', -0.18, search * 0.72, search * 0.19)
           .rot('neck', 0, search * 0.19).rot('spine', -0.11, search * 0.18).rotPair('shoulder', -0.31, 0, 0.3) : undefined,
     });
@@ -1365,6 +1398,11 @@ export class Encounter {
     if (a.wakeHeight) { a.figure.lift.position.y += a.wakeHeight; a.figure.lift.rotation.x -= 0.24 * a.wakeHeight; }
     if (a.state.alive && !spec.hover) a.figure.lift.position.y -= buckle * Math.min(0.18, spec.height * 0.05);
     if (spec.hover) a.figure.lift.position.y += a.altitude;
+    if(a.kind==='widow')a.figure.seatContact(soilSurface);
+    if ((spring||guarding) && !bound && !frozen && !a.wakeHeight){
+      braceWidow(a.figure,pose,progress,soilSurface);
+      if(!alreadyDown && a.pounceLanded!==undefined)this.landWidow(a);
+    }
     if (stone && release < 1) {
       // The elbow takes the lean independently of the hand. Release pressure
       // through the wrist as he raises his eyes to the warmth in the palms.
@@ -1561,6 +1599,7 @@ export class Encounter {
 
   /** The tell: sound, and for ground attacks a mark that shows where it will land. */
   private windup(a: Actor): void {
+    a.pounceLanded=undefined;
     const attack = a.state.attack;
     const p = a.figure.group.position;
     this.fx.events?.emit({ type: 'enemy-windup', kind: a.kind, position: p.clone(), pan: this.pan(p), attack: attack.type, boss: a.boss });
@@ -1726,9 +1765,28 @@ export class Encounter {
     if (!r.hit && gap <= a.spec.radius + RUSH_CONTACT + 1e-8 && this.inView(a)) {
       r.hit = true;
       if (this.damage(r.remainder ?? a.state.damage, a.kind, p) > 0) this.recoil(a, a.boss ? 5 : 16);
-      this.groundBurst(p.clone(), new THREE.Color(BOSS_COLOR[a.kind] ?? '#c9b48a'), a.boss ? 1 : 0.5);
+      if(a.kind!=='widow')this.groundBurst(p.clone(), new THREE.Color(BOSS_COLOR[a.kind] ?? '#c9b48a'), a.boss ? 1 : 0.5);
+    }
+    if(a.kind==='widow'){
+      if ((r.hit || a.state.pose==='recover') && a.pounceLanded===undefined) a.pounceLanded=elapsed;
+      return;
     }
     if (Math.random() < dt * 30) this.fx.mist?.emit({ x: p.x, y: p.y + 0.2, z: p.z, vx: 0, vy: 0.4, vz: 0, color: new THREE.Color('#5d5448'), size: 0.6, sizeEnd: 1.4, alpha: 0.3, ttl: 0.8, drag: 2, style: 'mist' });
+  }
+
+  private landWidow(a:Actor):void{
+    // Rake up earth at each loaded foot. The abdomen never hits the mud.
+    for(const side of ['L','R']){
+      const foot=a.figure.bones['foot1'+side].localToWorld(new THREE.Vector3(side==='L'?.06:-.06,-.05,.08));
+      this.fx.mist?.burst(foot,5,{speed:1.48,direction:UP,spread:2.5,color:new THREE.Color('#71624f'),
+        size:.25,sizeEnd:1.1,alpha:.34,ttl:.54,drag:2.4,style:'mist'});
+      this.fx.particles?.burst(foot,8,{speed:2.2,direction:UP,spread:1.7,color:new THREE.Color('#a68a6a'),
+        size:.036,ttl:.49,gravity:10,drag:1.4,style:'spark'});
+    }
+    const p=a.figure.group.position;
+    const near=Math.hypot(p.x-this.camera.position.x,p.z-this.camera.position.z)<4;
+    this.fx.events?.emit({type:'widow-landing',pan:this.pan(p),near});
+    this.fx.events?.emit({type:'quake',position:p.clone(),amount:near?.7:.23});
   }
 
   private updateBlink(a: Actor, dt: number): void {
