@@ -12,6 +12,58 @@ import type {Stage} from '../src/world/World.ts';
 
 vi.mock('../src/ui/EnemyIndicators.ts',()=>({EnemyIndicators:class {update(){} hit(){} reset(){} dispose(){}}}));
 
+it.each(['tide','meteor','hound','level'] as const)('leaves living shells nested through %s and keeps the place of the fatal blow',finish=>{
+  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(64,16/9);
+  const level=LEVELS.find(l=>l.boss==='widow')!;
+  const station=checkpointProgress(level.id), {x,z,heading}=trailFrame(station);
+  camera.position.set(x,terrainHeight(x,z)+1.85,z);
+  camera.lookAt(x+Math.sin(heading),camera.position.y,z-Math.cos(heading));
+  camera.updateMatrixWorld();
+  const fight=new Encounter(scene,camera,[],()=>null);
+  fight.startLevel(level,encounterMatrix(station),heading);
+  try{
+    const frame=()=>fight.update(1/30,false,false);
+    for(let i=0;i<1000&&fight.snapshot().mode!=='boss';i++)frame();
+    const eggs=fight.targets().filter(f=>f.kind==='egg');
+    expect(eggs).toHaveLength(2);
+    const before=eggs.map(f=>f.figure.group.position.clone());
+    const mother=fight.targets().find(f=>f.kind==='widow')!;
+    const p=mother.figure.group.position;
+    if(finish==='tide'){
+      fight.resolve('tide',new THREE.Ray(camera.position,camera.getWorldDirection(new THREE.Vector3())),mother,p);
+      let furthest=0;
+      const start=p.clone(),last=start.clone();
+      for(let i=0;i<87;i++){
+        frame();
+        expect(p.distanceTo(last)).toBeLessThan(.52);
+        furthest=Math.max(furthest,start.distanceTo(p));last.copy(p);
+      }
+      expect(furthest).toBeGreaterThan(3.6);
+      expect(eggs.map(e=>e.state.health)).toEqual([4,4]);
+      const impact=p.clone();
+      mother.state.health=1;
+      fight.impact(mother,'tide',impact)();
+      expect(p.distanceTo(impact)).toBeLessThan(.001);
+    }else if(finish==='level')fight.skipLevel();
+    else{
+      const quarry=fight.secretQuarry(finish==='hound');
+      expect(quarry).toHaveLength(1);
+      quarry[0].take();
+    }
+    frame();
+    const brood:Character[]=[];
+    const body=fight.takeFallenBoss(brood)!;
+    expect(body).toBe(mother.figure);
+    expect(brood).toHaveLength(2);
+    brood.forEach((egg,i)=>{
+      expect(egg).toBe(eggs[i].figure);
+      expect(egg.group.position.distanceTo(before[i])).toBeLessThan(.001);
+      egg.dispose();
+    });
+    body.dispose();
+  }finally{fight.dispose();}
+});
+
 it.each([0,1,2])('stages the Widow in the nursery and keeps the clutch after %i losses',lost=>{
   const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(64,16/9);
   const level=LEVELS.find(l=>l.boss==='widow')!;

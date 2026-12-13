@@ -67,7 +67,7 @@ interface Actor extends Foe {
   removeAt: number;
   elder: boolean;
   /** Thrown back by a scream: slides away from the caster, slowing. */
-  knock: { dir: THREE.Vector3; speed: number } | null;
+  knock: { dir: THREE.Vector3; speed: number } | {dir: THREE.Vector3; surge: number} | null;
   stormDrop: number;
   wakeTime: number;
   wakeHeight: number;
@@ -138,6 +138,7 @@ const MELEE_EXTENSION = .4;
 const STAR_REACH = 2.2;
 const SPIKE_HALF_WIDTH = .72;
 const RUSH_CONTACT = 1.5;
+const wash = (t:number) => 4*t*t*(6-8*t+3*t*t);
 const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -234,10 +235,15 @@ export class Encounter {
   get currentLevel(): LevelDef | null { return this.level; }
   get active(): boolean { return this.mode !== 'idle' && this.mode !== 'won' && this.mode !== 'lost'; }
 
+  /** Eggs take real spell hits, but are neither quarry nor part of the wave. */
+  private isBrood(a:Actor):boolean {
+    return a.kind==='egg' && this.level?.boss==='widow' && !this.level.trial;
+  }
+
   secretQuarry(frighten:boolean, banks:THREE.Vector3[]=[], breach?:THREE.Vector3) {
     if (this.mode !== 'wave' && this.mode !== 'boss') return [];
     const places=banks.slice();
-    return this.actors.filter(a => a.state.alive && this.inView(a)).map(a => {
+    return this.actors.filter(a => a.state.alive && !this.isBrood(a) && this.inView(a)).map(a => {
       let refuge:Actor['fleeing'];
       if (frighten) {
         a.dazzled = 1.1;a.rush = null;a.blink = null;a.knock=null;
@@ -287,7 +293,7 @@ export class Encounter {
 
     for (const actor of this.actors) {
       // The passive clutch goes into the farewell exactly as the fight left it.
-      if (!actor.state.alive || (actor.kind==='egg' && this.level?.boss==='widow' && !this.level.trial)) continue;
+      if (!actor.state.alive || this.isBrood(actor)) continue;
       actor.state.hit('quake', Number.MAX_SAFE_INTEGER);
       this.release(actor);
     }
@@ -299,7 +305,7 @@ export class Encounter {
     if (!this.active) return false;
     this.pendingSpawns.length = 0;
     for (const actor of this.actors) {
-      if (!actor.state.alive) continue;
+      if (!actor.state.alive || this.isBrood(actor)) continue;
       actor.state.hit('quake', Number.MAX_SAFE_INTEGER);
       this.release(actor);
     }
@@ -1003,6 +1009,12 @@ export class Encounter {
     if (effect === 'quake') a.state.rootFor(1.2);
     if (effect === 'flare' || effect === 'quake') a.state.stunFor(effect === 'flare' ? 1.8 : 1);
     if (a.state.alive && a.kind !== 'egg') {
+      if (effect==='tide' && !a.state.snare) {
+        const dir=a.figure.group.position.clone().sub(this.camera.position).setY(0).normalize();
+        a.rush=null;
+        a.blink=null;
+        a.knock={dir,surge:0};
+      }
       if (effect === 'arrow' && power >= 0.85 && !a.boss && !shatter) this.recoil(a, 5.5 * power);
       if (effect === 'blade' && !a.state.freeze && !a.state.snare) {
         a.wakeTime = WAKE_LOFT;
@@ -1028,7 +1040,6 @@ export class Encounter {
         a.blink = null;
       }
     }
-    if (effect === 'tide') this.push(a, 4);
     if (effect === 'screech' && a.state.alive && a.kind !== 'egg') {
       a.state.interrupt();
       a.state.stunFor(a.boss ? 0.8 : 1.6);
@@ -1071,6 +1082,7 @@ export class Encounter {
   private haste(a: Actor): number { return 1 + a.bossPhase * 0.14 + a.anger * 0.5; }
 
   private release(a: Actor): void {
+    a.knock=null;
     a.figure.club?.release(this.scene,PAINTED_WORLD?soilSurface:terrainHeight);
     this.stats.released++;
     a.warning.visible = false;
@@ -1098,14 +1110,6 @@ export class Encounter {
       let slot = 0, at = this.time + 1.2;
       for (const g of court) for (let i = 0; i < g.count; i++) { this.pendingSpawns.push({ at, kind: g.kind, from: g.from ?? 'front', slot: 100 + phase * 20 + slot++ }); at += 0.4; }
     }
-  }
-
-  private push(a: Actor, metres: number): void {
-    if (a.state.snare > 0) return;
-    const p = a.figure.group.position;
-    const away = this.scratch.set(p.x - this.camera.position.x, 0, p.z - this.camera.position.z).normalize();
-    moveOnGround(p, away.x * metres, away.z * metres, this.obstacles);
-    p.y -= EYE_HEIGHT;
   }
 
   /* ─────────────────────────────── the frame ─────────────────────────────── */
@@ -1652,6 +1656,18 @@ export class Encounter {
   private updateKnock(a: Actor, dt: number): void {
     const k = a.knock!;
     const p = a.figure.group.position;
+    if ('surge' in k) {
+      // Four metres in clear water. Build pressure, then spill out more
+      // slowly. Follow the bank every frame instead of jumping over roots.
+      const next=Math.min(1,k.surge+dt/(a.boss?.65:.53));
+      const step=wash(next)-wash(k.surge);
+      moveOnGround(p,k.dir.x*step,k.dir.z*step,this.obstacles);
+      p.y-=EYE_HEIGHT;
+      a.velocity.copy(k.dir).multiplyScalar(dt>0?step/dt:0);
+      k.surge=next;
+      if(next===1)a.knock=null;
+      return;
+    }
     moveOnGround(p, k.dir.x * k.speed * dt, k.dir.z * k.speed * dt, this.obstacles);
     p.y -= EYE_HEIGHT;
     a.velocity.copy(k.dir).multiplyScalar(k.speed);
