@@ -10,7 +10,7 @@ import { GameEvents } from '../src/world/events.ts';
 import { soilSurface } from '../src/world/woodlandLayout.ts';
 import { terrainHeight } from '../src/world/spatial.ts';
 import { Character } from '../src/world/rig/Character.ts';
-import { HOLLOW_STAG } from '../src/world/characters/bosses.ts';
+import { HOLLOW_STAG, PALE_HERALD } from '../src/world/characters/bosses.ts';
 
 vi.mock('../src/ui/EnemyIndicators.ts',()=>({EnemyIndicators:class {update(){} hit(){} reset(){} dispose(){}}}));
 
@@ -32,6 +32,40 @@ describe('a story body on the combat field',()=>{
       if(i===0 || i===80)expect(camera.position.distanceTo(start)).toBeLessThan(1e-6);
     }
     shot.dispose();stage.field!.dispose();figure.dispose();fork.geometry.dispose();fork.material.dispose();
+  });
+
+  it('stumbles clear of a raised root without moving the struck pose or replacing the staff',()=>{
+    const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(61,16/9,.1,160);
+    camera.position.set(0,1.84,5);camera.lookAt(0,1,-9);camera.updateMatrixWorld(true);
+    const script=SCRIPTS['herald-fall'];
+    const figure=new Character(PALE_HERALD,.53);
+    figure.group.position.set(0,terrainHeight(0,-11),-11);
+    figure.setYaw(script.bodyYaw!);
+    const root=new THREE.Mesh(new THREE.BoxGeometry(1.3,.46,.71),new THREE.MeshBasicMaterial());
+    root.position.set(-.43,terrainHeight(0,-9.3)+.12,-9.3);
+    scene.add(root,figure.group);
+    const staff=figure.bellStaff!.staff;
+    const mark=figure.group.position.clone(),start=staff.getWorldPosition(new THREE.Vector3());
+    const base={scene,camera,mist:{emit:vi.fn()},particles:{emit:vi.fn()}} as unknown as Stage;
+    const stage=fieldStage(base,script.fallenAt!,mark,script.camera,[],[root],figure,script.bodyYaw,script.bodyScale);
+    const shot=new Shot(stage);
+    script.build(shot);
+    let last=mark.x;
+    for(let k=0;k<=60;k++){
+      shot.entrance=k/60;
+      stage.field!.begin();shot.camera_(script.camera,0);script.tick(shot,0,1/24);
+      shot.update(1/24);stage.field!.finish();
+      const now=figure.group.getWorldPosition(new THREE.Vector3());
+      if(!k){
+        expect(now.distanceTo(mark)).toBeLessThan(.001);
+        expect(staff.getWorldPosition(new THREE.Vector3()).distanceTo(start)).toBeLessThan(.001);
+      }
+      expect(Math.abs(now.x-last)).toBeLessThan(.09);
+      last=now.x;
+    }
+    expect(last).toBeGreaterThan(.8);
+    expect(last).toBeLessThan(1.35);
+    shot.dispose();stage.field!.dispose();root.geometry.dispose();root.material.dispose();
   });
 
   it('keeps the evaluated Herald, his scale, wrist, carried staff and incoming lens through the handoff',()=>{

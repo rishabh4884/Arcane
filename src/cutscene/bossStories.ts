@@ -698,6 +698,7 @@ const heraldFall: Script = {
     s.actor('herald', PALE_HERALD, 0.24, -9.25, -0.04, 0, 0.6).group.scale.setScalar(0.77);
     const figure=s.get('herald'), gear=figure.bellStaff!;
     const staff=gear.staff;
+    if(s.stage.fall)figure.group.position.copy(s.stage.fall.hit);
     // Reparent at the last evaluated grip. The combat crook is the one he plants.
     s.root.attach(staff);
     const from=staff.position.clone(), rotation=staff.quaternion.clone();
@@ -724,7 +725,11 @@ const heraldFall: Script = {
     const groundAtTrain=s.ground(.24,-9.25), groundAtHead=s.ground(.12,-6.25);
     figure.lift.rotation.x=1.46-Math.atan2(groundAtHead-groundAtTrain,3);
     const creep=smooth(2.55,3.3,t)*.08+smooth(4.5,6.6,t)*.16;
-    figure.group.position.z=-9.25+creep;
+    const hit=s.stage.fall?.hit;
+    const step=smooth(.045,.53,s.entrance);
+    figure.group.position.x=THREE.MathUtils.lerp(hit?.x??.24,.24,step);
+    if(hit)figure.group.position.y=groundAtTrain;
+    figure.group.position.z=THREE.MathUtils.lerp(hit?.z??-9.25,-9.25,step)+creep;
     s.act('herald', 'idle');
     s.look('herald',s.at(-.50,-6,.56));
     s.actors.get('herald')!.input.extra = (a) => {
@@ -734,6 +739,9 @@ const heraldFall: Script = {
         a.rig.rot('digit'+i+'R',.62-close*1.23-.39*snag).rot('tip'+i+'R',.34-close*.86-.48*snag)
           .rot('digit'+i+'L',.18+.12*rise);
       }
+      const lean=((hit?.x??.24)-.24)*Math.sin(step*Math.PI);
+      a.rig.rot('hips',0,0,-.21*lean).rot('spine',0,0,.13*lean)
+        .rot('tail1',0,0,-.16*lean).rot('tail2',0,0,-.1*lean);
       a.rig.rot('thumbR',-.44*grab-.18*brush,.46*grab+.16*brush)
       .rot('hips',-.18*rise,0,.06*miss).rot('tail1',.20*rise).rot('tail2',.10*rise+.12*bump(9.2,10.7,t))
       .rot('spine', -.85*rise-.26*miss,-.30*grab,.25*rise)

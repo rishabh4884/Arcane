@@ -12,6 +12,7 @@ export class FallenPerformance {
   readonly lens:number;
   private readonly pose;
   readonly height:number;
+  readonly hit:THREE.Vector3;
   floor=0;
   private readonly position;
   private readonly tilt;
@@ -26,7 +27,8 @@ export class FallenPerformance {
     this.eye.copy(camera.position).applyMatrix4(inverse);
     this.look.setFromRotationMatrix(new THREE.Matrix4().extractRotation(frame)).invert().multiply(camera.quaternion);
     this.lens=camera.fov;
-    this.height=figure.group.position.clone().applyMatrix4(inverse).y;
+    this.hit=figure.group.position.clone().applyMatrix4(inverse);
+    this.height=this.hit.y;
     this.position=figure.lift.position.clone();
     this.tilt=figure.lift.quaternion.clone();
     this.pose=Object.values(figure.bones).map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}));

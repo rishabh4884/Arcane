@@ -3,8 +3,49 @@ import type { Character } from '../world/rig/Character.ts';
 import { FallenPerformance } from './FallenPerformance.ts';
 import { terrainHeight, intersectTerrain, intersectObstacle, type Obstacle } from '../world/spatial.ts';
 import type { CameraKey } from './Cutscene.ts';
-import { sceneryDistance, nearbyScenery } from './scenerySightline.ts';
+import { sceneryDistance, nearbyScenery, type SolidInstance } from './scenerySightline.ts';
 import type { Stage } from '../world/World.ts';
+
+/** The Herald takes a last supporting step only when his train, elbow or
+ * staff would fall through a root. The approach collider stops at the bole.
+ * Probe the actual wood out to the tip of his cap, with a separate point
+ * for the ferrule. Stay on his original heading throughout the stagger. */
+function roomToFall(mark:THREE.Vector3,yaw:number,scale:number,solids:readonly SolidInstance[]){
+  const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+  const forward=new THREE.Vector3(-right.z,0,right.x);
+  const ray=new THREE.Ray(),site=new THREE.Vector3();
+  const result=mark.clone();
+  let least=Infinity;
+  for(const step of [0,.33,-.33,.67,-.67,1,-1,1.34,-1.34]){
+    site.copy(mark).addScaledVector(right,step);
+    const floor=terrainHeight(site.x,site.z);
+    if(Math.abs(floor-mark.y)>.48)continue;
+    if(step){
+      ray.origin.copy(mark);ray.origin.y+=1.12;
+      ray.direction.copy(right).multiplyScalar(Math.sign(step));
+      if(sceneryDistance(ray,solids,Math.abs(step)+.45)<Math.abs(step)+.45)continue;
+    }
+    // Even a low root beneath the edge of the skirt cuts through it.
+    // Prefer the shortest *clear* step. When boxed in, minimise penetration.
+    let score=Math.abs(step)+.35*Math.abs(floor-mark.y);
+    ray.direction.set(0,-1,0);
+    const probe=(across:number,along:number,height:number)=>{
+      const p=ray.origin.copy(site).addScaledVector(right,across*scale).addScaledVector(forward,along*scale);
+      p.y=terrainHeight(p.x,p.z)+height;
+      const depth=height-.085-sceneryDistance(ray,solids,height);
+      return depth>0 ? 2+Math.min(depth,.65)*5 : 0;
+    };
+    for(let i=0;i<=10 && score<least;i++){
+      const along=i*.34;
+      const width=i<7 ? .64 : .37;
+      for(const x of [-width,-width*.5,0,width*.5,width])score+=probe(x,along,1.45)*(x===0?4:1);
+    }
+    score+=3*probe(-1.38,3.25,2.65);
+    if(score<least){least=score;result.copy(site);result.y=floor;}
+    if(least===0)break;
+  }
+  return result;
+}
 
 /** Author shots in metres around the fallen creature, then render them in the live forest. */
 export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THREE.Vector3, shots:readonly CameraKey[], obstacles:readonly Obstacle[], landmarks:THREE.Object3D[],figure?:Character,bodyYaw=0,bodyScale=1):Stage {
@@ -24,7 +65,7 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
   const samples: Array<{ eye: THREE.Vector3; look: THREE.Vector3 }> = [];
   shots.forEach((key, i) => {
     const next = shots[i+1] ?? key;
-    const segments = i+1 === shots.length ? 1 : Math.max(2, Math.ceil(Math.max(
+    const segments = i+1 === shots.length || next.ease==='cut' ? 1 : Math.max(2, Math.ceil(Math.max(
       Math.hypot(...key.p.map((v,j) => v-next.p[j])),
       Math.hypot(...key.l.map((v,j) => v-next.l[j]))) / 2));
     for (let j=0; j<segments; j++) samples.push({
@@ -35,6 +76,7 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
   const ray = new THREE.Ray();
   const up = new THREE.Vector3(0,1,0), direction = new THREE.Vector3(), side = new THREE.Vector3();
   const anchor = new THREE.Vector3(focus[0],focusY,focus[1]), destination = new THREE.Vector3(fallen.x,ground,fallen.z);
+  if(figure?.kind==='herald' && solids.length)destination.copy(roomToFall(destination,facing,scale,solids));
   let yaw=facing, orbit=0, best=Infinity;
   // On a live handoff only the lens may move around the action. Turning the
   // stage itself would change the direction in which the struck body falls.
@@ -98,7 +140,7 @@ export function fieldStage(base:Stage,focus:readonly [number,number],fallen:THRE
   }
   const rotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);
   const origin=new THREE.Vector3(focus[0],terrainHeight(...focus),focus[1]).multiplyScalar(scale).applyQuaternion(rotation);
-  origin.negate().add(new THREE.Vector3(fallen.x,terrainHeight(fallen.x,fallen.z),fallen.z));
+  origin.negate().add(destination);
   const frame=new THREE.Matrix4().compose(origin,rotation,new THREE.Vector3(scale,scale,scale));
   const worldToStage=frame.clone().invert();
   const place=(p:THREE.Vector3)=>p.clone().applyMatrix4(frame);
