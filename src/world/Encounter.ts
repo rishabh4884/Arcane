@@ -45,6 +45,7 @@ export interface Foe {
 }
 
 interface Actor extends Foe {
+  firstLight?: 'scout' | 'runner';
   velocity: THREE.Vector3;
   phase: number;
   strafe: number;
@@ -139,6 +140,24 @@ const SPIKE_HALF_WIDTH = .72;
 const RUSH_CONTACT = 1.5;
 const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** Lateral marks in metres at First Light. The scout cuts across the left
+ * bank below the middle oak. His companion slips between the boles, ducks
+ * inside the near root and turns out on the right. Follow distance, so a
+ * hit or snare can interrupt either route. */
+function firstLightBearing(role: NonNullable<Actor['firstLight']>, distance: number, camera: THREE.PerspectiveCamera): number {
+  const ease = THREE.MathUtils.smoothstep;
+  const bank = role === 'scout'
+    ? -1 - .91 * ease(distance, 1.9, 4.3) - 2.63 * ease(distance, 6, 13.5) - 1.84 * ease(distance, 13.5, 19)
+    : .9 - .51 * ease(distance, 1.9, 3.75) - .89 * ease(distance, 4.1, 5.55) + 2.38 * ease(distance, 5.7, 10.4)
+      + 2.66 * ease(distance, 12.5, 20.1) + .22 * ease(distance, 20, 23);
+  // Leave room for the head to swing left during the rake, even in a
+  // narrow view. At greater range the full width of the bank is usable.
+  const width = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  const room = role === 'scout' ? .83 - .54 * (1 - ease(distance, 2.1, 4.6)) * (1 - ease(camera.aspect, .55, 1.2)) : .91;
+  const limit = Math.min(.45, Math.sin(Math.atan(width * room)));
+  return Math.asin(THREE.MathUtils.clamp(bank / Math.max(2.1, distance), -limit, limit));
+}
 const COLORS: Record<ProjectileStyle, string> = {
   ember: '#ffb066', bile: '#91b9a4', venom: '#c097aa', boulder: '#7c766a', lantern: '#ffc36a', moth: '#c9a8ff', pale: '#cfe6ff', cold: '#8fdcff', star: '#b59cff', wisp: '#9ff0d4',
 };
@@ -560,7 +579,16 @@ export class Encounter {
     const scaling = kind === 'egg' ? { health: 1, damage: 1, speed: 1 } : elder ? { health: base.health * 1.9, damage: base.damage * 1.3, speed: base.speed * 1.05 } : base;
     const figure = new Character(DESIGNS[kind], Math.random());
     if (elder) { figure.group.scale.setScalar(1.18); figure.overrides.eyes = 2.4; }
-    let position = at?.clone() ?? this.spawnPoint(from, slot, spec.radius, boss);
+    const firstLight = level?.id === 1 && !level.trial && this.waveIndex === 0 && kind === 'goblin' && !at && slot < 2
+      ? (slot === 0 ? 'scout' : 'runner') : undefined;
+    let position: THREE.Vector3;
+    if (firstLight) {
+      const reach = firstLight === 'scout' ? 21.85 : 22.7;
+      const yaw = this.heading + firstLightBearing(firstLight, reach, this.camera);
+      const eye = this.camera.position;
+      position = new THREE.Vector3(eye.x + reach * Math.sin(yaw), 0, eye.z - reach * Math.cos(yaw));
+      position.y = terrainHeight(position.x, position.z);
+    } else position = at?.clone() ?? this.spawnPoint(from, slot, spec.radius, boss);
     if (kind === 'herald' && boss && !level?.trial) position.set(-0.66, 0, -10).applyMatrix4(this.placement);
     if(this.sight && !at && !level?.trial && !(boss && (kind==='herald' || kind==='widow'))){
       position=this.sight.arrival(position,this.heading,spec.height*figure.group.scale.y,spec.radius,spec.hover??0,boss,this.actors);
@@ -574,7 +602,7 @@ export class Encounter {
     this.group.add(warning);
     const actor: Actor = {
       id: this.nextId++, kind, spec, figure, state: new CreatureState(kind, scaling, this.nextId * 7919 + this.generation), boss: spec.rank !== 'normal',
-      velocity: new THREE.Vector3(), phase: Math.random() * 10, strafe: Math.random() < 0.5 ? -1 : 1, strafeTimer: 1 + Math.random() * 2,
+      firstLight, velocity: new THREE.Vector3(), phase: Math.random() * 10, strafe: Math.random() < 0.5 ? -1 : 1, strafeTimer: 1 + Math.random() * 2,
       coverCheck:0,inClear:true,lastPose: 'idle', warning, rush: null, altitude: spec.hover ?? 0, bossPhase: 0, haste: 1, blink: null, removeAt: -1,
       elder, knock: null, anger: 0, stormDrop: 0, wakeTime: 0, wakeHeight: 0, dazzled: 0,
     };
@@ -712,6 +740,16 @@ export class Encounter {
     const top = a.kind === 'hollow' ? this.skullY(a) + 1.2 * a.figure.group.scale.y : base + h;
     this.hitBox.max.set(p.x + a.spec.radius + padding, top + padding, p.z + a.spec.radius + padding);
     const hit = ray.intersectBox(this.hitBox, point);
+    if (hit && a.firstLight) {
+      // The two padded boxes overlap on narrow screens. Give a direct aim
+      // at a visible head or chest priority over empty space in the other
+      // box. A shot meeting both bodies still hits the nearer creature.
+      const partner = this.actors.find(b => b !== a && b.firstLight && b.inClear && b.state.alive && b.figure.fade < .6);
+      if (partner) {
+        const coreDistance = (b: Actor) => ray.distanceSqToSegment(this.centre(b, this.scratch2), b.figure.bones.head.getWorldPosition(this.skull));
+        if (coreDistance(a) > .28 ** 2 && coreDistance(partner) < .2 ** 2) return null;
+      }
+    }
     return hit ? hit.distanceTo(ray.origin) : null;
   }
 
@@ -1223,7 +1261,11 @@ export class Encounter {
       // At a distance, a creature faces where it is going, so its flanking and side-stepping read
       // as movement across the wood; close in, it squares up to the caster and steps sideways.
       const engage = a.boss || spec.role === 'ranged' ? 99 : spec.role === 'flyer' ? 6 : 9;
-      if (speed > 0.2 && distance > engage) faceYaw = Math.atan2(a.velocity.x, a.velocity.z);
+      if (speed > 0.2 && a.firstLight) {
+        // Turn through the run, then square up to the caster as the claw rises.
+        const run = THREE.MathUtils.smoothstep(distance, 2.3, 8.5);
+        faceYaw = Math.atan2(THREE.MathUtils.lerp(dx, a.velocity.x / speed, run), THREE.MathUtils.lerp(dz, a.velocity.z / speed, run));
+      } else if (speed > 0.2 && distance > engage) faceYaw = Math.atan2(a.velocity.x, a.velocity.z);
     } else if (!a.state.alive) faceYaw = null;
     if (a.state.pose === 'recover' && a.rush) a.rush = null;
     // Fliers rise and fall; a dive brings them down to the caster.
@@ -1352,6 +1394,19 @@ export class Encounter {
     const sideX = -dz, sideZ = dx;
     switch (spec.role) {
       case 'melee':
+        if (a.firstLight) {
+          // Aim one stride ahead. Leave collision, visibility and the
+          // decision to strike to the normal encounter.
+          const ahead = Math.max(0, distance - .65);
+          const turn = Math.atan2(-dx, dz) - this.heading - firstLightBearing(a.firstLight, ahead, this.camera);
+          lateral = THREE.MathUtils.clamp(ahead * Math.sin(turn) / (distance - ahead * Math.cos(turn)), -.85, .85);
+          if (a.firstLight === 'runner') {
+            // Check the stride at the root's lip before the final rush.
+            forward -= .54 * THREE.MathUtils.smoothstep(distance, 2.2, 3) * (1 - THREE.MathUtils.smoothstep(distance, 3.6, 4.6));
+            lateral *= forward;
+          }
+          break;
+        }
         lateral = distance < 16 && distance > spec.range + 0.6 ? a.strafe * (a.kind === 'goblin' ? 0.85 : 0.35) : Math.sin(this.time * 0.6 + a.phase) * 0.25;
         break;
       case 'swarm':
@@ -1392,6 +1447,9 @@ export class Encounter {
         const before = right - left;
         for (const other of this.actors) {
           if (other === a || !other.state.alive || other.state.pose === 'walk' || other.altitude > spec.height) continue;
+          // These two already have separate attack marks. Avoiding the whole
+          // angular span here sends the runner straight into the oak.
+          if (a.firstLight && other.firstLight) continue;
           const q = other.figure.group.position;
           const x = q.x - this.camera.position.x, z = q.z - this.camera.position.z;
           const reach = Math.hypot(x, z);
@@ -1436,7 +1494,11 @@ export class Encounter {
       vx /= route; vz /= route;
     }
     for (const o of this.obstacles) {
-      const ox = p.x - o.x, oz = p.z - o.z, d = Math.hypot(ox, oz), safe = o.radius + spec.radius + 1.6;
+      // The turn by the oak fits one runner. Its usual wide steering margin
+      // would push him back against his partner's shoulder. Keep the full
+      // collision footprint and the regular detour around fallen objects.
+      const margin = a.firstLight && !o.detour ? .42 : 1.6;
+      const ox = p.x - o.x, oz = p.z - o.z, d = Math.hypot(ox, oz), safe = o.radius + spec.radius + margin;
       if(o.detour && d>.01 && d<safe+3.2){
         // On the far face, steering straight at the caster can balance the
         // radial repulsion forever. Walk the nearer flank to its tangent.
@@ -1462,7 +1524,8 @@ export class Encounter {
     }
     for (const other of this.actors) {
       if (other === a || !other.state.alive) continue;
-      const q = other.figure.group.position, ox = p.x - q.x, oz = p.z - q.z, d = Math.hypot(ox, oz), safe = spec.radius + other.spec.radius + 0.7;
+      const shoulder = a.firstLight && other.firstLight ? .7 * THREE.MathUtils.smoothstep(this.camera.aspect, .56, 1.2) : .7;
+      const q = other.figure.group.position, ox = p.x - q.x, oz = p.z - q.z, d = Math.hypot(ox, oz), safe = spec.radius + other.spec.radius + shoulder;
       if (d < safe && d > 0.01) { vx += ox / d * (safe - d) * 1.5; vz += oz / d * (safe - d) * 1.5; }
     }
     // Never walk into the caster.
