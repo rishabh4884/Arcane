@@ -6,6 +6,7 @@ import { heraldStar } from '../world/render/HeraldStars.ts';
 import { heraldSeatHeight, sitOnAlder } from '../world/characters/heraldSeat.ts';
 import { firstShadeFrame, firstShadePoint } from '../world/heartwood.ts';
 import {patchedShelter} from '../world/goblinCamp.ts';
+import { nurseryBed } from '../world/nurseryBed.ts';
 import type { Character } from '../world/rig/Character.ts';
 import * as THREE from 'three';
 import { FENWYRM, GORRIK, GRAEL, HOLLOW_STAG, PALE_HERALD, UNLIT_KING, WIDOW, EGG } from '../world/characters/bosses.ts';
@@ -46,13 +47,52 @@ function foldWidow(s:Shot, time:number) {
       const give=smooth(.19+.05*k,.82+.03*k,u);
       const fan=(2.5-k)*1.22;
       const out=3.16+((k===1||k===4) ? .32 : 0)+(.56+(side==='L' ? .38 : 0))*give+.13*settle;
-      const x=sign*out, z=-9.44+fan*(.72+.28*give)+.14*sign;
+      const x=sign*out;
+      let z=-9.44+fan*(.72+.28*give)+.14*sign;
+      // A surge can leave her beside the clutch. Fold around a shell,
+      // leaving space for both the claw and the sloping lower leg.
+      for(const key of ['brood-0','brood-1']){
+        const shell=s.actors.get(key)?.figure.group.position;
+        if(!shell || Math.abs(x-shell.x)>.96)continue;
+        const gap=Math.sqrt(.96**2-(x-shell.x)**2);
+        if(Math.abs(z-shell.z)<gap)z=shell.z+gap*(k===1?1:k===4?-1:Math.sign(z-shell.z)||1);
+      }
       const goal=s.at(x,z,.005);
       const pole=s.at(sign*1.75,z+.26*fan,3.3);
       placeLimb(bones['leg'+id],bones['knee'+id],bones['foot'+id],goal,pole,
         smooth(.01,.28,u),new THREE.Vector3(sign*.06,-.05,.08));
     }
   }
+}
+
+// The two taps must come from the shells the player actually left on
+// the bank, even if the last blow landed across the clearing.
+const hollows=new WeakMap<Shot,THREE.Vector3[]>();
+function answeringShell(s:Shot,index:number) {
+  const shells=[s.actors.get('brood-0'),s.actors.get('brood-1')];
+  const seats=hollows.get(s);
+  if(seats?.length!==2)return shells[index];
+  return shells.find(egg=>egg && egg.figure.group.position.distanceToSquared(seats[index])<
+    egg.figure.group.position.distanceToSquared(seats[1-index]));
+}
+function listenAtNest(s:Shot,t:number){
+  const seats=hollows.get(s);
+  if(!seats?.length || t<.98 || t>=3.94)return;
+  const mid=seats[0].clone().lerp(seats.at(-1)!,.5);
+  const across=seats.length>1 ? seats[1].clone().sub(seats[0]).setY(0).normalize() : new THREE.Vector3(1,0,0);
+  const normal=new THREE.Vector3(-across.z,0,across.x);
+  const drift=smooth(.98,3.94,t);
+  const camera=s.camera;
+  // Come down through the window between two legs. Keep the sightline
+  // on the trail side of the silk uprights regardless of her final yaw.
+  const span=seats[0].distanceTo(seats.at(-1)!);
+  const distance=Math.max(3.08,(span+1.89)/(.74*camera.aspect));
+  camera.position.copy(mid).addScaledVector(normal,distance*(.25+.067*drift))
+    .addScaledVector(across,-.065+.15*drift);
+  camera.position.y+=distance*(1.11-.072*drift);
+  camera.fov=43;
+  camera.lookAt(mid.addScaledVector(across,.085*drift-.05).setY(mid.y+.41));
+  camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
 }
 
 const widowGift: Script = {
@@ -71,8 +111,8 @@ const widowGift: Script = {
     { at: 10.2, until: 15.9, speaker: 'The Lantern Widow', kind: 'whisper', text: 'I swallowed every cry so I wouldn’t wake them. It hurts. Here. You can let it out.' },
   ],
   sounds:[
-    {at:1.28,kind:'shell-tap',when:s=>s.actors.has('brood-0')},
-    {at:2.02,kind:'shell-tap',when:s=>s.actors.has('brood-1')},
+    {at:1.28,kind:'shell-tap',when:s=>!!answeringShell(s,0)},
+    {at:2.02,kind:'shell-answer',when:s=>!!answeringShell(s,1)},
     {at:11.5,kind:'widow-cry'},
     {at:14.61,kind:'widow-pulse'},{at:15.51,kind:'widow-pulse'},
   ],
@@ -82,9 +122,12 @@ const widowGift: Script = {
     const brood=s.stage.fall?.brood;
     if(brood)brood.forEach((egg,i)=>s.adopt('brood-'+i,egg));
     else {
-      s.actor('brood-0', EGG, -1.8, -8, 0, 0, 0.4);
-      s.actor('brood-1', EGG, -2.8, -8.4, 0, 0, 0.8);
+      s.actor('brood-0', EGG, -3.62, -7.95, 0, 0, 0.4);
+      s.actor('brood-1', EGG, -2.1, -8.72, 0, 0, 0.8);
+      s.add(nurseryBed([[-3.62,-7.95],[-2.1,-8.72]],(x,z)=>s.ground(x,z)));
     }
+    const hollowsInScene=[s.landmark('Silk hollow 0'),s.landmark('Silk hollow 1')].filter((p):p is THREE.Vector3=>!!p);
+    hollows.set(s,hollowsInScene.length?hollowsInScene:(brood??[]).map(f=>f.group.position.clone()));
     stageHands(s);
     const drops = Array.from({ length: 13 }, (_, i) => {
       const bead = new THREE.Mesh(new THREE.SphereGeometry(0.013 + (i % 3) * 0.004, 12, 8),
@@ -98,16 +141,20 @@ const widowGift: Script = {
     widowDrops.set(s, drops);
   },
   tick(s, t) {
+    listenAtNest(s,t);
     s.act('widow', 'dead', 0.46 + 0.45 * smooth(0, 4, t));
     const widow=s.get('widow');
     widow.overrides.dissolve = 0.08*smooth(.3,1,s.entrance) + 0.12 * smooth(14, 18, t);
     const nest=s.actors.get('brood-0')?.figure.group.position;
-    const shell=s.actors.get(t<1.7?'brood-0':'brood-1');
+    const shell=answeringShell(s,t<1.7?0:1);
     if(shell){
-      const answer=bump(1.18,1.57,t)+bump(1.92,2.31,t);
-      shell.input.extra=({rig})=>rig.rot('shell',0,0,.045*answer);
+      const lag=t-(t<1.7?1.28:2.02);
+      const answer=smooth(-.09,.04,lag)*(1-smooth(.04,.39,lag));
+      shell.input.extra=({rig})=>rig.rot('shell',0,0,.086*answer*Math.cos(lag*15));
+      shell.figure.u.uFlashColor.value.set('#ffb560');
+      shell.figure.overrides.flash=.18*answer;
       s.stage.illuminate(1,shell.figure.group.position.clone().add(new THREE.Vector3(0,.78,0)),new THREE.Color('#ffbe78'),
-        .83*answer,2.4);
+        1.12*answer,1.55);
     }
     if(nest)s.look('widow',nest.clone().add(new THREE.Vector3(0,.8,0)).lerp(s.camera.position,smooth(5.8,9.1,t)));
     const lookToBrood = bump(1.4, 8.6, t), surrender = smooth(10.2, 14.8, t);
@@ -817,6 +864,7 @@ const widowMemory: Script = {
   build(s) {
     s.actor('widow', WIDOW, 1.6, -8.7, -0.51, 0, 0.5);
     s.actor('egg', EGG, 0, -7.35, 0, 0, 0.4);
+    s.add(nurseryBed([[0,-7.35]],(x,z)=>s.ground(x,z)));
     lumens.set(s, [s.lumen('#f7c487', 0.5)]);
   },
   tick(s, t) {

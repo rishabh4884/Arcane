@@ -534,9 +534,10 @@ export class AudioEngine {
 
   storySound(kind: import('../cutscene/Cutscene.ts').StorySound): void {
     if (!this.ctx) return;
-    if(kind==='shell-tap'){
-      this.noise({filter:'bandpass',freq:1730,freqEnd:1120,decay:.031,q:1.4,gain:.12,pan:-.28});
-      this.tone({type:'triangle',freq:657,freqEnd:467,decay:.095,gain:.076,pan:-.28,reverb:.14});
+    if(kind==='shell-tap'||kind==='shell-answer'){
+      const answer=kind==='shell-answer',pan=answer?.36:-.36;
+      this.noise({filter:'bandpass',freq:1730,freqEnd:1120,decay:.031,q:1.4,gain:.12,pan});
+      this.tone({type:'triangle',freq:answer?781:657,freqEnd:answer?557:467,decay:.095,gain:.076,pan,reverb:.14});
       return;
     }
     if(kind==='widow-cry'){

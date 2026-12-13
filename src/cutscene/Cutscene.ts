@@ -24,7 +24,7 @@ export type V3 = readonly [number, number, number];
 export interface Line { at: number; until: number; text: string; alternate?: (shot:Shot)=>string|undefined; speaker?: string; kind?: 'whisper' | 'voice' | 'caption' }
 export type StorySound = 'vision' | 'bell' | 'cord' | 'strain' | 'speech' | 'laughter' | 'bone-creak' | 'wingbeat'
   | 'grael-bloom' | 'grael-gift' | 'unbinding' | 'first-bird' | 'bloomkin'
-  | 'shell-tap' | 'widow-cry' | 'widow-pulse' | 'overtone';
+  | 'shell-tap' | 'shell-answer' | 'widow-cry' | 'widow-pulse' | 'overtone';
 export interface CameraKey { t: number; p: V3; l: V3; fov?: number; ease?: 'inOut' | 'linear' | 'out' | 'in' | 'cut' }
 export interface Script {
   id: string;

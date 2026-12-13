@@ -7,6 +7,8 @@ import {Shot} from '../src/cutscene/Cutscene.ts';
 import {SCRIPTS} from '../src/cutscene/scripts.ts';
 import {fieldStage} from '../src/cutscene/fieldStage.ts';
 import {terrainHeight} from '../src/world/spatial.ts';
+import {nurseryBed} from '../src/world/nurseryBed.ts';
+import {disposeGroup} from '../src/world/vfx.ts';
 import type {Character} from '../src/world/rig/Character.ts';
 import type {Stage} from '../src/world/World.ts';
 
@@ -101,16 +103,27 @@ it.each([0,1,2])('stages the Widow in the nursery and keeps the clutch after %i 
   const body=fight.takeFallenBoss(brood)!;
   expect(brood).toHaveLength(2-lost);
   const script=SCRIPTS['widow-gift'];
-  const stage=fieldStage({scene,camera,illuminate:vi.fn()} as unknown as Stage,script.fallenAt!,body.group.position.clone(),script.camera,[],[],body);
+  const bed=nurseryBed(before.map(p=>[p.x,p.z] as const),terrainHeight);
+  scene.add(bed);
+  const stage=fieldStage({scene,camera,illuminate:vi.fn()} as unknown as Stage,script.fallenAt!,body.group.position.clone(),script.camera,[],[bed],body);
   stage.fall!.carryBrood(brood);
   fight.stop();
   const shot=new Shot(stage);
   script.build(shot);
+  const taps=script.sounds!.filter(c=>c.kind.startsWith('shell-') && c.when!(shot));
+  expect(taps.map(c=>c.kind)).toEqual(['shell-tap','shell-answer'].slice(lost));
   expect(!!script.lines[0].alternate!(shot)).toBe(lost>0);
   for(let i=0;i<165;i++){
     const t=shot.t=Math.max(0,i/30-stage.fall!.duration);
     shot.entrance=Math.min(1,i/30/stage.fall!.duration);
     stage.field!.begin();shot.camera_(script.camera,t);script.tick(shot,t,1/30);shot.update(1/30);stage.field!.finish();
+    if(t>=1 && t<3.9)before.forEach((p,k)=>{
+      const mark=sample.copy(p).add(new THREE.Vector3(0,.55,0)).project(camera);
+      expect(Math.abs(mark.x)).toBeLessThan(.77);
+      expect(Math.abs(mark.y)).toBeLessThan(.53);
+      expect(Math.sign(mark.x)).toBe(k?1:-1);
+      if(k>=lost && Math.abs(t-(k?2.04:1.3))<.022)expect(eggs[k].figure.u.uFlash.value).toBeGreaterThan(.1);
+    });
     if(i%10)continue;
     brood.forEach((egg,k)=>{
       expect(shot.get('brood-'+k)).toBe(eggs[lost+k].figure);
@@ -122,5 +135,5 @@ it.each([0,1,2])('stages the Widow in the nursery and keeps the clutch after %i 
       expect(Math.abs(toe.y-terrainHeight(toe.x,toe.z))).toBeLessThan(.035);
     }
   }
-  shot.dispose();stage.field!.dispose();fight.dispose();
+  shot.dispose();stage.field!.dispose();fight.dispose();disposeGroup(bed);
 });

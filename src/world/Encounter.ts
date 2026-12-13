@@ -7,6 +7,7 @@ import { actBossDialogue, BOSS_DIALOGUE } from '../game/bossDialogue.ts';
 import { plantHand } from '../cutscene/reach.ts';
 import type { ArrivalSightline } from './arrivalSightline.ts';
 import { soilSurface } from './woodlandLayout.ts';
+import { clutchSeats } from './nurseryBed.ts';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { heraldSeatHeight, sitOnAlder } from './characters/heraldSeat.ts';
@@ -479,8 +480,8 @@ export class Encounter {
     if (!this.boss) this.pendingSpawns.push({ at: this.time + (level.bossVision ? 0 : level.kind === 'final' ? 0.6 : 2.4), kind: level.boss!, from: 'front', slot: 0, boss: true });
     // The two surviving eggs sit sheltered under opposite sides of the old root.
     if (level.boss === 'widow' && !level.trial) {
-      for (const [i, x] of [-3.65, -2.15].entries()) {
-        const at = new THREE.Vector3(x, 0, -7.8 - i * 0.8).applyMatrix4(this.placement);
+      for (const [i, [x,z]] of clutchSeats.entries()) {
+        const at = new THREE.Vector3(x, 0, z).applyMatrix4(this.placement);
         moveOnGround(at, 0, 0, this.obstacles);
         at.y -= EYE_HEIGHT;
         this.spawn('egg', 'front', 900 + i, false, at);

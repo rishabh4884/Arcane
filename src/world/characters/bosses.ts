@@ -775,6 +775,17 @@ export const GRAEL: Design = {
 const LEGS = [1, 2, 3, 4];
 const CHITIN = '#211c26', CHITIN_LIGHT = '#4a4058';
 
+// Keep the forward pair in front of the second pair all the way to
+// the ground. Both the plating and its hinges follow this fan.
+function widowLeg(k:number):{hip:V3;knee:V3;foot:V3;hook:V3} {
+  const z=.55-k*.38, fan=2.5-k;
+  const spread=k===1?1.47:k===4?1.36:k===2?1.28:1.19;
+  const hip:V3=[.35,1.95,z];
+  const knee:V3=[.35+spread,3.05-.11*(k-1),z+fan*.43];
+  const foot:V3=[.35+spread*1.9,.05,z+fan*.92];
+  return {hip,knee,foot,hook:[foot[0]+.06,0,foot[2]+.08]};
+}
+
 export const WIDOW: Design = {
   kind: 'widow', name: 'The Widow', height: 4.6, radius: 1.9, turnRate: 2.6, stride: 2.2, pace: 1.7,
   eye: '#ff5a4a', eyeAngry: '#ff1f2e', edge: '#e2b9a4', mist: 0.5,
@@ -796,10 +807,10 @@ export const WIDOW: Design = {
       .pairBone('palpL', 'chest', [0.16, 3.0, 0.75], [0.3, 2.55, 1.15])
       .bone('spin', 'abd', [0, 1.7, -2.35], [0, 1.55, -2.5]);
     for (const k of LEGS) {
-      const z = 0.55 - k * 0.38, spread = 1.15 + (k === 1 || k === 4 ? 0.35 : 0);
-      b.pairBone(`leg${k}L`, 'hips', [0.35, 1.95, z])
-        .pairBone(`knee${k}L`, `leg${k}L`, [0.35 + spread, 3.0, z + (k - 2.5) * 0.25])
-        .pairBone(`foot${k}L`, `knee${k}L`, [0.35 + spread * 1.9, 0.05, z + (k - 2.5) * 0.65], [0.35 + spread * 2.0, -0.05, z + (k - 2.5) * 0.7]);
+      const {hip,knee,foot,hook}=widowLeg(k);
+      b.pairBone(`leg${k}L`, 'hips', hip)
+        .pairBone(`knee${k}L`, `leg${k}L`, knee)
+        .pairBone(`foot${k}L`, `knee${k}L`, foot, hook);
     }
     // A swollen, bristled abdomen, the mourning gown long since grown into her. A blood hourglass
     // shows beneath, and spinnerets trail silk at the back.
@@ -863,18 +874,21 @@ export const WIDOW: Design = {
     // Eight legs in plated segments: a swollen femur, a knuckled knee, a thin tibia and tarsus
     // ending in a hooked claw. Bristles rake backwards along each one.
     for (const k of LEGS) {
-      const z = 0.55 - k * 0.38, spread = 1.15 + (k === 1 || k === 4 ? 0.35 : 0);
-      const hip: V3 = [0.35, 1.95, z], knee: V3 = [0.35 + spread, 3.0, z + (k - 2.5) * 0.25], foot: V3 = [0.35 + spread * 1.9, 0.05, z + (k - 2.5) * 0.65];
+      const {hip,knee,foot,hook}=widowLeg(k);
       const at = (from: V3, to: V3, t: number): V3 => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t];
       const ankle = at(knee, foot, 0.72);
       b.pair(tube([hip, at(hip, knee, 0.3), at(hip, knee, 0.75), knee], [0.1, 0.13, 0.1, 0.07], { radial: 9, segments: 18 }),
         { color: CHITIN, shade: CHITIN_LIGHT, surface: 'chitin', bones: [`leg${k}L`, `knee${k}L`], falloff: 6 });
-      b.pair(tube([knee, at(knee, foot, 0.35), ankle], [0.07, 0.06, 0.04], { radial: 8, segments: 16 }),
-        { color: CHITIN, shade: CHITIN_LIGHT, surface: 'chitin', bones: [`knee${k}L`, `foot${k}L`], falloff: 6 });
-      b.pair(tube([ankle, at(ankle, foot, 0.6), foot, [foot[0] + 0.06, 0.0, foot[2] + 0.08]], [0.038, 0.028, 0.014, 0.002], { radial: 6 }),
+      // The spur used to swing about the very tip of the foot, tearing
+      // away from the shin. Keep the whole shaft on one bone to the claw.
+      b.pair(tube([knee,at(knee,foot,.34),ankle,at(ankle,foot,.63),foot],
+        [.082,.069,.048,.032,.018],{radial:8,segments:20}),
+        {color:CHITIN,shade:CHITIN_LIGHT,surface:'chitin',bones:[`knee${k}L`]});
+      b.pair(tube([foot,[foot[0]+.047,.033,foot[2]+.04],hook],[.019,.014,.002],{radial:5,segments:5}),
         { color: '#16121b', shade: CHITIN_LIGHT, surface: 'chitin', bones: [`foot${k}L`] });
       b.pair(ellipsoid([knee[0], knee[1] + 0.02, knee[2]], [0.11, 0.1, 0.1]), { color: CHITIN_LIGHT, shade: CHITIN, surface: 'chitin', bones: [`knee${k}L`] });
-      b.pair(ellipsoid(ankle, [0.055, 0.06, 0.055]), { color: CHITIN_LIGHT, surface: 'chitin', bones: [`foot${k}L`] });
+      b.pair(tube([at(knee,foot,.67),ankle,at(knee,foot,.744),at(knee,foot,.77)],[.046,.074,.062,.034],{radial:6,segments:6}),
+        {color:CHITIN_LIGHT,shade:CHITIN,surface:'chitin',bones:[`knee${k}L`]});
       for (const [from, to, bone] of [[hip, knee, `leg${k}L`], [knee, ankle, `knee${k}L`]] as const) {
         for (const t of [0.22, 0.4, 0.58, 0.76]) {
           const [x, y, zz] = at(from, to, t);
@@ -1193,13 +1207,20 @@ export const EGG: Design = {
       const y=Math.sin(latitude), r=Math.cos(latitude)*(1-.2*y);
       return [.427*r*Math.cos(azimuth),.55+.553*y,.398*r*Math.sin(azimuth)];
     };
-    for(let k=0;k<7;k++){
+    for(let k=0;k<6;k++){
       const turn=k*2.4, seam:V3[]=[];
-      for(let j=0;j<=18;j++){
-        const u=j/18;
-        seam.push(silk(turn+.48*Math.sin(u*3.4+k)+.35*u,1.41-u*(2.1+(k%3)*.19)));
+      for(let j=0;j<=24;j++){
+        const u=j/24;
+        seam.push(silk(turn+.45*Math.sin(u*3.4+k)+.35*u,Math.PI*.5-u*(2.51+(k%3)*.17)));
       }
-      b.part(tube(seam,[.008,.013,.005],{radial:5}),{color:'#d4c3a7',shade:'#ab9591',surface:'thread',bones:['shell']});
+      b.part(tube(seam,[.017,.008,.006,.011,.005],{radial:4,segments:25}),{color:'#c4ad90',shade:'#a79089',surface:'thread',bones:['shell']});
+    }
+    // A gathered tuft at the top is where the mother tied the shroud.
+    for(let i=0;i<3;i++){
+      const a=2.36*i,d=Math.cos(a),f=Math.sin(a);
+      b.part(tube([[0,1.09,0],[.052*d,1.107,.052*f],[.13*d,1.075,.13*f],[.195*d,.994,.19*f]],
+        [.016,.029,.017,.002],{radial:5,segments:9,flatten:{axis:[0,1,0],amount:.57}}),
+        {color:'#d6b577',shade:'#996e52',surface:'thread',bones:['shell']});
     }
   },
   animate(a) {

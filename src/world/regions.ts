@@ -13,6 +13,8 @@ import { fenRibs } from './fenRibs.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
 import { widowLoom } from './widowLoom.ts';
+import { clutchSeats, nurseryBed } from './nurseryBed.ts';
+import { checkpointProgress, encounterMatrix } from './journeyFrame.ts';
 import { ashDrift } from './render/AshDrift.ts';
 import { alderFlowers } from './alderFlowers.ts';
 import { rootShadow } from './pollard.ts';
@@ -708,6 +710,14 @@ export class Regions {
       }
       case 'loom': {
         const loom=widowLoom(ground,rng,7,trial);
+        if(planted){
+          // The bank carries the webs at landmark scale. The two bowls
+          // belong to the larger encounter frame, where the shells sit.
+          const frame=encounterMatrix(checkpointProgress(LEVELS.find(l=>l.boss==='widow')!.id));
+          const bed=nurseryBed(clutchSeats,groundInFrame(frame,PAINTED_WORLD?soilSurface:terrainHeight));
+          bed.applyMatrix4(planted.clone().invert().multiply(frame));
+          this.group.add(bed);
+        }
         for(const foot of loom.feet)footprint(foot.x,foot.z,foot.radius,foot.height);
         this.group.add(loom.supports,loom.lattice,loom.leads,loom.remnants);
         this.animated.push(loom.update);
