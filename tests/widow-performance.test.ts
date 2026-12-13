@@ -137,3 +137,48 @@ it.each([0,1,2])('stages the Widow in the nursery and keeps the clutch after %i 
   }
   shot.dispose();stage.field!.dispose();fight.dispose();disposeGroup(bed);
 });
+
+it('holds the tapping shell in both claws, loses it, then folds over the empty cup',()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(51,16/9);
+  const script=SCRIPTS['widow-memory'];
+  const shot=new Shot({scene,camera,illuminate:vi.fn()} as unknown as Stage);
+  script.build(shot);
+  const mother=shot.get('widow'),egg=shot.get('egg');
+  const rain=shot.root.getObjectByName('Rain across the cradle') as THREE.Mesh<THREE.BufferGeometry,THREE.Material>;
+  const disposeRain=vi.spyOn(rain.material,'dispose');
+  const taps=script.sounds!.filter(c=>c.kind.startsWith('shell-')).map(c=>Math.round(c.at*30));
+  const pulses:number[]=[];
+  let beforeLoss=0,worstFoot=0;
+  try{
+    for(let i=0;i<=script.duration*30;i++){
+      const t=shot.t=i/30;
+      shot.camera_(script.camera,t);script.tick(shot,t,1/30);shot.update(1/30);
+      if(taps.includes(i))pulses.push(egg.u.uFlash.value);
+      if(t<=3.58)continue;
+      for(const side of ['L','R']){
+        const sign=side==='L'?1:-1;
+        for(let k=1;k<=4;k++){
+          const foot=mother.bones['foot'+k+side].localToWorld(new THREE.Vector3(.06*sign,-.05,.08));
+          worstFoot=Math.max(worstFoot,Math.abs(foot.y-shot.ground(foot.x,foot.z)));
+        }
+        if(t>=5.91&&t<=7.26||side==='L'&&t<4.87){
+          const claw=mother.bones['claw1'+side];
+          const tip=egg.bones.shell.worldToLocal(claw.localToWorld(new THREE.Vector3(.02*sign,-.245,.10)));
+          // Match the egg's tapered ellipsoid, independent of the animated rock.
+          const y=(tip.y-.55)/.55, taper=1-.20*y;
+          const surface=Math.hypot(tip.x/(.42*taper),tip.z/(.39*taper),y);
+          expect(surface).toBeCloseTo(1,1);
+        }
+      }
+      const head=mother.bones.head.getWorldPosition(new THREE.Vector3());
+      if(i===222)beforeLoss=head.y;
+      if(t>11)expect(beforeLoss-head.y).toBeGreaterThan(.32);
+    }
+    expect(worstFoot).toBeLessThan(.035);
+    expect(pulses).toHaveLength(3);
+    expect(pulses[2]).toBeLessThan(pulses[1]);
+    expect(egg.group.visible).toBe(false);
+  }finally{shot.dispose();}
+  expect(disposeRain).toHaveBeenCalledOnce();
+  expect(shot.root.parent).toBeNull();
+});

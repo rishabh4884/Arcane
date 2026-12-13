@@ -534,6 +534,22 @@ export class AudioEngine {
 
   storySound(kind: import('../cutscene/Cutscene.ts').StorySound): void {
     if (!this.ctx) return;
+    if(kind==='rain-on-leaves'){
+      this.noise({filter:'bandpass',freq:920,freqEnd:365,attack:.62,decay:2.7,q:.47,gain:.069,pan:.17,reverb:.26});
+      this.noise({filter:'highpass',freq:4200,freqEnd:6800,attack:.36,decay:2.42,gain:.026,pan:-.31});
+      for(let i=0;i<24;i++){
+        const pan=Math.sin(i*4.67)*.73,when=i*.097+.04*Math.cos(i*2.71)+.05;
+        const freq=762+241*Math.sin(i*1.7);
+        this.tone({type:'sine',when,freq,freqEnd:freq*1.45,attack:.002,decay:.029,gain:.008,pan});
+        this.noise({filter:'bandpass',freq:freq*3,when,decay:.025,q:1.1,gain:.031,pan});
+      }
+      return;
+    }
+    if(kind==='shell-falter'){
+      this.noise({filter:'bandpass',freq:1350,freqEnd:540,decay:.047,q:1.4,gain:.076,pan:-.2});
+      this.tone({type:'triangle',freq:525,freqEnd:242,decay:.143,gain:.043,pan:-.2,reverb:.19});
+      return;
+    }
     if(kind==='shell-tap'||kind==='shell-answer'){
       const answer=kind==='shell-answer',pan=answer?.36:-.36;
       this.noise({filter:'bandpass',freq:1730,freqEnd:1120,decay:.031,q:1.4,gain:.12,pan});

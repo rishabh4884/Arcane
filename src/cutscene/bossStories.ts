@@ -1,3 +1,4 @@
+import { coldRain } from './coldRain.ts';
 import { BELL_CONTACT } from '../world/bronze.ts';
 import { takeCrook } from './heraldPlant.ts';
 import { heraldAsh } from './heraldAsh.ts';
@@ -857,43 +858,98 @@ const heraldBell = new WeakMap<Shot, ReturnType<typeof takeCrook>>();
 const lastAsh = new WeakMap<Shot, ReturnType<typeof heraldAsh>>();
 const resonance = new WeakMap<Shot, ReturnType<typeof lastOvertone>>();
 
+const storms=new WeakMap<Shot,ReturnType<typeof coldRain>>();
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,
-  camera: [{ t: 0, p: G(1.6, 1.15, -2.8), l: G(0, 1.25, -8), fov: 62 }, { t: 12, p: G(0.8, 0.87, -4.8), l: G(0, 0.55, -7.3), fov: 55 }],
-  lines: [{ at: 5.2, until: 9.6, text: 'She turns her back to the wind. The smallest egg goes cold anyway.', kind: 'caption' }],
-  build(s) {
-    s.actor('widow', WIDOW, 1.6, -8.7, -0.51, 0, 0.5);
-    s.actor('egg', EGG, 0, -7.35, 0, 0, 0.4);
+  camera: [
+    { t:0, p:G(-2.63,1.23,-2.19), l:G(.38,1.88,-7.98), fov:51 },
+    { t:3.58, p:G(-1.72,1.09,-3.42), l:G(.15,1.42,-7.89), fov:47 },
+    { t:3.59, p:G(-1.63,1.57,-5.45), l:G(.05,1.00,-7.47), fov:38, ease:'cut' },
+    { t:7.29, p:G(-1.31,1.36,-5.76), l:G(.04,.98,-7.52), fov:34 },
+    { t:7.30, p:G(-1.96,.67,-4.53), l:G(.22,1.39,-7.88), fov:51, ease:'cut' },
+    { t:12, p:G(-2.43,.66,-4.26), l:G(.20,1.245,-7.96), fov:46 },
+  ],
+  sounds:[
+    {at:.04,kind:'rain-on-leaves'}, {at:1.23,kind:'shell-tap'},
+    {at:2.62,kind:'rain-on-leaves'}, {at:4.22,kind:'shell-tap'},
+    {at:4.91,kind:'rain-on-leaves'}, {at:6.04,kind:'shell-falter'},
+    {at:8.42,kind:'rain-on-leaves'},
+  ],
+  lines:[{at:.82,until:3.56,text:'In a storm, she counted by touch.',kind:'caption'}],
+  build(s){
+    s.actor('widow', WIDOW, 1.61,-8.84,-.62,0,.5);
+    const egg=s.actor('egg', EGG,0,-7.35,0,0,.4);
+    egg.u.uFlashColor.value.set('#ffaf59');
+    egg.u.uEdge.value.set('#6f6676');
+    s.actors.get('widow')!.input.continuous=true;
+    s.actors.get('egg')!.input.continuous=true;
     s.add(nurseryBed([[0,-7.35]],(x,z)=>s.ground(x,z)));
-    lumens.set(s, [s.lumen('#f7c487', 0.5)]);
+    storms.set(s,coldRain(s));
   },
-  tick(s, t) {
-    s.act('widow', 'idle');
-    s.travel('widow', [1.6, -8.7], [0.8, -8.2], 0, 3.4);
-    s.look('widow', s.at(0, -7.35, 0.55));
-    const shelter=smooth(2.2,4.8,t), flinch=bump(5.0,5.84,t), wait=smooth(7.8,9.8,t);
-    s.face('widow',-.51-.56*shelter);
-    s.actors.get('widow')!.input.extra = ({rig}) => {
-      rig.pos('hips',-.21*shelter,-.99*shelter,0).rot('hips',0,.18*shelter,-.18*shelter)
-        .rot('spine',.39*shelter,-.23*shelter).rot('chest',.19*shelter+.16*flinch)
-        .rot('head',.31*shelter-.15*wait,.28*shelter).rot('leg1L',.24*shelter,-.39*shelter)
-        .rot('wristR',-.32*shelter,0,-.27*shelter);
-      for(let i=0;i<3;i++)rig.rot('claw'+i+'R',(-.28+.08*i)*shelter+.16*flinch);
+  tick(s,t){
+    const mother=s.get('widow'),egg=s.get('egg');
+    const reach=smooth(1.86,3.56,t),cover=smooth(.88,3.27,t);
+    const gust=bump(4.88,5.82,t),listen=smooth(6.32,7.57,t), loss=smooth(7.43,9.55,t);
+    const drawIn=smooth(8.41,9.48,t), bow=smooth(9.02,10.76,t);
+    const beat=(at:number)=>smooth(at-.074,at+.04,t)*(1-smooth(at+.04,at+.42,t));
+    const tap=beat(1.23)+beat(4.22)+.43*beat(6.04);
+    const warmth=(.51+.067*Math.cos(t*5.8)+.38*tap)*(1-smooth(5.51,7.36,t));
+    storms.get(s)!(t,cover,warmth);
+    s.act('widow','idle');
+    s.travel('widow',[1.61,-8.84],[.78,-8.42],.67,2.87,false);
+    s.look('widow',s.at(0,-7.35,.78-.44*loss));
+    s.face('widow',-.62-.14*cover);
+    s.actors.get('widow')!.input.extra=({rig})=>{
+      const startle=bump(1.24,1.92,t), denial=bump(8.6,10.18,t);
+      rig.pos('hips',-.14*cover,-1.09*cover-.07*listen-.06*denial-.076*bow,.10*cover)
+        .rot('hips',-.06*cover,.07*cover,-.11*cover)
+        .rot('spine',.34*cover+.09*listen+.25*bow,-.08*cover,.11*gust-.13*bow)
+        .rot('chest',.24*cover+.12*gust-.085*tap+.20*bow-.13*denial)
+        .rot('head',.23*cover-.31*startle-.17*tap+.08*bow-.27*denial,.16*startle-.1*cover,.28*listen-.39*loss)
+        .rot('wristL',-.18*reach+.42*drawIn,0,-.27*reach)
+        .rot('wristR',-.15*reach+.28*bow,0,.22*cover);
+      for(let i=0;i<3;i++){
+        rig.rot('claw'+i+'L',(.19+(i-1)*.254)*reach+.13*tap+.59*smooth(8.4+.11*i,9.43+.13*i,t));
+        rig.rot('claw'+i+'R',(.22+(i-1)*.212)*cover+.71*smooth(9+.11*i,10.27+.13*i,t));
+      }
     };
+    const cold=smooth(7.56,9.34,t);
+    egg.overrides.dissolve=cold;
+    egg.overrides.flash=warmth*.37;
+    egg.u.uExposure.value=.24+.67*(1-smooth(5.84,7.88,t))+.35*tap;
+    s.actors.get('egg')!.input.extra=({rig})=>rig.rot('shell',0,0,.085*tap*Math.sin(16*t));
+    s.stage.illuminate?.(0,s.at(-.14,-7.08,.82),new THREE.Color('#ffbd66'),1.84*warmth,2.35);
     s.afterPose=()=>{
-      const shell=s.get('egg').bones.shell.localToWorld(new THREE.Vector3(.18,.86,-.07));
-      plantHand(s.get('widow'),'R',shell,s.at(.20,-8.35,1.23),shelter*(1-.32*smooth(9.85,11.6,t)));
+      mother.seatContact((x,z)=>s.ground(x,z));
+      // Spread the forelegs to either side of the leaf cup. The rear
+      // pairs take the weight in alternation as she closes over it.
+      for(const side of ['L','R']){
+        const sign=side==='L'?1:-1;
+        for(let k=1;k<=4;k++){
+          const id=k+side, fan=2.5-k, phase=(k+(sign>0?0:1))%2;
+          const u=smooth(.63+.69*phase+.11*k,1.51+.77*phase+.1*k,t);
+          const dx=sign*(2.74+Math.abs(fan)*.26),dz=fan*1.31-.41;
+          const x=.78+.74*dx-.67*dz+.84*(1-u);
+          const z=-8.42+.67*dx+.74*dz-.42*(1-u);
+          const toe=s.at(x,z,.005+.27*Math.sin(Math.PI*u));
+          const pole=s.at(x*.68+.41,z*.64-3.15,3.1);
+          placeLimb(mother.bones['leg'+id],mother.bones['knee'+id],mother.bones['foot'+id],
+            toe,pole,1,new THREE.Vector3(sign*.06,-.05,.08));
+        }
+      }
+      // The middle claw, including its own curl, is the part that feels
+      // the tap. Bring the other hand around the cold side a beat later.
+      for(const side of ['L','R']){
+        const left=side==='L', sign=left?1:-1;
+        const touch=egg.bones.shell.localToWorld(new THREE.Vector3(left?.148:-.234,.95,left?.179:.061));
+        if(left)touch.y+=.13*gust+.08*bump(7.4,8.14,t);
+        touch.lerp(s.at(.12*sign,-7.45+.12*sign,.73-.29*bow),left?drawIn:smooth(8.75,10.08,t));
+        const claw=mother.bones['claw1'+side], palm=mother.bones['hand'+side];
+        const grip=palm.worldToLocal(claw.localToWorld(new THREE.Vector3(.02*sign,-.245,.10)));
+        plantHand(mother,side,touch,s.at(1.32*sign,left?-7.12:-7.98,1.39),
+          left?reach:smooth(3.16,5.66,t),grip);
+      }
     };
-    const egg = s.get('egg'), gone = smooth(5.2, 9.6, t);
-    egg.overrides.dissolve = gone;
-    egg.overrides.eyes = 1 - gone;
-    const light = lumens.get(s)![0];
-    light.place(s.at(0, -7.35, 0.55));
-    light.sprite.material.opacity = (1 - gone) * (0.56 + Math.sin(t * 11) * 0.12);
-    if (t < 10) s.stage.mist.emit({
-      x: -5, y: s.ground(0, -7.5) + 0.8 + Math.sin(t * 87) * 1.2, z: -8.2 + Math.cos(t * 73) * 2.3,
-      vx: 8, vy: 0.42, vz: 0.22, color: new THREE.Color('#828594'), size: 0.55, sizeEnd: 1.6, alpha: 0.22, ttl: 1.6, style: 'mist',
-    });
   },
 };
 
