@@ -6,6 +6,7 @@ import { SURFACES } from '../src/world/rig/Body.ts';
 import { Shot } from '../src/cutscene/Cutscene.ts';
 import { heraldPerch } from '../src/world/landmarkArt.ts';
 import { heraldStaff } from '../src/world/characters/heraldStaff.ts';
+import { heraldStar } from '../src/world/render/HeraldStars.ts';
 import { SCRIPTS } from '../src/cutscene/scripts.ts';
 import type { Stage } from '../src/world/World.ts';
 
@@ -125,6 +126,47 @@ describe('the Herald’s last toll',()=>{
     let disposed=false;
     ash.geometry.addEventListener('dispose',()=>{disposed=true;});
     shot.dispose();expect(disposed).toBe(true);
+  });
+
+  it('passes a single toll from the moving cord into the seven stars between the player’s hands',()=>{
+    const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(54,16/9,.1,200);
+    scene.add(camera);
+    const illuminate=vi.fn();
+    const shot=new Shot({scene,camera,illuminate} as unknown as Stage);
+    const script=SCRIPTS['herald-fall'];
+    script.build(shot);
+    const voices=script.sounds!.filter(c=>c.kind==='bell'||c.kind==='overtone');
+    expect(voices.map(c=>c.kind)).toEqual(['bell','overtone']);
+    const staff=shot.get('herald').bellStaff!,hands=shot.get('hands').bones;
+    const note=shot.root.getObjectByName('Resonance')!;
+    const stars=Array.from({length:7},(_,i)=>shot.root.getObjectByName('Road star '+i) as THREE.Sprite);
+    for(let i=0;i<=450;i++){
+      const t=i/30;
+      shot.t=t;shot.camera_(script.camera,t);script.tick(shot,t,1/30);shot.update(1/30);
+      if(t<voices[0].at || t>14.4){
+        expect(note.visible||stars.some(star=>star.visible)).toBe(false);
+      }
+      if(t>9.6 && t<10.14)expect(note.position.distanceTo(staff.knot.getWorldPosition(new THREE.Vector3()))).toBeLessThan(.001);
+      if(t<12.92 || t>13.2)continue;
+      const pad=(side:string)=>hands['hand'+side].localToWorld(new THREE.Vector3(0,.106,.045));
+      expect(note.position.distanceTo(pad('L').lerp(pad('R'),.5))).toBeLessThan(.001);
+      const positions=stars.map(star=>star.position.clone().project(camera));
+      expect(stars.every(star=>star.visible && star.material.opacity>.4)).toBe(true);
+      expect(positions[0].x).toBeGreaterThan(pad('L').project(camera).x);
+      expect(positions[6].x).toBeLessThan(pad('R').project(camera).x);
+      const bend=heraldStar(3), up=new THREE.Vector3(0,1,0);
+      const right=bend.clone().cross(up).normalize();
+      up.crossVectors(right,bend);
+      const width=positions[6].x-positions[0].x;
+      const span=heraldStar(6).sub(heraldStar(0)).dot(right);
+      for(const [j,p] of positions.entries()){
+        expect((p.x-positions[3].x)/width).toBeCloseTo(heraldStar(j).dot(right)/span,2);
+        expect((p.y-positions[3].y)/(camera.aspect*width)).toBeCloseTo(heraldStar(j).dot(up)/span,2);
+      }
+    }
+    expect(illuminate.mock.calls.at(-1)?.[3]).toBe(0);
+    shot.dispose();
+    expect(camera.children).toHaveLength(0);
   });
 
   it.each([24,60])('keeps the brace planted and the grasp on the moving cord at %i fps',fps=>{

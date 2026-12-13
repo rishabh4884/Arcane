@@ -592,6 +592,17 @@ export class AudioEngine {
       return;
     }
     if (kind === 'bell') { this.toll(.55); return; }
+    if(kind==='overtone'){
+      // The bell's second and third partials drift into unison at
+      // the centre of the hands. No fresh strike on the casting.
+      for(const sign of [-1,1]){
+        this.tone({type:'sine',freq:196+sign*1.3,freqEnd:196,attack:.72,decay:2.65,
+          gain:.036,pan:sign*.34,reverb:.41});
+        this.tone({type:'sine',freq:294+sign*2.4,freqEnd:294,when:.23,attack:.92,decay:2.39,
+          gain:.019,pan:sign*.21,reverb:.54});
+      }
+      return;
+    }
     if (kind === 'cord') {
       this.noise({filter:'bandpass',freq:1350,freqEnd:520,q:1.3,attack:.014,decay:.11,gain:.061,pan:-.18,reverb:.13});
       this.tone({type:'triangle',freq:315,freqEnd:237,attack:.022,decay:.09,gain:.019,pan:-.18});

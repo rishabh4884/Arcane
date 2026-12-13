@@ -1,6 +1,7 @@
 import { BELL_CONTACT } from '../world/bronze.ts';
 import { takeCrook } from './heraldPlant.ts';
 import { heraldAsh } from './heraldAsh.ts';
+import { lastOvertone } from './heraldGift.ts';
 import { heraldStar } from '../world/render/HeraldStars.ts';
 import { heraldSeatHeight, sitOnAlder } from '../world/characters/heraldSeat.ts';
 import { firstShadeFrame, firstShadePoint } from '../world/heartwood.ts';
@@ -690,11 +691,13 @@ const heraldFall: Script = {
     { t:8.11, p:G(-.71,1.53,-5.06), l:G(-.50,2.19,-6), fov:34, ease:'cut' },
     { t:8.87, p:G(-.67,1.56,-5.00), l:G(-.50,2.18,-6), fov:34 },
     { t:8.88, p:G(-1.69,1.12,-4.62), l:G(-.28,.598,-6.69), fov:43, ease:'cut' },
-    { t:15, p:G(-2.75,1.45,-4.35), l:G(-0.22,0.73,-7.2), fov:51 },
+    { t:9.82, p:G(-1.73,1.15,-4.57), l:G(-.25,.56,-6.71), fov:44 },
+    { t:12.64, p:G(-1.86,1.57,-4.08), l:G(1.42,.64,-6.72), fov:50 },
+    { t:15, p:G(-1.94,1.68,-4.03), l:G(1.48,.79,-6.85), fov:51 },
   ],
-  sounds: [{ at: 4.21, kind: 'cord' }, { at: 8.08, kind: 'cord' }, { at: 8.25, kind: 'bell' }],
+  sounds: [{ at: 4.21, kind: 'cord' }, { at: 8.08, kind: 'cord' }, { at: 8.25, kind: 'bell' }, {at:11.19,kind:'overtone'}],
   lines: [
-    { at: 10, until: 14.7, text: 'His fingers open. The bell falls quiet, but the note goes on trembling between your palms.', kind: 'caption' },
+    { at: 12.1, until: 14.94, text: 'The Crooked Road. All the way home.', kind: 'caption' },
   ],
   build(s) {
     s.actor('herald', PALE_HERALD, 0.24, -9.25, -0.04, 0, 0.6).group.scale.setScalar(0.77);
@@ -702,7 +705,8 @@ const heraldFall: Script = {
     if(s.stage.fall)figure.group.position.copy(s.stage.fall.hit);
     heraldBell.set(s,takeCrook(s,figure));
     stageHands(s);
-    lumens.set(s, [s.lumen('#c6d5da', 0.33)]);
+    figure.u.uEdge.value.set('#596270');
+    resonance.set(s,lastOvertone(s));
   },
   tick(s, t) {
     const firstReach=bump(1.05,2.85,t), secondReach=bump(3.25,5.25,t);
@@ -787,10 +791,7 @@ const heraldFall: Script = {
         knot.rotation.z=.25+.31*pull;
         gear.cord(end,1-.8*grab,swing);
       }
-      const note = lumens.get(s)![0];
-      note.place(s.at(-0.47,-6.00,2.4).lerp(palm(s), smooth(9, 12.4, t)));
-      note.sprite.material.opacity = bump(8.25, 13.4, t);
-      note.trail.opacity = note.sprite.material.opacity;
+      resonance.get(s)!.shine(t);
       if(t>=10.5)s.cue('settled-robe',()=>{
         const veil=heraldAsh(figure);
         s.root.add(veil.ash);
@@ -802,11 +803,12 @@ const heraldFall: Script = {
         veil.ash.visible=t>=10.5 && t<14.95;
       }
     };
-    s.act('hands', 'strike', smooth(9, 12.2, t));
+    resonance.get(s)!.receive(t);
   },
 };
 const heraldBell = new WeakMap<Shot, ReturnType<typeof takeCrook>>();
 const lastAsh = new WeakMap<Shot, ReturnType<typeof heraldAsh>>();
+const resonance = new WeakMap<Shot, ReturnType<typeof lastOvertone>>();
 
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,
