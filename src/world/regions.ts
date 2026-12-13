@@ -13,6 +13,8 @@ import { fenRibs } from './fenRibs.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
 import { widowLoom } from './widowLoom.ts';
+import { alderFlowers } from './alderFlowers.ts';
+import { rootShadow } from './pollard.ts';
 import { heraldPerch } from './landmarkArt.ts';
 import { drawn } from './render/DrawnProp.ts';
 import { INK } from './render/InkPaint.ts';
@@ -260,7 +262,7 @@ export class Regions {
     // The two ranks straddle the real trail. The memory keeps its own stage.
     if (piece === 'antlerhall') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(-11,0,0));
     if (piece==='chapel') this.footings=chapelFootings(matrix);
-    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','loom','bellmeadow','origin','lastflower','throne'].includes(piece) ? soilSurface : terrainHeight;
+    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','loom','bellmeadow','bellfields','origin','lastflower','throne'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground,matrix);
     if (DRAWN_LOOK) drawn(this.group);
@@ -792,7 +794,11 @@ export class Regions {
         break;
       }
       case 'bellfields': {
-        this.add(heraldPerch(ground));
+        const prints:number[][]=[];
+        this.add(heraldPerch(ground,planted?0:ground(-.65,-10),prints));
+        const bloom=alderFlowers(ground,prints);
+        this.add(bloom.leaves);this.animated.push(()=>bloom.update(this.env.time.value));
+        this.add(rootShadow(prints,ground)).name='Shade of the alder';
         const watch=alderBells(ground);
         this.add(watch.group);this.animated.push(watch.update);
         break;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fracture, fractureMask } from './fx/fracture.ts';
 
 const {sin, cos, exp, PI}=Math;
 const {smoothstep,lerp}=THREE.MathUtils;
@@ -157,9 +158,12 @@ export function rootShadow(prints:number[][],ground:Ground) {
   g.setAttribute('wash',new THREE.Float32BufferAttribute(ink,1));g.setIndex(faces);
   const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-2,
-    vertexShader:`attribute float wash;varying float vWash;
-      void main(){vWash=wash;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying float vWash;void main(){gl_FragColor=vec4(0.,0.,0.,vWash);}`
+    uniforms:{uFracture:fracture},
+    vertexShader:`attribute float wash;varying float vWash;varying vec2 soil;
+      void main(){vWash=wash;soil=(modelMatrix*vec4(position,1.)).xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying float vWash;varying vec2 soil;
+      ${fractureMask}
+      void main(){if(insideFracture(soil))discard;gl_FragColor=vec4(0.,0.,0.,vWash);}`
   });
   const mesh=new THREE.Mesh(g,mat);mesh.name='Mulberry earth';return mesh;
 }
