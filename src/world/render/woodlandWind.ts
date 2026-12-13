@@ -6,3 +6,9 @@ export const woodlandWindGLSL = `
     float front=smoothstep(-.53,.79,sin(travel*.57+.36*sin(travel*.31)));
     return front*(.65+.26*sin(travel*1.79)+.09*sin(travel*3.51));
   }`;
+
+/** Sample the same gust on articulated objects in the scene. */
+export function woodlandWind(travel:number) {
+  const u=Math.max(0,Math.min(1,(Math.sin(travel*.57+.36*Math.sin(travel*.31))+.53)/1.32));
+  return u*u*(3-2*u)*(.65+.26*Math.sin(travel*1.79)+.09*Math.sin(travel*3.51));
+}

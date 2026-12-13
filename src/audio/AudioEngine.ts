@@ -285,6 +285,7 @@ export class AudioEngine {
         break;
       }
       case 'toll': this.toll(); break;
+      case 'wayside-bell': this.waysideBell(event.pan, event.size, event.strength); break;
       case 'screech': if (event.source === 'widow') this.widowScreech(event.pan, event.strength); break;
       case 'egg-break':
         this.noise({ filter: 'bandpass', freq: 1900, q: 3, decay: 0.07, gain: 0.22, pan: event.pan });
@@ -505,6 +506,24 @@ export class AudioEngine {
     this.tone({ type: 'sawtooth', freq: base * 1.3, freqEnd: base, attack: 0.3, decay: 2.2 * size, gain: 0.14, filter: { type: 'lowpass', freq: 700, q: 4 }, pan, reverb: 1, vibrato: { rate: 7, depth: base * 0.04 } });
     this.tone({ type: 'sine', freq: base / 2, attack: 0.4, decay: 2.4 * size, gain: 0.3, pan, reverb: 0.8 });
     this.noise({ filter: 'bandpass', freq: base * 8, freqEnd: base * 3, q: 1.5, attack: 0.4, decay: 1.8 * size, gain: 0.14, pan, reverb: 1, tremolo: { rate: 13, depth: 0.6 } });
+  }
+
+  /** Bronze answering in the wind. A full-sized casting sings two octaves
+   * above the Herald. The slightly split note beats as the lip rings out. */
+  private waysideBell(pan: number, size: number, strength: number): void {
+    if (this.ctx!.currentTime < this.hushedUntil || strength < .025) return;
+    const weight = Math.max(.7, Math.min(1.4, size)) / 1.2;
+    const pitch = 392 / weight;
+    const hit = Math.min(1, strength);
+    const voice = { pan: pan * .88, toAmbience: true, reverb: .34 - .19 * hit };
+    // The small, hard sound of contact disappears first across the valley.
+    this.noise({ ...voice, filter: 'bandpass', freq: 5.1 * pitch, q: 1.4,
+      attack: .001, decay: .042, gain: .047 * hit * hit });
+    this.tone({ ...voice, freq: pitch * 2.68, attack: .002, decay: .24, gain: .013 * hit * hit });
+    this.tone({ ...voice, freq: pitch * 1.19, attack: .004, decay: .71, gain: .011 * hit });
+    this.tone({ ...voice, freq: pitch, attack: .005, decay: 2.35 * weight, gain: .035 * hit });
+    this.tone({ ...voice, freq: pitch + 2.35 / weight, attack: .007, decay: 1.58 * weight, gain: .012 * hit });
+    this.tone({ ...voice, freq: pitch * .503, attack: .022, decay: 2.7 * weight, gain: .009 * hit });
   }
 
   /** The Herald's bell: one heavy toll and its long, inharmonic ring. */

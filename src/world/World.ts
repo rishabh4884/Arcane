@@ -338,6 +338,7 @@ export class World {
     };
 
     this.events.on((event) => {
+      if(event.type==='boss-memory' && event.scene==='herald-memory') this.watchSilent=true;
       if (event.type === 'player-hurt') {
         this.screenFx.hurt(Math.min(1, event.amount / 25));
         this.shake(0.45);
@@ -679,6 +680,7 @@ export class World {
     if(this.remains?.id===level.id){this.remains.dispose();this.remains=undefined;}
     const progress=checkpointProgress(level.id);
     this.fallen=undefined;
+    this.watchSilent=false;
     this.roadNow=this.roadGoal=progress;
     this.roadEnd=Math.min(1,progress+0.65/(LEVELS.length-1));
     this.stageRoad(level,progress);
@@ -812,6 +814,7 @@ export class World {
   private hideJourney():void {
     if(this.remains)this.remains.group.visible=false;
     this.roadLevel=undefined; this.setTrailVisible(false);
+    this.watchSilent=false;
     for(const landmark of this.landmarks.values()) landmark.setOnTrail(false);
   }
 
@@ -858,6 +861,22 @@ export class World {
   }
 
   private landmarkProgress=-1;
+  private watchSilent=false;
+  private lastBell=-Infinity;
+  private readonly bellOffset=new THREE.Vector3();
+  private readonly roadBell=(hook:THREE.Vector3,size:number,speed:number)=>{
+    // Leave a little silence between gusts. The crook has the wood
+    // to itself from the first memory through the last pull and departure.
+    const t=this.environment.time.value;
+    if(t-this.lastBell<4.6)return;
+    const offset=this.bellOffset.subVectors(hook,this.camera.position);
+    const distance=offset.length();
+    const strength=speed*(1-THREE.MathUtils.smoothstep(distance,9,32));
+    if(strength<.16)return;
+    const pan=offset.applyQuaternion(this.camera.quaternion.clone().invert()).x/Math.max(.1,distance);
+    this.lastBell=t;
+    this.events.emit({type:'wayside-bell',pan,size,strength});
+  };
 
   private refreshLandmarks(progress:number,force=false):void {
     if(!force && Math.abs(progress-this.landmarkProgress)<.00055)return;
@@ -1430,7 +1449,12 @@ export class World {
     hearth.value.w=0;
     for(const lamp of gladeLights.value)lamp.w=0;
     this.regions.update(dt * stillness);
-    for(const landmark of this.landmarks.values()) if(landmark.group.visible) landmark.update(dt*stillness);
+    for(const [id,landmark] of this.landmarks){
+      if(!landmark.group.visible)continue;
+      const listen=!this.ambient && !paused && !this.cinematic && !this.watchSilent
+        && this.roadLevel && this.roadLevel.id<=id && this.hush<.05;
+      landmark.update(dt*stillness,listen?this.roadBell:undefined);
+    }
     fracture.value.z=0;
     const field = !this.ambient && !this.cinematic && !!this.encounter.currentLevel;
     for (const secret of this.secrets.values()) {

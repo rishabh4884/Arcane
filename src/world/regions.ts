@@ -7,12 +7,13 @@ import * as THREE from 'three';
 import { DRAWN_LOOK, PAINTED_WORLD } from './authored.ts';
 import { mothBower } from './bower.ts';
 import { lastFlower } from './lastFlower.ts';
-import { alderBells, bellMeadow, crookedStile } from './roadside.ts';
+import { alderBells, bellMeadow, crookedStile, type BellNote } from './roadside.ts';
 import { antlerWalk } from './hornbeam.ts';
 import { fenRibs } from './fenRibs.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
 import { widowLoom } from './widowLoom.ts';
+import { ashDrift } from './render/AshDrift.ts';
 import { alderFlowers } from './alderFlowers.ts';
 import { rootShadow } from './pollard.ts';
 import { heraldPerch } from './landmarkArt.ts';
@@ -186,6 +187,7 @@ export class Regions {
 
   private current = '';
   private borrowed?: Regions;
+  private bells?: ReturnType<typeof alderBells>;
   private animated: Array<(t: number, dt: number) => void> = [];
   private time = 0;
   private nurserySilk?: { lattice:THREE.LineBasicMaterial; leads:THREE.LineBasicMaterial; remnants:THREE.LineBasicMaterial };
@@ -269,8 +271,9 @@ export class Regions {
     this.group.applyMatrix4(matrix);
   }
 
-  update(dt: number): void {
+  update(dt: number, listen?:BellNote): void {
     this.borrowed?.update(dt);
+    this.bells?.update(this.env.time.value,listen);
     this.time += dt;
     for (const fn of this.animated) fn(this.time, dt);
   }
@@ -290,6 +293,7 @@ export class Regions {
     }
     this.animated = [];
     this.nurserySilk=undefined;
+    this.bells=undefined;
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.LineSegments) {
         o.geometry.dispose();
@@ -618,12 +622,7 @@ export class Regions {
   }
 
   private ashFall(): void {
-    // Ash falls without end.
-    this.emitter(40, (r) => {
-      if (r() < INK.uDaylight.value) return;
-      const x = (r() - 0.5) * 44, z = -26 + r() * 40;
-      this.mist.emit({ x, y: terrainHeight(x, z) + 6 + r() * 6, z, vx: 0.25 + (r() - 0.5) * 0.2, vy: -0.4, vz: 0.05, color: new THREE.Color('#e2dfd8'), size: 0.16, sizeEnd: 0.12, alpha: 0.9, ttl: 16, drag: 0.04, style: 'mist' });
-    });
+    this.add(ashDrift(this.env.time));
   }
 
   private dawn(rng: () => number): void {
@@ -789,8 +788,8 @@ export class Regions {
         break;
       }
       case 'bellmeadow': {
-        const meadow=bellMeadow(ground,rng);
-        this.add(meadow.group);this.animated.push(meadow.update);
+        this.bells=bellMeadow(ground,rng,planted);
+        this.add(this.bells.group);
         break;
       }
       case 'bellfields': {
@@ -799,8 +798,8 @@ export class Regions {
         const bloom=alderFlowers(ground,prints);
         this.add(bloom.leaves);this.animated.push(()=>bloom.update(this.env.time.value));
         this.add(rootShadow(prints,ground)).name='Shade of the alder';
-        const watch=alderBells(ground);
-        this.add(watch.group);this.animated.push(watch.update);
+        this.bells=alderBells(ground,planted);
+        this.add(this.bells.group);
         break;
       }
       case 'origin': {

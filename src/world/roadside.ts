@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { BELL_CONTACT, bronzeBell } from './bronze.ts';
+import { woodlandWind } from './render/woodlandWind.ts';
+import { rootShadow } from './pollard.ts';
 import { Paint } from './landmarkArt.ts';
 import { lathe, tube, type V3 } from './rig/Body.ts';
 
@@ -58,15 +61,94 @@ export function crookedStile(ground:Ground){
   return planted(rails,'The stolen gate and the red cap');
 }
 
+export type BellNote = (point:THREE.Vector3,size:number,speed:number)=>void;
+
+interface HangingBell {
+  shell:THREE.Mesh;
+  hinge:THREE.Mesh;
+  hook:THREE.Vector3;
+  size:number;
+  voice:boolean;
+  struck:boolean;
+}
+
+/** A line of bronze bells. The suspension and the clapper have separate
+ * pivots. A few windward ones catch the front of a gust hard enough to ring. */
+function bellLine(ground:Ground, plantedAt:THREE.Matrix4|undefined) {
+  const group=new THREE.Group(), castings:HangingBell[]=[], prints:number[][]=[];
+  function heel(x:number,z:number,a:number,width:number){
+    const edge:number[]=[];
+    for(let i=0;i<16;i++){
+      const b=Math.PI*i/8, r=width*(.85+.24*Math.cos(2*(b-a))+.07*Math.sin(b*3));
+      edge.push(x+r*Math.cos(b),z+r*Math.sin(b));
+    }
+    prints.push(edge);
+  }
+  function hang(at:V3,bearing:number,size:number,meadow:boolean,voice:boolean) {
+    const bronze=new Paint(), tongue=new Paint();
+    const length=meadow?.17:.17+.09*size, crown=-length-.061, scale=meadow?1.55:1.31;
+    // A ferrule at the hook, a loop of leather, then the cast eye.
+    switchWood(bronze,[[0,.018,0],[0,-length,0]],[.018,.013],'#583c30');
+    for(const y of [-.034,-.066])bronze.add(new THREE.TorusGeometry(.023,.008,5,10)
+      .rotateX(Math.PI/2).translate(0,y,0),'#b08a5a');
+    bronze.add(new THREE.TorusGeometry(.045,.012,6,16).translate(0,-length-.026,0),'#977346');
+    bronze.painted(bronzeBell(size<.94).scale(scale,scale,scale).translate(0,crown,0));
+    const shell=planted(bronze,meadow?'Wayside bell':'Watch bell',.103);
+    shell.position.set(...at);shell.rotation.y=-bearing;shell.scale.setScalar(size);
+    tongue.add(new THREE.CylinderGeometry(.015,.010,.214,7).translate(0,-.09,0),'#5a493c');
+    tongue.add(new THREE.SphereGeometry(.055,12,8).translate(0,-.20,0),'#775039');
+    const hinge=planted(tongue,'Suspended clapper',.055);
+    hinge.position.y=crown-scale*.045;
+    hinge.scale.setScalar(scale);
+    shell.add(hinge);
+    group.add(shell);
+    const hook=shell.position.clone();
+    if(plantedAt)hook.applyMatrix4(plantedAt);
+    castings.push({shell,hinge,hook,size,voice,struck:false});
+  }
+  let lastTime=-Infinity;
+  function update(t:number,listen?:BellNote) {
+    const step=t-lastTime;
+    lastTime=t;
+    for(const bell of castings){
+      const {shell,hinge,size,hook}=bell;
+      // Use the same travelling front as the sedge. The little bell loses
+      // its swing first. In the lull both settle almost vertically.
+      const travel=t*.73-(hook.x*.23+hook.z*.14);
+      const wind=woodlandWind(travel);
+      const phase=t*2.61/Math.sqrt(size)+travel*.77;
+      const breeze=.008+.122*wind;
+      shell.rotation.z=breeze*Math.sin(phase);
+      shell.rotation.x=.38*breeze*Math.sin(phase*.77-.68);
+      const swing=(.013+wind*(bell.voice?.80:.33))*Math.sin(phase-1.21);
+      const hitting=Math.abs(swing)>=BELL_CONTACT;
+      const direction=Math.sign(swing);
+      // A quick recoil at the lip, without allowing the ball through it.
+      hinge.rotation.z=direction*(hitting?BELL_CONTACT-.44*(Math.abs(swing)-BELL_CONTACT):Math.abs(swing));
+      if(hitting && !bell.struck){
+        hinge.rotation.z=direction*BELL_CONTACT;
+        if(step>0 && step<=.15)listen?.(hook,size,.61+.39*wind);
+      }
+      bell.struck=hitting;
+    }
+  }
+  function finish(){
+    const shadow=rootShadow(prints,ground);
+    shadow.name='Soil beneath the bell hangers';group.add(shadow);
+    return {group,update};
+  }
+  return {group,heel,hang,finish};
+}
+
 // Rings of small wayside bells on the two banks of the rise. Not the
 // Herald's full-height watch posts at his own perch farther along the wood.
-const bells=[[ -14.2,1.8],[-18.4,-9.4],[-20.5,-10.2],[11,-20],[-6.8,-9.2],[-24,-16.3],
-  [4.3,-16.5],[-16.4,2.2],[-17.1,-7.2],[-15,-22.2],[6.2,-9.1],[-3.4,-11.7],
+const bells=[[ -14.2,1.8],[-18.4,-9.4],[-20.5,-10.2],[11,-20],[-6.8,-9.2,1],[-24,-16.3],
+  [4.3,-16.5],[-16.4,2.2],[-17.1,-7.2],[-15,-22.2],[6.2,-9.1,1],[-3.4,-11.7],
   [-10.7,-21.03],[11.6,-25.8],[8.3,-24.5],[-20.6,-12.8]];
 
-export function bellMeadow(ground:Ground,rng:()=>number){
-  const posts=new Paint(),group=new THREE.Group(),tongues:THREE.Object3D[]=[];
-  for(const [x,z] of bells){
+export function bellMeadow(ground:Ground,rng:()=>number,plantedAt?:THREE.Matrix4){
+  const posts=new Paint(),line=bellLine(ground,plantedAt);
+  for(const [x,z,windward] of bells){
     const y=ground(x,z),h=1.33+1.55*rng(),a=rng()*Math.PI*2;
     const at=(u:number,v:number):V3=>[x+u*Math.cos(a),y+v,z+u*Math.sin(a)];
     switchWood(posts,[at(0,-.14),at(-.14,h*.51),at(.02,h-.24),at(.28,h),at(.72,h+.05)],
@@ -75,43 +157,29 @@ export function bellMeadow(ground:Ground,rng:()=>number){
     const hanger=at(.54,h+.048);
     for(const d of [-.083,0,.082])posts.add(new THREE.TorusGeometry(.083,.025,5,12)
       .rotateX(Math.PI/2).translate(...at(-.14,h*.51+d)),'#ad8860');
-    const bell=new Paint(),size=.76+.39*rng();
-    switchWood(bell,[[0,0,0],[0,-.21,0]],[.021,.024],'#624931');
-    bell.add(lathe([[.042,-.19],[.136,-.25],[.193,-.49],[.27,-.61],[.263,-.64],[.226,-.635],[.155,-.49],[.09,-.33]],
-      {segments:17,closeTop:true}),'#ac834c');
-    bell.add(new THREE.TorusGeometry(.247,.029,6,18).rotateX(Math.PI/2).translate(0,-.627,0),'#baa166');
-    bell.add(new THREE.SphereGeometry(.065,8,5).translate(0,-.63,0),'#6b4738');
-    const mesh=planted(bell,'Wayside bell',.12);
-    mesh.position.set(...hanger);mesh.scale.setScalar(size);
-    group.add(mesh);tongues.push(mesh);
+    line.heel(x,z,a,.36);
+    line.hang(hanger,a,.76+.39*rng(),true,!!windward);
   }
-  group.add(planted(posts,'Coppice hangers'));
-  return {group,update(t:number){
-    tongues.forEach((bell,i)=>{
-      const wave=.9*t+.36*bell.position.x-.22*bell.position.z;
-      bell.rotation.z=.093*Math.sin(2.1*wave+i)*(.56+.44*Math.cos(.41*wave));
-      bell.rotation.x=.052*Math.sin(1.94*wave);
-    });
-  }};
+  line.group.add(planted(posts,'Coppice hangers'));
+  return line.finish();
 }
 
 /** Tall listening posts around the Herald's alder. Four of the old trees
  * carry a second little bell in the crook of a living side shoot. The walk
  * to the alder, the camera on his first toll and the lower road stay open. */
 const watchPosts = [
-  // x, z, height of the hook, bearing, height of the answering bell
+  // x, z, height of the hook, bearing, height of the answering bell, windward voice (1 main, 2 side)
   [-10.3,-3.1,2.95,.62,1.89],[-10.5,-6.8,2.28,-.26,0],
-  [-7.2,-9.51,2.42,2.55,0],[-4.45,-11.23,2.12,1.77,0],
-  [-3.02,-12.13,3.11,-2.85,2.27],[-6.92,-17.46,2.93,.37,0],
-  [3.72,-7.31,2.54,3.54,0],[5.38,-9.53,3.06,2.67,1.87],
+  [-7.2,-9.51,2.42,2.55,0],[-4.45,-11.23,2.12,1.77,0,1],
+  [-2.03,-12.13,3.11,-2.85,2.27,2],[-8.53,-17.46,2.93,.37,0],
+  [3.72,-7.31,2.54,3.54,0,1],[5.38,-9.53,3.06,2.67,1.87],
   [4.68,-12.34,1.98,.39,0],[8.72,-12.61,2.58,3.03,0],
   [10.41,-14.28,3.1,.83,2.03],[11.67,-12.36,1.97,1.18,0],
 ];
 
-export function alderBells(ground:Ground) {
-  const group=new THREE.Group(), timber=new Paint();
-  const bells:{joint:THREE.Mesh;size:number;lag:number}[]=[];
-  for(const [x,z,h,a,second] of watchPosts){
+export function alderBells(ground:Ground,plantedAt?:THREE.Matrix4) {
+  const line=bellLine(ground,plantedAt),timber=new Paint();
+  for(const [x,z,h,a,second,voice] of watchPosts){
     const base=ground(x,z),dx=Math.cos(a),dz=Math.sin(a);
     const at=(u:number,v:number,w=0):V3=>[x+u*dx-w*dz,base+v,z+u*dz+w*dx];
     const lean=.135*Math.sin(z);
@@ -125,41 +193,18 @@ export function alderBells(ground:Ground) {
       const heel:V3=[hx,ground(hx,hz)-.05,hz];
       switchWood(timber,[at(0,.49),at(.07*side,.14,.05*side),heel],[.07,.11,.019],'#584735');
     }
-    const hang=(hook:V3,size:number)=>{
-      const casting=new Paint();
-      const length=.17+.09*size;
-      switchWood(casting,[[0,.014,0],[0,-length,0]],[.017,.014],'#755333');
-      casting.add(new THREE.TorusGeometry(.047,.011,6,12).translate(0,-length-.025,0),'#ae8859');
-      const crown=-length-.062;
-      const shell=lathe([[.027,.007],[.081,-.012],[.125,-.082],[.138,-.212],[.174,-.299],
-        [.216,-.345],[.218,-.365],[.19,-.365],[.148,-.304],[.109,-.203],[.092,-.098],[.017,-.046]],
-        {segments:19,closeTop:true,closeBottom:true});
-      casting.add(shell.translate(0,crown,0),size<.9?'#86937c':'#aa814e');
-      for(const [radius,y] of [[.127,-.104],[.137,-.189],[.207,-.351]]){
-        casting.add(new THREE.TorusGeometry(radius,.011,5,18).rotateX(Math.PI/2).translate(0,crown+y,0),'#d0ab6b');
-      }
-      switchWood(casting,[[0,crown-.04,0],[0,crown-.38,0]],[.011,.018],'#493a37');
-      casting.add(new THREE.SphereGeometry(.053,9,6).scale(.88,1.25,.88).translate(0,crown-.383,0),'#694838');
-      const joint=planted(casting,'Watch bell',.1);
-      joint.position.set(...hook);joint.scale.setScalar(size);joint.rotation.y=-a;
-      group.add(joint);
-      bells.push({joint,size,lag:.38*x-.29*z+size});
-    };
-    hang(at(.53,h),.83+.14*h);
+    line.heel(x,z,a+.57,.45);
+    line.hang(at(.53,h),a,.83+.14*h,false,voice===1);
     if(second){
       // Run the side branch into the middle of the main stem.
       const y=second-.43;
       switchWood(timber,[at(lean,h*.44),at(-.25,y,.04),at(-.54,second-.09,.09),
         at(-.83,second,.13),at(-.98,second+.11,.17)],[.073,.061,.041,.031,.009],'#755940');
-      hang(at(-.83,second,.13),.76);
+      line.hang(at(-.83,second,.13),a,.76,false,voice===2);
     }
   }
-  group.add(planted(timber,'The alder watch'));
-  return {group,update(t:number){
-    for(const {joint,size,lag} of bells){
-      const breeze=.5+.5*Math.cos(t*.63+lag);
-      joint.rotation.z=(.011+.068*breeze*breeze)*Math.sin(t*2.21/Math.sqrt(size)+lag);
-      joint.rotation.x=.019*Math.sin(t*1.59-lag);
-    }
-  }};
+  const watch=planted(timber,'The alder watch');
+  (watch.material as THREE.Material).userData.livingWood=true;
+  line.group.add(watch);
+  return line.finish();
 }
