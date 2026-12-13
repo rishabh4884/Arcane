@@ -58,7 +58,7 @@ interface Actor extends Foe {
   spikeTarget?: THREE.Vector3;
   warning: Warning;
   /** A charge or dive in progress. */
-  rush: { dir: THREE.Vector3; speed: number; hit: boolean; from?: THREE.Vector3; remainder?: number } | null;
+  rush: { dir: THREE.Vector3; speed: number; hit: boolean; remainder?: number } | null;
   /** Current hover height for fliers. */
   altitude: number;
   ember?: EmberContact;
@@ -139,6 +139,18 @@ const MELEE_EXTENSION = .4;
 const STAR_REACH = 2.2;
 const SPIKE_HALF_WIDTH = .72;
 const RUSH_CONTACT = 1.5;
+const rushSpeed = (a: Actor) => a.state.attack.type === 'dive' ? 11 : a.boss ? 13 : 10;
+
+/** A long charge closes distance even when its last stride falls short.
+ * Haste shortens the strike. Frost slows both the body and its clock. */
+function chargeEnd(a: Actor, out: THREE.Vector3): THREE.Vector3 {
+  const start = a.figure.group.position;
+  const reach = rushSpeed(a) * a.state.strikeTime / a.haste + a.spec.radius + RUSH_CONTACT;
+  const gap = Math.hypot(PLAYER_GROUND.x-start.x,PLAYER_GROUND.z-start.z);
+  if (gap <= reach) return out.copy(PLAYER_GROUND);
+  return out.lerpVectors(start, PLAYER_GROUND, reach / gap);
+}
+
 const wash = (t:number) => 4*t*t*(6-8*t+3*t*t);
 const COAL = new THREE.Color('#ff9c43'), ASH = new THREE.Color('#8c8271');
 const UP = new THREE.Vector3(0, 1, 0);
@@ -1184,6 +1196,10 @@ export class Encounter {
     const pressure = fighting && a.state.alive && !frozen && this.gathering?.foe === a ? this.gathering.pressure : 0;
     const motionDt = dt * (1 - pressure * (a.boss ? 0.25 : 0.72));
     const previousSnare = a.state.snare;
+    // A stagger can also end in recovery. Never carry a cancelled charge
+    // through the stagger and spend its remaining strides all at once.
+    if (a.rush && (a.state.pose !== 'strike' || !a.state.mobile)) a.rush = null;
+    const rushAge = a.rush ? a.state.age : 0;
     const strike = !emerging && a.state.update(motionDt * a.haste, inView ? distance : Infinity, los, fighting || !a.state.alive, dt);
     const bound = a.state.snare > 0;
     if (previousSnare > 0 && !bound && a.state.alive && inView && this.time - this.lastSnareRelease >= 0.12) {
@@ -1256,8 +1272,8 @@ export class Encounter {
       }else faceYaw=Math.atan2(a.fleeing.breach.x-p.x,a.fleeing.breach.z-p.z);
     }else if (a.blink) this.updateBlink(a, dt);
     else if (a.knock) faceYaw = null;
-    else if (a.rush && a.state.pose === 'strike') {
-      if (inView) this.updateRush(a, motionDt, distance);
+    else if (a.rush && (a.state.pose === 'strike' || a.state.pose === 'recover')) {
+      if (fighting && inView && a.state.mobile) this.updateRush(a, rushAge, distance);
       else a.rush = null;
     }
     else if (fighting && a.state.alive && a.state.mobile && a.state.pose === 'walk' && !emerging && !this.level?.trial) {
@@ -1549,7 +1565,7 @@ export class Encounter {
     const p = a.figure.group.position;
     this.fx.events?.emit({ type: 'enemy-windup', kind: a.kind, position: p.clone(), pan: this.pan(p), attack: attack.type, boss: a.boss });
     if (attack.type === 'spikes' || attack.type === 'charge') {
-      const to = PLAYER_GROUND.clone();
+      const to = attack.type === 'spikes' ? PLAYER_GROUND.clone() : chargeEnd(a, new THREE.Vector3());
       if (attack.type === 'spikes') a.spikeTarget = to;
       const width = attack.type === 'spikes' ? SPIKE_HALF_WIDTH * 2 : (a.spec.radius + RUSH_CONTACT)*2;
       const color = new THREE.Color(BOSS_COLOR[a.kind] ?? '#ff8a5a');
@@ -1595,7 +1611,7 @@ export class Encounter {
       }
       case 'charge': case 'dive': {
         const dir = this.scratch.set(this.camera.position.x - p.x, 0, this.camera.position.z - p.z).normalize().clone();
-        a.rush = { dir, speed: attack.type === 'dive' ? 11 : a.boss ? 13 : 10, hit: false, from: p.clone() };
+        a.rush = { dir, speed: rushSpeed(a), hit: false };
         break;
       }
       case 'shockwave': case 'toll': this.shockwave(a, damage, attack.type === 'toll' ? 14 : 10, color, attack.type === 'toll'); break;
@@ -1676,27 +1692,38 @@ export class Encounter {
     if (k.speed < 0.5 || !a.state.alive) a.knock = null;
   }
 
-  private updateRush(a: Actor, dt: number, distance: number): void {
+  private updateRush(a: Actor, previousAge: number, distance: number): void {
     const r = a.rush!;
     const p = a.figure.group.position;
-    const step = r.speed * dt * (a.state.slow > 0 ? 0.5 : 1);
+    // The release starts at age zero. Entering recovery resets the pose
+    // clock, so finish only the fraction of the last stride still owed.
+    const elapsed = a.state.pose === 'strike' ? a.state.age : a.state.strikeTime;
+    const dt = Math.max(0, elapsed - previousAge) / a.haste;
+    const step = Math.min(r.speed * dt, Math.max(0, distance - a.spec.radius - .9));
     a.velocity.copy(r.dir).multiplyScalar(r.speed);
-    // Use the leading edge of a travelling body, just like a bolt crossing the ward plane.
-    if (!r.hit && r.remainder === undefined && this.ward && this.player.shield > 0 && this.player.veil <= 0) {
-      const front = this.centre(a, this.scratch).addScaledVector(r.dir, a.spec.radius);
-      const next = this.scratch2.copy(front).addScaledVector(r.dir, step);
-      if (crossWard(this.ward, front, next, this.viewPoint)) {
-        const absorbed = this.player.absorb(a.state.damage);
-        this.wardImpact(this.ward, this.viewPoint, absorbed);
-        if (absorbed >= a.state.damage) { this.recoil(a, a.boss ? 5 : 16); return; }
-        r.remainder = a.state.damage - absorbed;
-      }
-    }
-    if (distance > a.spec.radius + 0.9) {
+    const front = this.centre(a, this.scratch).addScaledVector(r.dir, a.spec.radius);
+    if (step > 0) {
       moveOnGround(p, r.dir.x * step, r.dir.z * step, this.obstacles);
       p.y -= EYE_HEIGHT;
     }
-    if (!r.hit && distance < a.spec.radius + RUSH_CONTACT) {
+    // Sweep only the distance the body actually travelled around the roots.
+    if (!r.hit && r.remainder === undefined && this.ward && this.player.shield > 0 && this.player.veil <= 0) {
+      const next = this.centre(a, this.scratch2).addScaledVector(r.dir, a.spec.radius);
+      if (crossWard(this.ward, front, next, this.viewPoint)) {
+        const absorbed = this.player.absorb(a.state.damage);
+        this.wardImpact(this.ward, this.viewPoint, absorbed);
+        if (absorbed >= a.state.damage) {
+          p.copy(this.viewPoint).addScaledVector(r.dir, -a.spec.radius);
+          p.y = terrainHeight(p.x,p.z);
+          this.recoil(a, a.boss ? 5 : 16);
+          return;
+        }
+        r.remainder = a.state.damage - absorbed;
+      }
+    }
+    const gap = Math.hypot(p.x-this.camera.position.x,p.z-this.camera.position.z);
+    // Summing substeps can leave contact at the exact limit a few ulps short.
+    if (!r.hit && gap <= a.spec.radius + RUSH_CONTACT + 1e-8 && this.inView(a)) {
       r.hit = true;
       if (this.damage(r.remainder ?? a.state.damage, a.kind, p) > 0) this.recoil(a, a.boss ? 5 : 16);
       this.groundBurst(p.clone(), new THREE.Color(BOSS_COLOR[a.kind] ?? '#c9b48a'), a.boss ? 1 : 0.5);
@@ -1978,7 +2005,7 @@ export class Encounter {
         const path = h.object as Warning;
         const { uniforms } = path.material;
         const from = h.source.figure.group.position;
-        const to = h.source.state.attack.type === 'spikes' && h.source.spikeTarget ? h.source.spikeTarget : PLAYER_GROUND;
+        const to = h.source.state.attack.type === 'spikes' ? h.source.spikeTarget ?? PLAYER_GROUND : chargeEnd(h.source, this.scratch);
         if (Math.hypot(h.origin.x-from.x,h.origin.z-from.z) > .005 ||
             Math.hypot(h.origin.x+h.dir.x-to.x,h.origin.z+h.dir.z-to.z) > .005) {
           tracePath(path,from,to);

@@ -5,9 +5,10 @@ import { Encounter } from '../src/world/Encounter.ts';
 import { GameEvents, type GameEvent } from '../src/world/events.ts';
 import { traceArc, warningArc, warningPath, disposeWarning, type Warning } from '../src/world/fx/attackWarning.ts';
 import { soilSurface } from '../src/world/woodlandLayout.ts';
+import { terrainHeight } from '../src/world/spatial.ts';
 
 vi.mock('../src/ui/EnemyIndicators.ts', () => ({
-  EnemyIndicators: class { update() {} reset() {} dispose() {} },
+  EnemyIndicators: class { update() {} hit() {} reset() {} dispose() {} },
 }));
 
 function checkSlope(mesh: Warning) {
@@ -132,6 +133,136 @@ describe('painted ground warnings', () => {
       advance(1);
       expect(lane.parent).toBeNull();
       expect(disposed).toHaveBeenCalledOnce();
+    } finally { encounter.dispose(); }
+  });
+});
+
+describe('the last stride of a charge', () => {
+  function runUp(kind: 'widow'|'gorrik'|'stag'|'thornback', gap: number, campaign = false) {
+    const camera = new THREE.PerspectiveCamera(64,16/9);
+    camera.position.set(0,1.85,17);
+    camera.updateMatrixWorld();
+    const events = new GameEvents();
+    const encounter = new Encounter(new THREE.Scene(),camera,[],()=>null,{events});
+    const level = trialLevel(kind);
+    if (campaign) level.trial = false;
+    encounter.startLevel(level);
+    for (let i=0; i<800 && (i<186 || encounter.snapshot().mode!=='boss'); i++) encounter.update(.05,false,false);
+    const actor = encounter.targets().find(foe=>foe.kind===kind)!;
+    const p = actor.figure.group.position;
+    p.set(0,terrainHeight(0,17-gap),17-gap);
+    const hits: number[] = [];
+    const distance = () => Math.hypot(camera.position.x-p.x,camera.position.z-p.z);
+    events.on(e=>{if(e.type==='player-hurt')hits.push(distance());});
+    const step = (dt:number) => encounter.update(dt,false,false);
+    return {camera,encounter,actor,p,distance,hits,step};
+  }
+
+  it.each([20,24,30,60])('includes the very end of the painted lane at %i fps', fps=>{
+    for (const gap of [17.7,17.7001]) {
+      const {encounter,step,hits} = runUp('widow',gap);
+      try {
+        expect(encounter.forceAttack('pounce')).toBe(true);
+        for(let i=0;i<fps*3;i++)step(1/fps);
+        expect(hits).toHaveLength(gap===17.7 ? 1 : 0);
+      } finally { encounter.dispose(); }
+    }
+  });
+
+  it.each([20,24,30,60])('applies the pounce once, on entering reach at %i fps', fps => {
+    const {encounter,actor,hits,distance,step} = runUp('widow',17.5);
+    try {
+      expect(encounter.forceAttack('pounce')).toBe(true);
+      for(let i=0;i<fps*3;i++){
+        step(1/fps);
+        expect(hits).toHaveLength(distance()<=actor.spec.radius+1.5 ? 1 : 0);
+      }
+      expect(hits).toHaveLength(1);
+      expect(encounter.player.health).toBe(100-actor.state.damage);
+    } finally { encounter.dispose(); }
+  });
+
+  it.each([
+    ['thornback','gore',10,1], ['stag','charge',13,1],
+    ['widow','pounce',13,1], ['gorrik','rush',13,1.14],
+  ] as const)('limits %s’s warning and travel to the same range, including a partial final frame', (kind,attack,speed,haste) => {
+    const {encounter,actor,hits,step,p} = runUp(kind,20);
+    try {
+      if (haste>1) {
+        actor.state.health=actor.state.maxHealth*.6;
+        encounter.impact(actor,'arrow',p.clone())();
+      }
+      expect(encounter.forceAttack(attack)).toBe(true);
+      const travel = speed*actor.state.strikeTime/haste;
+      const start = p.clone();
+      step(1/24);
+      const lane = encounter.group.getObjectByName('Charge path') as Warning;
+      const z = lane.geometry.attributes.position;
+      expect(Math.max(...Array.from({length:z.count},(_,i)=>z.getZ(i)))-start.z)
+        .toBeCloseTo(travel+actor.spec.radius+1.5,4);
+      for(let i=0; i<96; i++) step(1/24);
+      expect(p.z-start.z).toBeCloseTo(travel,5);
+      expect(hits).toEqual([]);
+    } finally { encounter.dispose(); }
+  });
+
+  it('allows a ward to stop a rushing body before it reaches the player', () => {
+    const {camera,encounter,actor,hits,step,distance} = runUp('stag',12);
+    try {
+      expect(encounter.forceAttack('charge')).toBe(true);
+      expect(encounter.cast('shield')).toBe(true);
+      const ward=encounter.raiseWard(new THREE.Ray(camera.position.clone(),new THREE.Vector3(0,0,-1)));
+      for(let i=0;i<90;i++)step(1/30);
+      expect(ward.strikes).toBe(1);
+      expect(encounter.player.shield).toBe(45-actor.state.damage);
+      expect(distance()).toBeGreaterThan(actor.spec.radius+1.5);
+      expect(hits).toEqual([]);
+    } finally { encounter.dispose(); }
+  });
+
+  it('does not finish a cancelled charge when the stagger ends', () => {
+    const {encounter,actor,hits,step,distance,p} = runUp('thornback',9);
+    try {
+      expect(encounter.forceAttack('gore')).toBe(true);
+      for(let i=0;i<59;i++)step(1/30);
+      expect(actor.state.pose).toBe('strike');
+      const before=distance();
+      encounter.impact(actor,'summon',p.clone())();
+      expect(actor.state.pose).toBe('stagger');
+      for(let i=0;i<36;i++)step(1/30);
+      expect(actor.state.pose).toBe('recover');
+      expect(distance()).toBeCloseTo(before);
+      expect(hits).toEqual([]);
+    } finally { encounter.dispose(); }
+  });
+
+  it('uses the same distance through a thaw and an uneven frame cadence', () => {
+    const {encounter,actor,hits,step,distance} = runUp('widow',19);
+    try {
+      expect(encounter.forceAttack('pounce')).toBe(true);
+      actor.state.slow=3.16;
+      const cadence=[.041,.008,.05,.026,.016];
+      for(let i=0;i<170;i++)step(cadence[i%cadence.length]);
+      expect(actor.state.pose).toBe('recover');
+      expect(distance()).toBeCloseTo(19-13*1.1,5);
+      expect(hits).toEqual([]);
+    } finally { encounter.dispose(); }
+  });
+
+  it('loses the charge when the campaign camera turns away mid-stride', () => {
+    const {camera,encounter,actor,hits,step,distance} = runUp('widow',11,true);
+    try {
+      expect(encounter.forceAttack('pounce')).toBe(true);
+      for(let i=0;i<51;i++)step(1/30);
+      expect(actor.state.pose).toBe('strike');
+      const before=distance();
+      expect(before).toBeLessThan(11);
+      camera.rotateY(Math.PI);camera.updateMatrixWorld();
+      step(1/30);
+      camera.rotateY(Math.PI);camera.updateMatrixWorld();
+      for(let i=0;i<34;i++)step(1/30);
+      expect(distance()).toBeCloseTo(before);
+      expect(hits).toEqual([]);
     } finally { encounter.dispose(); }
   });
 });
