@@ -1,5 +1,5 @@
 import { fenWater, reedFans } from './fenWater.ts';
-import { caughtLeaves } from './clayShelves.ts';
+import { brokenClay, caughtLeaves } from './clayShelves.ts';
 import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
 import { fungalShade, fungusVertices, plantFungus, type FungalSite } from './trailFungi.ts';
 import { lastGrove } from './lastGrove.ts';
@@ -530,11 +530,22 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     }
   }
   const fungi:FungalSite[]=[];
+  // Use the same patch, lamp and fracture mask as the leaves on the
+  // bank. Record the end of the moving shoots before adding the soil.
+  const shoots=new Map(Array.from(patches.values(),p=>[p,p.vertices.length/3] as const));
+  const clay=new THREE.Color('#996c4c');
+  brokenClay(ground,setPatch,(x,y,z,light,join,stride)=>{
+    const i=vertices.length/3, prev=i-stride;
+    vertices.push(x,y,z);
+    colors.push(clay.r*light,clay.g*light,clay.b*light);
+    if(join)indices.push(prev-1,prev,i-1,i-1,prev,i);
+  });
   for(const [key,patch] of patches){
     const geom=new THREE.BufferGeometry();
     const blades=patch.vertices.length/3;
     const heights=new Float32Array(blades+patch.fungi.reduce((n,site)=>n+fungusVertices(site),0));
-    for(let i=0;i<blades;i++)heights[i]=Math.max(0,patch.vertices[i*3+1]-ground(patch.vertices[i*3],patch.vertices[i*3+2]));
+    const moving=shoots.get(patch)??0;
+    for(let i=0;i<moving;i++)heights[i]=Math.max(0,patch.vertices[i*3+1]-ground(patch.vertices[i*3],patch.vertices[i*3+2]));
     fungi.push(...patch.fungi);
     const near:number[]=[],far:number[]=[];
     for(const site of patch.fungi)plantFungus(site,patch.vertices,patch.colors,near,far,heights);

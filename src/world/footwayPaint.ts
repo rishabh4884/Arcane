@@ -74,6 +74,18 @@ export function clayBeds(): Slip[] {
     [2.06,20.61,.15,.92,.34,.12,.14],
     [-.32,18.68,-.71,1.09,.51,-.23,.18],
     [-6.21,17.50,.76,1.52,.54,.22,.15],
+    // The watch road. A thread of sky runs out below the two lips of
+    // the eastern bank. Only the shallow bowl on the west stays wet.
+    [-11.06,4.57,-.87,1.16,.40,.18,.10],
+    [-12.53,3.23,-.78,1.02,.32,-.17,.15],
+    [-11.87,1.24,-.36,.91,.39,-.13,.12],
+    [-9.64,-.71,-1.22,1.17,.45,.11,.10],
+    [-9.65,-1.50,-.68,.96,.29,-.18,.14],
+    [-10.75,-1.92,-.51,1.32,.50,-.18,.96],
+    [-10.38,-2.13,-.22,.51,.21,.06,.37],
+    [-11.05,-2.49,-.85,.91,.38,-.10,.12],
+    [-8.22,-3.74,-.49,1.31,.48,.11,.19],
+    [-6.72,-6.90,.11,.84,.28,-.07,.16],
   );
   return all;
 }
@@ -127,9 +139,9 @@ export function footwayPaint() {
           // A shallow bed of rainwater. Split the reflection where silt
           // has slid in at the low side and keep a dark shelf behind it.
           const pool=c.createLinearGradient(-.37,-.16,.12,.18);
-          pool.addColorStop(0,'rgb(0,32,0)');
-          pool.addColorStop(.62,'rgb(0,29,40)');
-          pool.addColorStop(1,'rgb(0,8,19)');
+          pool.addColorStop(0,'rgb(0,32,21)');
+          pool.addColorStop(.62,'rgb(0,29,78)');
+          pool.addColorStop(1,'rgb(0,8,28)');
           c.fillStyle=pool;
           c.beginPath();c.moveTo(-.49,.09);
           c.lineTo(-.19,-.02);c.lineTo(-.24,-.083);
@@ -138,16 +150,18 @@ export function footwayPaint() {
           c.lineTo(.105,.192);c.lineTo(-.14,.16);
           c.quadraticCurveTo(-.28,.225,-.49,.09);c.fill();
         }
-        c.fillStyle='rgb(0,0,'+Math.round(245*water)+')';
+        c.fillStyle='rgb(0,0,'+Math.round(147*water)+')';
         c.beginPath(); c.moveTo(-.42,.083); c.quadraticCurveTo(-.18,.224,.112,.064);
         c.lineTo(.027,.168);c.lineTo(-.083,.164);
         c.quadraticCurveTo(-.28,.27,-.42,.083); c.fill();
         if (water>.66) {
-          c.beginPath();c.moveTo(-.24,.128);c.lineTo(-.15,.012);
-          c.lineTo(.02,.035);c.lineTo(.094,.01);c.lineTo(-.004,.088);
-          c.lineTo(.057,.102);c.lineTo(-.146,.159);c.closePath();c.fill();
-          c.beginPath();c.moveTo(-.16,.253);c.lineTo(.053,.19);
-          c.lineTo(-.02,.25); c.lineTo(-.078,.235);c.closePath();c.fill();
+          // A narrow, broken return inside the water, with a small
+          // detached facet on the other side of a tongue of silt.
+          c.beginPath();c.moveTo(-.31,.14);c.lineTo(-.15,.056);
+          c.lineTo(-.078,.076);c.lineTo(.01,.046);
+          c.lineTo(-.089,.129);c.lineTo(-.20,.11);c.closePath();c.fill();
+          c.beginPath();c.moveTo(.068,.059);c.lineTo(.235,-.05);
+          c.lineTo(.16,.034);c.closePath();c.fill();
         }
       }
       c.restore();

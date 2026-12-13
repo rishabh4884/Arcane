@@ -76,6 +76,15 @@ export function woodRushes(){
   for(const tuft of [
     {x:-40.38,z:28.83,height:.45,angle:-.23},
     {x:-40.92,z:28.55,height:.24,angle:-1.03},
+    // A low fan sweeps over the wet hollow below the watch. Its
+    // younger shoots face uphill where the second shelf is breaking.
+    {x:-13.30,z:3.22,height:.31,angle:-.17},
+    {x:-8.86,z:-1.02,height:.42,angle:2.90},
+    {x:-8.74,z:-.86,height:.21,angle:2.19},
+    {x:-8.89,z:-1.51,height:.18,angle:-2.37},
+    {x:-11.79,z:-1.90,height:.28,angle:.51},
+    {x:-7.86,z:-3.30,height:.32,angle:1.54},
+    {x:-7.47,z:-3.72,height:.13,angle:2.34},
   ]) if(clear(tuft.x,tuft.z,.18))plants.push(tuft);
   return plants;
 }

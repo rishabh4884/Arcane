@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/game/campaign';
 import { clayBeds, clayBounds } from '../src/world/footwayPaint';
-import { caughtLeaves, shelfRise } from '../src/world/clayShelves';
+import { brokenClay, caughtLeaves, shelfRise } from '../src/world/clayShelves';
 import { trailMask } from '../src/world/journeyFrame';
 import { trailRelief, banks } from '../src/world/trailRelief';
 import { TRAIL_STATIONS, trailFrame } from '../src/world/trailRoute';
@@ -63,5 +63,23 @@ describe('bank, tread and damp clay',()=>{
       }
       expect(gap-span*1.05).toBeGreaterThan(.2);
     }
+  });
+  it('bends the clay lips into both shoulders of the bell road and buries their edges',()=>{
+    expect(shelfRise(-9,-1)).toBeGreaterThan(.05);
+    expect(shelfRise(-11,-2)).toBeGreaterThan(.03);
+    for(const {x,z} of banks.slice(844,878))expect(shelfRise(x,z)).toBe(0);
+    let vertex=0, lip=0, highest=0;
+    brokenClay(trailRelief,()=>{vertex=0;lip++;},(x,y,z,value,join,stride)=>{
+      const height=y-trailRelief(x,z);
+      const column=vertex%stride;
+      expect(join).toBe(column>0 && vertex>=stride);
+      if(column===0||column===stride-1)expect(height).toBeLessThan(0);
+      expect(value).toBeGreaterThan(0);
+      highest=Math.max(highest,height);
+      vertex++;
+    });
+    expect(lip).toBeGreaterThan(10);
+    expect(highest).toBeGreaterThan(.015);
+    expect(highest).toBeLessThan(.04);
   });
 });

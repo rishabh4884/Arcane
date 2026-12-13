@@ -191,12 +191,26 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             vec2 clayUV=(soil-uClayBounds.xy)/uClayBounds.zw;
             if(uRoad>.5 && all(greaterThanEqual(clayUV,vec2(0.))) && all(lessThanEqual(clayUV,vec2(1.)))){
               vec3 slip=texture2D(tClay,clayUV).rgb*(1.-yard);
-              float grazing=1.-max(0.,dot(normalize(cameraPosition-vRestWorld),normalize(vNormalW)));
               local*=1.-.91*slip.g;
               local+=slip.r*vec3(.064,.034,.015)*(.55+.45*brush);
-              // A thin facet of reflected sky breaks on the sunken side.
-              float glint=smoothstep(.035,.46,slip.b)*(.62+.38*slip.b);
-              local+=glint*vec3(.059,.106,.159)*(.48+.52*moon)*(.30+.70*grazing);
+              // A little sky in the wet hollow. Look up the reflected
+              // sightline into the actual crowns. The dark silt stays
+              // put as cool light moves across the lip on a return walk.
+              float blur=max(.022,fwidth(slip.b)*.60);
+              if(slip.b>.01){
+                vec3 eye=normalize(cameraPosition-vRestWorld);
+                vec3 wetNormal=normalize(mix(vec3(0.,1.,0.),vNormalW,.47));
+                vec3 reflection=reflect(-eye,wetNormal);
+                vec2 above=reflection.xz*(6.5/max(.38,reflection.y));
+                float cover=boughCover(vec3(soil+above,0.).xzy);
+                float pool=smoothstep(.052-blur,.085+blur,slip.b);
+                float turn=smoothstep(.195-blur,.27+blur,slip.b);
+                float lip=pool*(1.-smoothstep(.10-blur,.16+blur,slip.b));
+                float sky=(1.-cover*.68)*(.35+.65*moon)*(.94-.67*max(0.,dot(eye,wetNormal)));
+                float silver=smoothstep(.68-blur,.79+blur,slip.b);
+                local*=1.-.29*pool-.38*lip;
+                local+=vec3(.041,.076,.127)*sky*(.21*pool+.59*turn+.55*silver);
+              }
             }
             // A root blocks the sky reflected by wet clay too. Hold a
             // narrow dark edge where wood enters the softer leaf mould.
