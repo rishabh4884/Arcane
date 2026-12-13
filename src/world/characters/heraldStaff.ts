@@ -60,7 +60,7 @@ export function heraldStaff(illustrated=DRAWN_LOOK){
     const zAxis=new THREE.Vector3(0,0,1),down=new THREE.Vector3(0,-1,0), localGravity=new THREE.Vector3();
     const support=new THREE.Quaternion(), hang=new THREE.Quaternion(), swingQ=new THREE.Quaternion();
     let hanging=false, sway=0;
-    return {staff,mount,knot,tongue,cord,
+    return {staff,mount,knot,tongue,cord,get sway(){return sway;},
       carry(dt:number,time:number,angle:number){
         staff.getWorldQuaternion(support);
         localGravity.copy(down).applyQuaternion(support.invert());

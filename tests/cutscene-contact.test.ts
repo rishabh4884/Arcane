@@ -94,6 +94,39 @@ describe('the Herald’s last toll',()=>{
     shot.dispose();
   });
 
+  it('lifts the ash from the fallen drawing once, then clears the stage',()=>{
+    const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
+    const shot=new Shot({scene,camera} as Stage),script=SCRIPTS['herald-fall'];
+    script.build(shot);
+    const draw=(t:number)=>{
+      shot.t=t;shot.camera_(script.camera,t);script.tick(shot,t,1/30);shot.update(1/30);
+    };
+    for(let i=0;i<315;i++)draw(i/30);
+    expect(shot.root.getObjectByName('Ash from the fallen robe')).toBeUndefined();
+    draw(10.5);
+    const ash=shot.root.getObjectByName('Ash from the fallen robe') as THREE.Mesh;
+    const skin=shot.get('herald').mesh;
+    const positions=ash.geometry.attributes.position;
+    for(let i=0;i<positions.count;i+=28){
+      const p=new THREE.Vector3().fromBufferAttribute(positions,i);
+      // Recover the sampled skin vertex from its rest coordinates.
+      const rest=new THREE.Vector3().fromBufferAttribute(ash.geometry.attributes.rest,i);
+      const points=skin.geometry.attributes.position;
+      const q=new THREE.Vector3();
+      let distance=Infinity;
+      for(let n=0;n<points.count;n++)if(q.fromBufferAttribute(points,n).equals(rest)){
+        distance=Math.min(distance,p.distanceTo(skin.getVertexPosition(n,q).applyMatrix4(skin.matrixWorld)));
+      }
+      expect(distance).toBeLessThan(.0001);
+    }
+    draw(12.8);draw(15);
+    expect(ash.visible).toBe(false);
+    expect(shot.root.children.filter(c=>c.name===ash.name)).toHaveLength(1);
+    let disposed=false;
+    ash.geometry.addEventListener('dispose',()=>{disposed=true;});
+    shot.dispose();expect(disposed).toBe(true);
+  });
+
   it.each([24,60])('keeps the brace planted and the grasp on the moving cord at %i fps',fps=>{
     const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(54,1.7,.1,200);
     scene.add(camera);

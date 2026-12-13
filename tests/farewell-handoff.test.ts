@@ -34,23 +34,28 @@ describe('a story body on the combat field',()=>{
     shot.dispose();stage.field!.dispose();figure.dispose();fork.geometry.dispose();fork.material.dispose();
   });
 
-  it('stumbles clear of a raised root without moving the struck pose or replacing the staff',()=>{
+  it.each([0,-14])('holds the same crook through a step clear of a root at x = %i',x=>{
     const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(61,16/9,.1,160);
     camera.position.set(0,1.84,5);camera.lookAt(0,1,-9);camera.updateMatrixWorld(true);
     const script=SCRIPTS['herald-fall'];
     const figure=new Character(PALE_HERALD,.53);
-    figure.group.position.set(0,terrainHeight(0,-11),-11);
+    figure.group.position.set(x,terrainHeight(x,-11),-11);
     figure.setYaw(script.bodyYaw!);
     const root=new THREE.Mesh(new THREE.BoxGeometry(1.3,.46,.71),new THREE.MeshBasicMaterial());
-    root.position.set(-.43,terrainHeight(0,-9.3)+.12,-9.3);
+    root.position.set(x-.43,terrainHeight(x,-9.3)+.12,-9.3);
     scene.add(root,figure.group);
-    const staff=figure.bellStaff!.staff;
+    const {staff,tongue,knot}=figure.bellStaff!;
+    for(let i=0;i<40;i++)figure.update(1/24,{pose:'idle',progress:0,velocity:new THREE.Vector3(),
+      faceYaw:null,look:camera.position,groundY:figure.group.position.y,continuous:true});
     const mark=figure.group.position.clone(),start=staff.getWorldPosition(new THREE.Vector3());
+    const tip=knot.getWorldPosition(new THREE.Vector3()),swing=tongue.rotation.z;
+    const palm=()=>figure.bones.handR.localToWorld(new THREE.Vector3(0,-.07,.02));
+    const grip=staff.worldToLocal(palm());
     const base={scene,camera,mist:{emit:vi.fn()},particles:{emit:vi.fn()}} as unknown as Stage;
     const stage=fieldStage(base,script.fallenAt!,mark,script.camera,[],[root],figure,script.bodyYaw,script.bodyScale);
     const shot=new Shot(stage);
     script.build(shot);
-    let last=mark.x;
+    let last=mark.x,foot:THREE.Vector3|undefined;
     for(let k=0;k<=60;k++){
       shot.entrance=k/60;
       stage.field!.begin();shot.camera_(script.camera,0);script.tick(shot,0,1/24);
@@ -59,12 +64,22 @@ describe('a story body on the combat field',()=>{
       if(!k){
         expect(now.distanceTo(mark)).toBeLessThan(.001);
         expect(staff.getWorldPosition(new THREE.Vector3()).distanceTo(start)).toBeLessThan(.001);
+        expect(knot.getWorldPosition(new THREE.Vector3()).distanceTo(tip)).toBeLessThan(.001);
+        expect(tongue.rotation.z).toBeCloseTo(swing,5);
       }
+      if(k<=42)expect(staff.localToWorld(grip.clone()).distanceTo(palm()),'grip '+k).toBeLessThan(.012);
+      if(k===42)foot=staff.getWorldPosition(new THREE.Vector3());
+      if(foot){
+        expect(foot.y).toBeCloseTo(terrainHeight(foot.x,foot.z),4);
+        expect(staff.getWorldPosition(new THREE.Vector3()).distanceTo(foot)).toBeLessThan(.001);
+      }
+      expect(now.y).toBeCloseTo(terrainHeight(now.x,now.z),4);
       expect(Math.abs(now.x-last)).toBeLessThan(.09);
       last=now.x;
     }
-    expect(last).toBeGreaterThan(.8);
-    expect(last).toBeLessThan(1.35);
+    expect(last-x).toBeGreaterThan(.8);
+    expect(last-x).toBeLessThan(1.35);
+    expect(staff.localToWorld(grip.clone()).distanceTo(palm())).toBeGreaterThan(.28);
     shot.dispose();stage.field!.dispose();root.geometry.dispose();root.material.dispose();
   });
 

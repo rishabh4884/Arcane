@@ -1,4 +1,6 @@
 import { BELL_CONTACT } from '../world/bronze.ts';
+import { takeCrook } from './heraldPlant.ts';
+import { heraldAsh } from './heraldAsh.ts';
 import { heraldStar } from '../world/render/HeraldStars.ts';
 import { heraldSeatHeight, sitOnAlder } from '../world/characters/heraldSeat.ts';
 import { firstShadeFrame, firstShadePoint } from '../world/heartwood.ts';
@@ -696,17 +698,9 @@ const heraldFall: Script = {
   ],
   build(s) {
     s.actor('herald', PALE_HERALD, 0.24, -9.25, -0.04, 0, 0.6).group.scale.setScalar(0.77);
-    const figure=s.get('herald'), gear=figure.bellStaff!;
-    const staff=gear.staff;
+    const figure=s.get('herald');
     if(s.stage.fall)figure.group.position.copy(s.stage.fall.hit);
-    // Reparent at the last evaluated grip. The combat crook is the one he plants.
-    s.root.attach(staff);
-    const from=staff.position.clone(), rotation=staff.quaternion.clone();
-    const bellFrame=gear.mount.getWorldQuaternion(new THREE.Quaternion());
-    const planted=s.at(-1.14,-6);
-    const gripAt=staff.worldToLocal(figure.bones.handR.localToWorld(new THREE.Vector3(0,-.07,.02)));
-    if(!s.stage.fall){staff.position.copy(planted);staff.quaternion.identity();staff.scale.setScalar(1);}
-    heraldBell.set(s,{gear,from,rotation,bellFrame,planted,gripAt});
+    heraldBell.set(s,takeCrook(s,figure));
     stageHands(s);
     lumens.set(s, [s.lumen('#c6d5da', 0.33)]);
   },
@@ -736,7 +730,8 @@ const heraldFall: Script = {
       for(let i=0;i<4;i++){
         const close=smooth(7.35+i*.065,7.93+i*.035,t)*(1-smooth(8.65,9.25+i*.09,t));
         const snag=brush*(1-i*.21);
-        a.rig.rot('digit'+i+'R',.62-close*1.23-.39*snag).rot('tip'+i+'R',.34-close*.86-.48*snag)
+        const opening=smooth(.655+.021*i,.79+.026*i,s.entrance);
+        a.rig.rot('digit'+i+'R',.62*opening-close*1.23-.39*snag).rot('tip'+i+'R',.34*opening-close*.86-.48*snag)
           .rot('digit'+i+'L',.18+.12*rise);
       }
       const lean=((hit?.x??.24)-.24)*Math.sin(step*Math.PI);
@@ -755,7 +750,7 @@ const heraldFall: Script = {
     };
     figure.overrides.dissolve = smooth(9.1, 14.4, t);
     const ring = Math.max(0, t - 8.25);
-    const {gear,from,rotation,bellFrame,planted,gripAt}=heraldBell.get(s)!;
+    const {gear,planted,stand,stagger}=heraldBell.get(s)!;
     const {staff,mount,knot,tongue}=gear;
     // A carried staff and a preview staff differ in size. Move the
     // insert up with the ferrule on a slope, keeping the same lens.
@@ -765,24 +760,14 @@ const heraldFall: Script = {
       s.camera.position.x+=.65*scale;
       s.camera.updateMatrixWorld(true);
     }
-    const entering=s.entrance<1;
-    if(s.stage.fall){
-      const plant=smooth(.02,.67,s.entrance);
-      staff.position.copy(from).lerp(planted,plant);
-      staff.position.y+=.19*Math.sin(Math.PI*plant);
-      staff.quaternion.copy(rotation).slerp(new THREE.Quaternion(),plant);
+    const entering=s.entrance<1 && !!s.stage.fall;
+    if(!entering){
+      stand();
+      mount.rotation.set(0,0,ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0);
+      // Take up the slack, meet the inner lip on the note, then bounce
+      // away. The rebound runs out before it can strike the far side.
+      tongue.rotation.z=BELL_CONTACT*(ring>0?Math.cos(ring*14)*Math.exp(-ring*2.7):smooth(7.97,8.25,t));
     }
-    mount.rotation.set(0,0,0);
-    if(s.stage.fall && entering){
-      // Release the planted shaft while the hanging bell keeps its world vertical.
-      const settle=smooth(.02,.67,s.entrance);
-      const local=staff.getWorldQuaternion(new THREE.Quaternion()).invert();
-      mount.quaternion.copy(local.multiply(bellFrame.clone().slerp(new THREE.Quaternion(),settle)));
-    }
-    if(!entering)mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
-    // Take up the slack, meet the inner lip on the note, then bounce
-    // away. The rebound runs out before it can strike the far side.
-    tongue.rotation.z=BELL_CONTACT*(ring>0?Math.cos(ring*14)*Math.exp(-ring*2.7):smooth(7.97,8.25,t));
     const end = new THREE.Vector3(-.06+swing,-1.87,.12);
     const pull=smooth(7.9,8.24,t)*(1-smooth(8.4,9.05,t));
     end.x+=.11*pull;end.y-=.28*pull;end.z-=.19*pull;
@@ -796,30 +781,32 @@ const heraldFall: Script = {
       const buckle=smooth(8.88,9.80,t);
       plantHand(figure,'L',s.at(.57,-6.85,.085),s.at(.99+.37*buckle,-7.15,.30+.44*rise-.27*buckle),1);
       plantHand(figure,'R',reach,s.at(-.91,-7.03,.24+.32*effort),1,new THREE.Vector3(0,-.07,.02));
-      knot.position.copy(end);
-      knot.rotation.z=.25+.31*pull;
-      gear.cord(end,1-.8*grab,swing);
       if(entering){
-        s.afterEntrance=()=>{
-          const carry=smooth(.001,.12,s.entrance)*(1-smooth(.56,.83,s.entrance));
-          if(!carry)return;
-          const grip=staff.localToWorld(gripAt.clone());
-          plantHand(figure,'R',grip,s.at(-1.03,-8.83,.86),carry,new THREE.Vector3(0,-.07,.02),true);
-        };
+        s.afterEntrance=()=>stagger(s.entrance);
+      }else{
+        knot.rotation.z=.25+.31*pull;
+        gear.cord(end,1-.8*grab,swing);
       }
-    const note = lumens.get(s)![0];
-    note.place(s.at(-0.47,-6.00,2.4).lerp(palm(s), smooth(9, 12.4, t)));
-    note.sprite.material.opacity = bump(8.25, 13.4, t);
-    note.trail.opacity = note.sprite.material.opacity;
+      const note = lumens.get(s)![0];
+      note.place(s.at(-0.47,-6.00,2.4).lerp(palm(s), smooth(9, 12.4, t)));
+      note.sprite.material.opacity = bump(8.25, 13.4, t);
+      note.trail.opacity = note.sprite.material.opacity;
+      if(t>=10.5)s.cue('settled-robe',()=>{
+        const veil=heraldAsh(figure);
+        s.root.add(veil.ash);
+        lastAsh.set(s,veil);
+      });
+      const veil=lastAsh.get(s);
+      if(veil){
+        veil.time.value=t;
+        veil.ash.visible=t>=10.5 && t<14.95;
+      }
     };
     s.act('hands', 'strike', smooth(9, 12.2, t));
-    if (t > 9.5 && t < 13.8) s.stage.mist.emit({
-      x: 0.7 + Math.sin(t * 59) * 0.7, y: s.ground(0, -8) + 0.4, z: -8,
-      vx: 0.9, vy: 0.53, vz: -0.3, color: new THREE.Color('#a6aaa3'), size: 0.18, sizeEnd: 0.7, alpha: 0.25, ttl: 1.4, style: 'mist',
-    });
   },
 };
-const heraldBell = new WeakMap<Shot, { gear: NonNullable<Character['bellStaff']>;from:THREE.Vector3;rotation:THREE.Quaternion;bellFrame:THREE.Quaternion;planted:THREE.Vector3;gripAt:THREE.Vector3 }>();
+const heraldBell = new WeakMap<Shot, ReturnType<typeof takeCrook>>();
+const lastAsh = new WeakMap<Shot, ReturnType<typeof heraldAsh>>();
 
 const widowMemory: Script = {
   id: 'widow-memory', region: 'loom', mood: 'deeps', memory: true, duration: 12,
