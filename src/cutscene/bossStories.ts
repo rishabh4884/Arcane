@@ -1,3 +1,4 @@
+import { BELL_CONTACT } from '../world/bronze.ts';
 import { heraldStar } from '../world/render/HeraldStars.ts';
 import { heraldSeatHeight, sitOnAlder } from '../world/characters/heraldSeat.ts';
 import { firstShadeFrame, firstShadePoint } from '../world/heartwood.ts';
@@ -590,10 +591,10 @@ const heraldMemory: Script = {
     // Cut past the swinging lamp before it crosses his cap. Come in
     // behind the second toll so that the alder is the next thing he sees.
     { t: 4.14, p: G(.6, 1.62, -3.02), l: G(-2.04, 2.17, -7.70), fov: 51 },
-    { t: 4.15, p: G(-6.22, 1.69, -4.14), l: G(-2.02, 2.35, -8.21), fov: 51, ease:'cut' },
-    { t: 5.65, p: G(-2.67, 1.72, -3.15), l: G(-.86, 2.33, -8.15), fov: 51 },
+    { t: 4.15, p: G(-4.63, 1.69, -4.94), l: G(-2.58, 2.32, -7.74), fov: 50, ease:'cut' },
+    { t: 5.65, p: G(-.76, 1.71, -2.95), l: G(-1.08, 2.35, -8.15), fov: 49 },
     { t: 7.22, p: G(1.56, 3.66, -2.4), l:G(-.80,7.85,-9.03), fov:49 },
-    { t: 8.3, p: G(3.4,5.1,-3.2), l:G(-.55,7.98,-10), fov:46 },
+    { t: 8.3, p: G(1.29,5.1,-3.20), l:G(-.55,7.98,-10), fov:46 },
     { t: 9.1, p:G(-2.65,8.08,-11.01), l:G(-.66,8.23,-10.32), fov:46, ease:'cut' },
     { t: 11.85, p:G(-2.47,7.85,-10.99), l:G(-.66,8.32,-10.32), fov:46 },
     { t: 12, p:G(-.43,7.21,-7.78), l:G(-2.26,10.29,-15), fov:54, ease:'cut' },
@@ -611,12 +612,16 @@ const heraldMemory: Script = {
   tick(s, t) {
     const actor=s.actors.get('herald')!;
     actor.input.continuous=true;
+    // Roll the ash shaft in his palm as he turns toward the tree. Keep
+    // the wrist bearing its weight and the bell clear of his cap.
+    actor.figure.bellStaff!.staff.rotation.y=-(1.42-.63*smooth(4.18,5.44,t))*smooth(3.7,4.17,t)*(1-smooth(5.65,7.82,t));
     s.act('herald','idle');
     if(t<5.65) {
       s.travel('herald',[-8,-6.4],[-1.65,-8.15],0,5.65);
       s.look('herald',s.at(.6,-11.3,1.94+5.8*smooth(4.4,5.7,t)));
       // Gather the weight of the crook before checking it with the wrist.
       const beat=t-(t<3.88?2.5:5.4);
+      s.afterPose=()=>actor.figure.bellStaff!.toll(beat);
       const lift=smooth(-1.12,-.35,beat)*(1-smooth(-.35,.07,beat));
       const check=smooth(-.31,-.08,beat)*(1-smooth(-.08,.24,beat));
       actor.input.extra=({rig})=>rig.rot('shoulderR',-.59*lift+.13*check)
@@ -660,6 +665,7 @@ const heraldMemory: Script = {
       };
       s.afterPose=()=>{
         const bones=actor.figure.bones;
+        if(t<6.28)actor.figure.bellStaff!.toll(t-5.4);
         followStar(bones.head,new THREE.Vector3(0,0,1),gaze,load*(1-lower));
         const tip=bones.tip0L.localToWorld(new THREE.Vector3(-.003,-.071,.024));
         const axis=bones.digit0L.worldToLocal(tip);
@@ -675,8 +681,13 @@ const heraldFall: Script = {
   camera: [
     { t:0, p:G(-3.15,1.62,-4.12), l:G(-.26,1.14,-7.2), fov:53 },
     { t:4.9, p:G(-1.98,1.06,-4.67), l:G(-.26,.59,-6.65), fov:42 },
-    { t:7.8, p:G(-1.54,1.04,-4.72), l:G(-.32,.64,-6.50), fov:36 },
-    { t:9.15, p:G(-1.69,1.12,-4.62), l:G(-.28,.73,-6.69), fov:43 },
+    { t:7.8, p:G(-1.54,1.04,-4.72), l:G(-.32,.49,-6.50), fov:38 },
+    { t:8.10, p:G(-1.54,1.04,-4.72), l:G(-.32,.408,-6.50), fov:38 },
+    // Follow the last inch of taut cord. See the tongue strike once
+    // inside the bell, then come back to his hand before it opens.
+    { t:8.11, p:G(-.71,1.53,-5.06), l:G(-.50,2.19,-6), fov:34, ease:'cut' },
+    { t:8.87, p:G(-.67,1.56,-5.00), l:G(-.50,2.18,-6), fov:34 },
+    { t:8.88, p:G(-1.69,1.12,-4.62), l:G(-.28,.598,-6.69), fov:43, ease:'cut' },
     { t:15, p:G(-2.75,1.45,-4.35), l:G(-0.22,0.73,-7.2), fov:51 },
   ],
   sounds: [{ at: 4.21, kind: 'cord' }, { at: 8.08, kind: 'cord' }, { at: 8.25, kind: 'bell' }],
@@ -738,6 +749,14 @@ const heraldFall: Script = {
     const ring = Math.max(0, t - 8.25);
     const {gear,from,rotation,bellFrame,planted,gripAt}=heraldBell.get(s)!;
     const {staff,mount,knot,tongue}=gear;
+    // A carried staff and a preview staff differ in size. Move the
+    // insert up with the ferrule on a slope, keeping the same lens.
+    if(s.stage.fall && t>=8.11 && t<8.88){
+      const scale=staff.scale.y-1;
+      s.camera.position.y+=planted.y-terrainHeight(-1.14,-6)+2.20*scale;
+      s.camera.position.x+=.65*scale;
+      s.camera.updateMatrixWorld(true);
+    }
     const entering=s.entrance<1;
     if(s.stage.fall){
       const plant=smooth(.02,.67,s.entrance);
@@ -753,7 +772,9 @@ const heraldFall: Script = {
       mount.quaternion.copy(local.multiply(bellFrame.clone().slerp(new THREE.Quaternion(),settle)));
     }
     if(!entering)mount.rotation.z = ring > 0 ? Math.sin(ring * 12) * Math.exp(-ring * 2) * 0.32 : 0;
-    tongue.rotation.z=.47*smooth(7.97,8.25,t)*(1-smooth(8.25,8.44,t))-.33*Math.sin(ring*16)*Math.exp(-ring*2.7);
+    // Take up the slack, meet the inner lip on the note, then bounce
+    // away. The rebound runs out before it can strike the far side.
+    tongue.rotation.z=BELL_CONTACT*(ring>0?Math.cos(ring*14)*Math.exp(-ring*2.7):smooth(7.97,8.25,t));
     const end = new THREE.Vector3(-.06+swing,-1.87,.12);
     const pull=smooth(7.9,8.24,t)*(1-smooth(8.4,9.05,t));
     end.x+=.11*pull;end.y-=.28*pull;end.z-=.19*pull;

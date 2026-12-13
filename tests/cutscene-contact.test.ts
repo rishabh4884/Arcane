@@ -64,6 +64,36 @@ describe('the Herald’s last toll',()=>{
     }
     gear.dispose();
   });
+  it('takes up the same cord and touches the casting only on the two walking tolls',()=>{
+    const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
+    const shot=new Shot({scene,camera} as Stage),script=SCRIPTS['herald-memory'];
+    script.build(shot);
+    const gear=shot.get('herald').bellStaff!;
+    const bell=gear.mount.getObjectByName('Cast bronze bell') as THREE.Mesh;
+    const ball=gear.mount.getObjectByName('Clapper') as THREE.Mesh;
+    const link=gear.mount.getObjectByName('Pull cord 1')!;
+    const tri=new THREE.Triangle(),closest=new THREE.Vector3();
+    const {index,attributes}=bell.geometry;
+    for(const cue of script.sounds!){
+      for(const offset of [-.25,-.09,0,.09,.28]){
+        const t=cue.at+offset;
+        shot.t=t;script.tick(shot,t,1/60);shot.update(1/60);
+        const centre=bell.worldToLocal(ball.getWorldPosition(new THREE.Vector3()));
+        let separation=Infinity;
+        for(let i=0;i<index!.count;i+=3){
+          const a=index!.array;
+          tri.setFromAttributeAndIndices(attributes.position, a[i],a[i+1],a[i+2]);
+          if(tri.getArea()>0) separation=Math.min(separation,tri.closestPointToPoint(centre,closest).distanceTo(centre)-.055);
+        }
+        if(offset===0)expect(Math.abs(separation)).toBeLessThan(.0001);
+        else expect(separation).toBeGreaterThan(.002);
+        const tied=ball.worldToLocal(link.localToWorld(new THREE.Vector3(0,.5,0)));
+        expect(tied.length()).toBeLessThan(.055);
+      }
+    }
+    shot.dispose();
+  });
+
   it.each([24,60])('keeps the brace planted and the grasp on the moving cord at %i fps',fps=>{
     const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(54,1.7,.1,200);
     scene.add(camera);
