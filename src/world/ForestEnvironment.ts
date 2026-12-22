@@ -13,7 +13,7 @@ import { PaintedSet } from './PaintedSet.ts';
 import { GroveFootings } from './lastGrove.ts';
 import { stoneObstacles } from './render/StoneBank.ts';
 import { gateFootings } from './seedGate.ts';
-import { HERALD_STARS_GLSL } from './render/HeraldStars.ts';
+import { STORY_SKY_GLSL } from './render/StorySky.ts';
 import { woodedHorizon } from './render/WoodedHorizon.ts';
 import { INK } from './render/InkPaint.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
@@ -158,116 +158,7 @@ export class ForestEnvironment {
       // test then leaves only the sky that actually shows, instead of shading the whole frame first
       // and painting the wood over it. The clouds' noise made this one of the dearest draws.
       vertexShader:'varying vec3 direction;void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position.z=gl_Position.w;}',
-      fragmentShader:`uniform float uTime;uniform vec3 uMoon;uniform float uDaylight;uniform vec3 uAir;uniform vec3 uLitColor;varying vec3 direction;
-        float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-        float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-        float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=n(p)*a;p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
-        ${HERALD_STARS_GLSL}
-        void main(){vec3 d=normalize(direction);
-        float facing=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
-        float upper=smoothstep(-.09,.77,d.y);
-        // The last light on the horizon belongs to the opening under the moon.
-        // The other side of the wood can lose its upper branches into the night.
-        vec3 dusk=vec3(.004,.009,.015)+.11*uAir+vec3(.008,.014,.020)*pow(facing,4.);
-        vec3 c=mix(dusk,vec3(.0013,.0025,.0062),upper);
-        float m=dot(d,uMoon);
-        vec3 east=normalize(cross(uMoon,vec3(0.,1.,0.)));
-        vec3 north=cross(east,uMoon);
-        vec2 lunar=vec2(dot(d,east),dot(d,north))/.024;
-        float radius=length(lunar),pen=max(.012,fwidth(radius));
-        float disc=(1.-smoothstep(1.-pen,1.+pen,radius))*step(0.,m);
-        vec3 face=vec3(lunar,sqrt(max(0.,1.-dot(lunar,lunar))));
-        float sunOnMoon=dot(face,vec3(-.74,.38,-.55));
-        float crescent=smoothstep(-.035-pen,.065+pen,sunOnMoon);
-        float halo=.095*pow(max(0.,m),590.)+.023*pow(max(0.,m),65.);
-        float maria=.91+.09*n(lunar*3.6+4.1);
-
-        // Give each ring of latitude fewer stars towards the pole. Wrap the
-        // catalogue at true north so a reverse walk sees one continuous sky.
-        const float tau=6.2831853;
-        float latitude=asin(clamp(d.y,-1.,1.)), row=floor(latitude*49.);
-        float slots=max(1.,floor(tau*49.*cos((row+.5)/49.)));
-        float longitude=fract(atan(d.x,-d.z)/tau+.5);
-        vec2 sp=vec2(longitude*slots+h(vec2(row,8.)),latitude*49.);
-        vec2 cell=vec2(mod(floor(sp.x),slots),row);
-        vec2 offset=fract(sp)-.5-.57*(vec2(h(cell+1.),h(cell+2.))-.5);
-        float mag=pow(h(cell+9.),6.);
-        float grouping=n(d.xz*8.+d.y*3.7);
-        float rad=.026+.066*mag, pixel=max(.018,49.*max(length(dFdx(d)),length(dFdy(d))));
-        float width=sqrt(rad*rad+.32*pixel*pixel);
-        float star=step(.61,h(cell))*exp(-dot(offset,offset)/(width*width));
-        star*=rad*rad/(width*width)*(.18+.82*mag)*smoothstep(.06,.37,d.y);
-        star*=.96+.04*sin(uTime*(.35+h(cell+3.))+h(cell)*30.);
-
-        // Long cloud shoulders frame stretches of almost bare ink. Their
-        // broad lee sides and thin lit lips stay in place through a camera turn.
-        // At grazing angles a flat cloud deck compresses to a black strip
-        // across the saddle. Turn the outer bank up into the dome and let
-        // the blue air between the ridges take its underside.
-        float high=smoothstep(.08,.49,d.y);
-        vec2 cp=d.xz/max(d.y+.17+.21*(1.-high),.16);
-        vec2 swept=vec2(.91*cp.x+.42*cp.y,-.42*cp.x+.91*cp.y);
-        float cloudMass=fbm(swept*mix(vec2(1.41,1.58),vec2(.83,2.05),high)+vec2(uTime*.006,uTime*.002));
-        float cloud=smoothstep(.40,.69,cloudMass)*smoothstep(.07,.39,d.y);
-        vec3 sky=c*mix(.76,1.,smoothstep(-.14,.40,d.y));
-        // Two banks of the stellar river bend across the vault. The lane
-        // between them stays in ink. Anchor the brushwork to direction so
-        // its shape is continuous across the back of the world as well.
-        vec2 gas=vec2(d.x*.90+d.z*.36,d.y-d.z*.17);
-        float billow=fbm(gas*vec2(4.5,8.)+vec2(.7,1.4));
-        float lane=dot(d,normalize(vec3(-.22,.90,.38)))+.075*sin(gas.x*4.6)
-          +.046*(billow-.49);
-        float elevation=smoothstep(.035,.24,d.y);
-        float veil=exp(-pow(abs(lane-.074)*8.1,2.0))+ .53*exp(-pow(abs(lane+.10)*12.,2.0));
-        float lace=fbm(gas*vec2(6.,18.)+vec2(billow,2.8));
-        float body=smoothstep(.27,.64,billow*.71+.29*lace);
-        float bank=1.-smoothstep(.012,.051,abs(lane+.018-.026*(lace-.5)));
-        vec3 silver=mix(vec3(.013,.022,.041),vec3(.032,.022,.045),smoothstep(.22,.89,lace));
-        float river=veil*body*(1.-.91*bank)*elevation;
-        // Through the chapel fork a second, broken strand turns south.
-        // Keep a dark hollow underneath a curl of blue and a short warm lip.
-        float curl=d.y-.69-.24*d.x+.055*sin(5.*d.x)+.094*(billow-.5);
-        float sweep=smoothstep(.30,.73,d.z);
-        float wisp=sweep*(1.-smoothstep(.012,.16,abs(curl)))*body;
-        float lip=(1.-smoothstep(.003,.044,abs(curl+.056+.028*(lace-.5))))*sweep;
-        sky+=silver*river+wisp*vec3(.006,.011,.021)
-          +lip*vec3(.012,.008,.013)*smoothstep(.43,.65,lace);
-        // Keep whole stars fixed to their cells. The air varies their
-        // brightness continuously across an opening, leaving room for ink.
-        float pocket=smoothstep(.28,.86,grouping+.46*river+.44*wisp);
-        star*=mix(.18,1.,pocket)*(.83+.17*mag);
-        // Leave a pocket of quiet sky around the familiar row. It sits beyond
-        // the branches, so a pan changes the overlap but never the star pattern.
-        float quiet=smoothstep(.943,.989,dot(d,starBend));
-        star*=1.-.86*quiet;
-        // Keep a narrow ribbon of open sky between the two cloud banks.
-        // The weather can veil the road, even after a very long play session.
-        float span=d.y-starBend.y-.29*(d.x-starBend.x)+.033*(lace-.48);
-        cloud*=1.-.72*quiet*(1.-smoothstep(.023,.126,abs(span)));
-        float dark=1.-smoothstep(.0,.28,uDaylight);
-        vec3 tint=mix(vec3(.56,.72,.99),vec3(.99,.78,.55),pow(h(cell+14.),3.));
-        sky+=vec3(.36,.48,.66)*halo+dark*tint*star*(1.-cloud*.93);
-        sky+=dark*(crookedRow(d,pixel/49.)+hangingSeed(d,pixel/49.))*(1.-.84*cloud);
-        vec3 earthshine=vec3(.019,.030,.046)+sky*.35;
-        sky=mix(sky,mix(earthshine,vec3(.84,.90,.96)*maria,crescent),disc);
-        float bankLight=smoothstep(.40,.49,cloudMass)*(1.-smoothstep(.50,.60,cloudMass));
-        vec3 cloudPaint=mix(vec3(.003,.006,.012),vec3(.028,.041,.062),bankLight*(.16+.84*pow(facing,3.)));
-        sky=mix(sky,cloudPaint+vec3(.085,.13,.20)*halo,cloud*.86);
-        // Dawn belongs to the same painted air as the trees and cast, including sky newly exposed
-        // by a travelling camera. Clouds remain broad shapes; no foreground is baked into them.
-        float sunward=.5+.5*dot(normalize(d.xz+vec2(.00001)),normalize(uMoon.xz));
-        vec3 horizon=mix(uAir*.79+vec3(.045,.055,.085),uLitColor*vec3(.89,.72,.56),sunward*sunward);
-        vec3 zenith=mix(uAir,vec3(.18,.35,.51),.81);
-        vec3 daylight=mix(horizon,zenith,smoothstep(-.05,.78,d.y));
-        float cloudBank=smoothstep(.40,.63,cloudMass)*smoothstep(.01,.29,d.y);
-        float brightLip=1.-smoothstep(.00,.113,abs(cloudMass-.49));
-        daylight=mix(daylight,mix(vec3(.32,.38,.43),uLitColor*.86,brightLip*(.34+.64*sunward)),cloudBank*.51);
-        daylight+=uLitColor*(disc*.6+halo*.24);
-        sky=mix(sky,daylight,uDaylight);
-        gl_FragColor=vec4(sky,1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
+      fragmentShader:STORY_SKY_GLSL,
     }));
     const sky=new THREE.Mesh(this.art.geometry(new THREE.SphereGeometry(170,48,24)),material);
     sky.frustumCulled=false;sky.renderOrder=1e9;this.group.add(sky);return sky;

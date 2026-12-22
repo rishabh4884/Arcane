@@ -62,4 +62,23 @@ export const HERALD_STARS_GLSL = `
       light+=amber*.024*exp(-dot(d-tip,d-tip)*2200.);
     }
     return light;
+  }
+  // A swept wing over the western hills, with a close, warm pair at
+  // the shoulder and a much fainter trailing feather.
+  vec3 westWind(vec3 d,float pixel){
+    const vec3 ice=vec3(.65,.81,1.),wheat=vec3(.92,.74,.54);
+    vec3 light=vec3(0.);
+    if(dot(d,normalize(vec3(-.84,.53,.28)))>.963){
+      vec3 joint=normalize(vec3(-.835,.518,.292));
+      light+=familyStar(d,normalize(vec3(-.845,.430,.408)),.0018,.42,pixel,ice);
+      light+=familyStar(d,normalize(vec3(-.85,.457,.37)),.0022,.52,pixel,ice);
+      light+=familyStar(d,joint,.0030,.89,pixel,wheat);
+      light+=familyStar(d,normalize(vec3(-.829,.524,.3)),.0014,.55,pixel,wheat);
+      light+=familyStar(d,normalize(vec3(-.858,.451,.245)),.0020,.55,pixel,ice);
+      light+=familyStar(d,normalize(vec3(-.89,.423,.193)),.0015,.38,pixel,ice);
+      light+=familyStar(d,normalize(vec3(-.915,.438,.11)),.0018,.60,pixel,ice);
+      light+=familyStar(d,normalize(vec3(-.848,.52,.246)),.0013,.37,pixel,ice);
+      light+=wheat*.021*exp(-dot(d-joint,d-joint)*2400.);
+    }
+    return light;
   }`;

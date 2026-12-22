@@ -1,4 +1,5 @@
 import { VALLEY_LIGHT_GLSL } from './ValleyLight.ts';
+import { DISTANT_AIR_GLSL } from './StorySky.ts';
 import * as THREE from 'three';
 import type { ArtResources } from '../storybook.ts';
 import { FIGURE_LIGHT } from '../rig/figureMaterial.ts';
@@ -105,17 +106,40 @@ function skylineTrees(position:number[],wash:number[],index:number[],brow:THREE.
   }
 }
 
+/** A long windward shoulder drops into a steeper broken lee side.
+ * Work in turns around the valley so both sides meet at the same height. */
+function spur(a:number,peak:number,left:number,right:number,height:number){
+  const angle=Math.atan2(Math.sin(a-peak),Math.cos(a-peak));
+  const t=Math.min(1,Math.abs(angle)/(angle<0?left:right));
+  return height*(1-t)*(1-t*t);
+}
+
+function skyline(a:number,layer:number){
+  // The low west horn crosses the shoulder of its larger neighbour.
+  // East of the pass, the fen slopes are cut into uneven terraces.
+  if(layer===1)return spur(a,-1.84,.21,.052,13)+spur(a,-1.95,.24,.082,4.5)
+    +spur(a,-1.88,.14,.032,3)+spur(a,-1.71,.044,.14,3.1)
+    +spur(a,.95,.19,.066,10)+spur(a,1.02,.045,.19,7)
+    +spur(a,-.98,.21,.083,9)+spur(a,2.65,.27,.16,9);
+  if(layer===2)return spur(a,-1.63,.24,.088,10)+spur(a,-1.57,.086,.24,5)
+    +spur(a,-1.26,.19,.41,4.6)+spur(a,-2.07,.31,.10,12)
+    +spur(a,1.17,.13,.38,10)+spur(a,1.29,.055,.18,5)
+    +spur(a,2.82,.14,.37,17)+spur(a,2.71,.12,.045,6);
+  return 0;
+}
+
 /** Hills beyond the walkable wood. The low saddle is where the fen drains.
  * The higher folded country to its west stays in the same place on a return walk. */
 export function woodedHorizon(art:ArtResources):THREE.Mesh {
   const position:number[]=[], wash:number[]=[], index:number[]=[];
   const brow:THREE.Vector3[]=[];
-  const stations=512, folds=[0,.28,.56,.80,1];
+  const folds=[0,.28,.56,.80,1];
   const rises=(a:number,centre:number,width:number)=>Math.exp((Math.cos(a-centre)-1)/width);
   for(let layer=0;layer<3;layer++){
+    const stations=layer===0 ? 512 : 768;
     const start=position.length/3;
-    for(let i=0;i<=stations;i++){
-      const a=(i%stations)/stations*turn, co=Math.cos(a),si=Math.sin(a);
+    for(let i=0;i<stations;i++){
+      const a=i/stations*turn, co=Math.cos(a),si=Math.sin(a);
       // The north pass is seen between the posts of the old gate. Let the
       // first slope fall away so the second and third can cross behind it.
       const pass=rises(a,.27,.109);
@@ -133,19 +157,18 @@ export function woodedHorizon(art:ArtResources):THREE.Mesh {
       // Cut saddles behind the east birches and the drowned chapel.
       // Mountains do not rise in parallel bands at a break in the wood.
       const valley=.79*rises(a,.89,.053)+.90*rises(a,2.13,.073);
-      const crest=(spine+shoulder)*height*(layer===0?1-valley:1) + pass*saddle +
+      const crest=(spine+shoulder)*height*(layer===0?1-valley:1) + pass*saddle + skyline(a,layer) +
         (layer<2?(1.5-layer*.45)*groves*knuckles:Math.sin(a*14+.7)*1.3);
       for(const v of folds){
         const spur=3.8*Math.cos(8*a-layer+v*2)+1.4*Math.sin(21*a+.9*v);
         const r=distance-(1-v)*(17+3*layer+spur);
         const y=-7+v*(crest+7)+(1-v)*v*(spur-3.2);
         position.push(si*r,y,-co*r);
-        if(layer===0&&v===1&&i<stations)brow.push(new THREE.Vector3(si*r,y,-co*r));
+        if(layer===0&&v===1)brow.push(new THREE.Vector3(si*r,y,-co*r));
         wash.push(layer/2,v,.5+.5*Math.cos(8*a+v*1.8-layer));
       }
-      if(i===stations)continue;
       for(let row=0;row<folds.length-1;row++){
-        const p=start+i*folds.length+row,next=p+folds.length;
+        const p=start+i*folds.length+row,next=start+((i+1)%stations)*folds.length+row;
         index.push(p,p+1,next,next,p+1,next+1);
       }
     }
@@ -162,6 +185,7 @@ export function woodedHorizon(art:ArtResources):THREE.Mesh {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         gl_Position.z=min(gl_Position.z,gl_Position.w*.99998);}`,
     fragmentShader:`${VALLEY_LIGHT_GLSL}
+      ${DISTANT_AIR_GLSL}
       uniform vec3 uAir;uniform float uDaylight;uniform vec3 uMoon;
       varying vec3 pigment;varying vec3 face;varying vec3 world;
       void main(){
@@ -171,13 +195,18 @@ export function woodedHorizon(art:ArtResources):THREE.Mesh {
         float wash=smoothstep(.19,.78,height);
         float shoulder=smoothstep(.32,.79,pigment.z+height*.18);
         float low=1.-smoothstep(.0,8.2,world.y);
-        vec3 near=mix(vec3(.013,.025,.032),vec3(.006,.012,.016),wash);
-        near*=.84+.26*shoulder+.18*low;
-        vec3 far=mix(vec3(.020,.036,.054),vec3(.011,.022,.035),wash);
-        vec3 night=mix(near,far,ridge)+uAir*(.10+.13*ridge);
-        night*=.81+.24*facet+.065*height;
-        vec3 daylight=mix(uAir*vec3(.38,.51,.48),uAir*vec3(.79,.85,.85),ridge);
-        daylight*=.85+.15*facet+.09*height;
+        vec3 sight=world-cameraPosition;
+        float reach=length(sight);
+        float facing=skyFacing(sight/reach,normalize(uMoon.xz));
+        vec3 blue=lastBlue(facing,uAir);
+        // A distinct dark brow on each slope. Footing takes the reflected
+        // light of the next valley. Keep sky brighter than the far peak.
+        float plane=smoothstep(.23,.58,dot(n,uMoon));
+        float stone=.33+.32*ridge+.07*shoulder+.10*plane+.055*facet;
+        vec3 night=mix(blue*(.94+.13*low),blue*stone,wash);
+        vec3 daylight=mix(uAir*vec3(.38,.51,.48),uAir*vec3(.73,.80,.82),ridge);
+        daylight*=.77+.12*facet+.15*plane+.09*height;
+        daylight+=vec3(.14,.080,.04)*plane*wash*ridge;
         vec3 paint=mix(night,daylight,uDaylight);
         if(pigment.x<0.) {
           float light=height*(.5+.5*facet);
@@ -197,11 +226,9 @@ export function woodedHorizon(art:ArtResources):THREE.Mesh {
         // At the first bend the crowns 75 m away admit small glimpses
         // of coppice another 25 m behind. Lose the far wood in the
         // same blue air as the oaks, keeping the high skyline distinct.
-        vec3 sight=world-cameraPosition;
-        float reach=length(sight);
         float hollow=1.-smoothstep(.034,.238,sight.y/max(reach,1.));
-        float air=smoothstep(39.,108.,reach)*(.31+.36*hollow)*(1.-uDaylight);
-        paint=mix(paint,uAir,air);
+        float air=smoothstep(39.,108.,reach)*(.22+.40*hollow)*(1.-uDaylight);
+        paint=mix(paint,mix(blue*.72,uAir,hollow),air);
         gl_FragColor=vec4(paint,1.0);
         #include <colorspace_fragment>
       }`
