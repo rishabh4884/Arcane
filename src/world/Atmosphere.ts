@@ -174,12 +174,12 @@ export class FogWisps {
 export class MoonShafts {
   readonly group = new THREE.Group();
   private readonly material: THREE.ShaderMaterial;
-  private readonly geometry = airSections(8);
+  private readonly geometry = airSections(12);
 
   constructor(time: { value: number }, motion: { value: number }) {
     this.material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { ...canopyLight, uTime: time, uMotion: motion, uDaylight: INK.uDaylight, uSeed: { value: 0 } },
+      uniforms: { ...canopyLight, uTime: time, uMotion: motion, uDaylight: INK.uDaylight, uSeed: { value: 0 }, uBody:{value:1} },
       vertexShader: `
         varying vec3 local; varying vec3 world; varying vec3 eye; varying float spacing;
         ${AIR_SECTION_GLSL}
@@ -188,38 +188,61 @@ export class MoonShafts {
           local=airSection(position,axis);
           world=(modelMatrix*vec4(local,1.)).xyz;
           eye=(viewMatrix*vec4(world,1.)).xyz;
-          spacing=length(axis)*2./8.;
+          spacing=length(axis)*2./12.;
           gl_Position=projectionMatrix*vec4(eye,1.);
         }`,
       fragmentShader: `
-        uniform float uTime; uniform float uMotion; uniform float uSeed; uniform float uDaylight;
+        uniform float uTime; uniform float uMotion; uniform float uSeed; uniform float uBody; uniform float uDaylight;
         varying vec3 local; varying vec3 world; varying vec3 eye; varying float spacing;
         ${CANOPY_LIGHT_GLSL}
         ${NOISE_GLSL}
         void main(){
-          float envelope=1.-smoothstep(.26,.95,dot(local,local));
-          float height=.5+.5*local.y;
-          envelope*=smoothstep(0.,.17,height)*(1.-smoothstep(.78,1.,height));
-          if(envelope<.012)discard;
+          float distanceToEye=length(eye);
+          vec2 across=local.xz;
+          float envelope=1.-smoothstep(.22,.97,dot(local,local));
+          envelope*=smoothstep(.9,3.3,distanceToEye)*(1.-smoothstep(22.,37.,distanceToEye));
+          if(envelope<.009)discard;
           float opening=moonThroughWood(world);
           if(opening<.01)discard;
-          // A clear strip and a few soft streaks run the length of the
-          // opening. Passing branches interrupt the light at their own depth.
-          vec2 crossWind=local.xz*2.7+vec2(.14*local.y,uSeed);
-          float dust=aNoise(crossWind+vec2(uTime*.031*uMotion,0.));
-          float density=.0068*envelope*opening*smoothstep(.16,.86,dust);
-          float travel=spacing*length(eye)/max(.1,-eye.z);
-          float alpha=1.-exp(-density*travel);
-          vec3 scatter=mix(vec3(.25,.39,.52),vec3(.77,.64,.43),uDaylight);
+          // Two neighbouring cuts in the same bank of air. The strength
+          // follows forest shadow at every section. Faint dust moves through
+          // that light without dragging its boundary away from the branches.
+          float tick=uTime*uMotion;
+          float sweep=across.x-.32*across.y;
+          float window=1.-smoothstep(.07,.37,abs(sweep+.13));
+          float sliver=1.-smoothstep(.022,.104,abs(sweep-.38));
+          float veil=aNoise(across*2.7+vec2(.05*local.y+.04*tick,uSeed));
+          float dust=aNoise(world.xz*.49+vec2(.033*tick,uSeed+world.y*.31));
+          float air=(.13+.68*window+.33*sliver)*(.42+.68*veil+.24*dust);
+          // Face a shaft end-on and the eye sees it through a longer
+          // column. Limit glare there so a threat can enter it in silhouette.
+          float travel=spacing*distanceToEye/max(.1,-eye.z);
+          float density=.020*uBody*air*envelope*opening;
+          float alpha=1.-exp(-density*min(travel,1.4));
+          vec3 scatter=mix(vec3(.234,.37,.512),vec3(.84,.65,.37),uDaylight);
           gl_FragColor=vec4(scatter,alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     });
     const random = seededRandom(0x700d);
-    // In the authored world light comes down only where the canopy opens over the clearing.
-    const sites = AUTHORED_WORLD || PAINTED_WORLD ? [[2.5,-11],[-4,-19],[-32,25],[22,-34],[-17,42],[27,9]] : [[-7, -6], [2.5, -10], [9, -17], [-3, -20], [-12, -25]];
-    for (const [x, z] of sites) {
+    // Surveyed patches of exposed ground in the moon depth pass. Each
+    // ellipsoid starts below the floor and leans up toward the same moon
+    // as the shadow map. Keep long, quiet sections between misty openings.
+    // x, z, half-width, strength, extent along the incoming light
+    const sites = PAINTED_WORLD ? [
+      [-36.60,21.58,2.55,.92,23],[-29.43,-25.22,2.22,.84,17],
+      [-9.84,-35.99,1.51,.62,16],[26.02,-35.57,2.38,.95,20],
+      [34.18,3.15,2.47,.82,20],[28.38,22.97,1.80,.94,17],
+      [11.21,38.55,2.82,.71,24],[1.48,36.44,2.13,1.16,18],
+      [-20.56,-18.75,2.19,.74,24],[9.26,-20.12,2.34,.75,22],
+      [18.85,-4.48,2.43,.91,19],[10.84,21.04,2.73,.76,23],
+      [-12.74,15.25,1.82,.93,18],[-7.69,-2.04,1.93,.68,19],
+      [3.22,-8.73,2.55,.78,20],[4.17,7.69,2.62,.70,21],
+    ] : AUTHORED_WORLD ? [[2.5,-11],[-4,-19],[-32,25],[22,-34],[-17,42],[27,9]]
+      : [[-7,-6],[2.5,-10],[9,-17],[-3,-20],[-12,-25]];
+    this.group.name='Moonlight through the wood';
+    for (const [x,z,radius=1.05+random()*1.55,body=.29,height=22+random()*8] of sites) {
       const material = this.material.clone();
       Object.assign(material.uniforms,canopyLight);
       material.uniforms.uTime = time;
@@ -227,11 +250,10 @@ export class MoonShafts {
       material.uniforms.uDaylight = INK.uDaylight;
       material.uniforms.uSeed.value = random() * 50;
       const shaft = new THREE.Mesh(this.geometry, material);
-      const height = 22 + random() * 8;
-      const radius=1.05+random()*1.55;
+      material.uniforms.uBody.value=body;
       shaft.scale.set(radius,height*.5,radius*.71);
       shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),MOON_DIRECTION);
-      shaft.position.set(x,terrainHeight(x,z)-.35,z).addScaledVector(MOON_DIRECTION,height*.5);
+      shaft.position.set(x,terrainHeight(x,z)-(PAINTED_WORLD?1.64:.35),z).addScaledVector(MOON_DIRECTION,height*.5);
       shaft.renderOrder = 4;
       this.group.add(shaft);
     }

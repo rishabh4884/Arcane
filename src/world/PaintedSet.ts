@@ -7,7 +7,7 @@ import { TreeShelter } from './render/TreeShelter.ts';
 import {crownSprays} from './render/CrownSprays.ts';
 import {forestStands} from './render/SilverBirch.ts';
 import {meadowOaks,meadowCrown} from './render/MeadowOaks.ts';
-import {CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight,branchPlan,skySpan} from './render/CanopyLight.ts';
+import {BANK_LIGHT_GLSL,CANOPY_LIGHT_GLSL,canopyLight,paintCanopyLight,branchPlan,skySpan} from './render/CanopyLight.ts';
 import {lastGrove,lowBoughs} from './lastGrove.ts';
 import { fracture, fractureMask } from './fx/fracture.ts';
 import * as THREE from 'three';
@@ -107,6 +107,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       ${fractureMask}
       ${LANTERN_GLSL}
       ${CANOPY_LIGHT_GLSL}
+      ${BANK_LIGHT_GLSL}
       ${VALLEY_LIGHT_GLSL}
       float psHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float psNoise(vec2 p) {
@@ -166,7 +167,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
         #else
           float light = dot(normalize(vNormalW), uFillDir) * 0.5 + 0.5;
           vec3 local = vColor * mix(uShadeColor, mix(uMidColor, uLitColor, smoothstep(0.72, 0.82, light)), smoothstep(0.4, 0.5, light));
-          float moon=moonThroughWood(vRestWorld+vec3(0.,.075,0.));
+          float moon=bankMoon(vRestWorld+vec3(0.,.075,0.),uTime);
           #if GROUND
             vec2 soil=vRestWorld.xz;
             vec4 trail=texture2D(tTread,soil/uTrailSpan+.5);

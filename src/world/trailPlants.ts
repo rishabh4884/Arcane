@@ -13,7 +13,7 @@ import { chapelVerge } from './chapelBank.ts';
 import type { SwardBed } from './swardBed.ts';
 import { soilPaint, soilSurface, treePlacements } from './woodlandLayout.ts';
 import { INK } from './render/InkPaint.ts';
-import { CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
+import { BANK_LIGHT_GLSL,CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
 import { LANTERN_GLSL,groveLamps,SPELL_LIGHTS } from './LanternLighting.ts';
 import { FIGURE_LIGHT } from './rig/figureMaterial.ts';
 import { forestLayout } from './forestSites.ts';
@@ -55,16 +55,17 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
       }`,
     fragmentShader:`
       varying vec3 pigment,world,n;varying float blade;
-      uniform vec3 uFillDir,uMoonDir,uAir;
+      uniform vec3 uFillDir,uMoonDir,uAir;uniform float time;
       ${LANTERN_GLSL}
       uniform float uDaylight;
       ${CANOPY_LIGHT_GLSL}
+      ${BANK_LIGHT_GLSL}
       ${VALLEY_LIGHT_GLSL}
       ${fractureMask}
       void main(){
         if(insideFracture(world.xz))discard;
         vec3 normal=normalize(n);if(!gl_FrontFacing)normal=-normal;
-        float openness=moonThroughWood(world+vec3(0.,.08,0.));
+        float openness=bankMoon(world+vec3(0.,.08,0.),time);
         float tip=blade<0. ? clamp(-blade-.02,0.,1.) : smoothstep(.03,.55,blade);
         float lit=smoothstep(-.08,.26,dot(normal,uFillDir));
         vec3 c=pigment*mix(vec3(.30,.34,.36),vec3(.74,.80,.71),.23+lit*.48+tip*.29);

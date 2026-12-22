@@ -1,3 +1,4 @@
+import { woodlandWindGLSL } from './woodlandWind.ts';
 import * as THREE from 'three';
 
 /** The same moon that appears through the crown casts through its actual openings. */
@@ -63,20 +64,24 @@ export const CANOPY_LIGHT_GLSL=`
   vec3 skyUnderBoughs(vec3 p,float moon,float strength){
     return mix(vec3(1.),vec3(.38,.46,.57),boughCover(p)*strength*(1.-.84*moon));
   }
-  float moonThroughWood(vec3 world) {
-    if(uHasCanopy<.5)return 1.;
+  vec2 shadeLayers(vec3 world) {
+    if(uHasCanopy<.5)return vec2(0.);
     vec3 p=(uCanopyVP*vec4(world,1.)).xyz*.5+.5;
-    if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;
+    if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return vec2(0.);
     vec2 pixel=p.xy*1536.-.5,part=fract(pixel);
-    float open=0.;
+    vec2 blocked=vec2(0.);
     for(int i=0;i<4;i++){
       vec2 corner=vec2(i%2,i/2);
       vec2 weight=mix(1.-part,part,corner);
       vec2 rg=texture2D(uCanopy,(floor(pixel)+corner+.5)/1536.).rg;
       float depth=rg.x+rg.y/255.;
-      open+=weight.x*weight.y*smoothstep(p.z-.0025,p.z-.0006,depth);
+      float shade=weight.x*weight.y*(1.-smoothstep(p.z-.0025,p.z-.0006,depth));
+      blocked+=shade*vec2(1.,smoothstep(.020,.049,p.z-depth));
     }
-    return smoothstep(.04,.96,open);
+    return blocked;
+  }
+  float moonThroughWood(vec3 world){
+    return 1.-smoothstep(.04,.96,shadeLayers(world).x);
   }
 `;
 
@@ -137,3 +142,21 @@ export function paintCanopyLight(renderer:THREE.WebGLRenderer,grove:THREE.Group,
     trail.dispose();atlas.dispose();
   }};
 }
+
+/** Only the shadow of high, flexible boughs moves. Compare the second depth
+ * sample along the wind at the height of the blocker. The near part of
+ * the shadow stays anchored to the foot of the trunk or boulder. */
+export const BANK_LIGHT_GLSL = `
+  ${woodlandWindGLSL}
+  float bankMoon(vec3 site,float seconds) {
+    vec2 shadow=shadeLayers(site);
+    vec2 gap=site.xz-cameraPosition.xz;
+    float near=1.-smoothstep(225.,676.,dot(gap,gap));
+    float gust=woodlandWind(site.xz+vec2(-6.3,-16.2),seconds-.27)*near;
+    if(gust>.01){
+      float moving=shadeLayers(site-vec3(.093,0.,.056)*gust).y;
+      shadow.x+=.86*(moving-shadow.y);
+    }
+    return 1.-smoothstep(.03,.97,shadow.x);
+  }
+`;
