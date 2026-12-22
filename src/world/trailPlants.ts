@@ -1,3 +1,4 @@
+import { plantedOnTurf, vergePoint, vergeLips } from './trailCut.ts';
 import { fenWater, reedFans } from './fenWater.ts';
 import { brokenClay, caughtLeaves } from './clayShelves.ts';
 import { VALLEY_LIGHT_GLSL } from './render/ValleyLight.ts';
@@ -10,7 +11,7 @@ import { LEVELS } from '../game/campaign.ts';
 import { trailFrame, cookingFire, flowerBank, yardRadius } from './journeyFrame.ts';
 import { chapelVerge } from './chapelBank.ts';
 import type { SwardBed } from './swardBed.ts';
-import { GROUND, paintedGround, soilSurface, treePlacements } from './woodlandLayout.ts';
+import { soilPaint, soilSurface, treePlacements } from './woodlandLayout.ts';
 import { INK } from './render/InkPaint.ts';
 import { CANOPY_LIGHT_GLSL,canopyLight } from './render/CanopyLight.ts';
 import { LANTERN_GLSL,groveLamps,SPELL_LIGHTS } from './LanternLighting.ts';
@@ -82,7 +83,12 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
           // plane on the open side. Leave undercut sheaths against the bank.
           float sweep=.5+.5*sin(world.x*1.82+world.z*2.14+.76*sin(world.z*3.2));
           exposed*=smoothstep(.25,.83,sweep);
-          c*=mix(vec3(.40,.43,.53),vec3(.72,.72,.76),exposed);
+          c*=mix(vec3(.42,.40,.46),vec3(.81,.78,.80),exposed);
+          float groundWash=1.-smoothstep(.025,.20,blade);
+          c=mix(c,vec3(dot(c,vec3(.24,.55,.21)))*vec3(1.,.94,.95),groundWash*.61);
+          // The sun reaches into the translucent upper half of a stand
+          // on the way out of the wood. Keep its buried folds cool.
+          c*=1.+uDaylight*(1.35+2.6*openness)*vec3(1.12,1.10,.69);
           catchLight*=.35+.65*exposed;
         }
         else{
@@ -103,30 +109,8 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
   const patches=new Map<string,{vertices:number[],colors:number[],indices:number[],fungi:FungalSite[]}>();
   let vertices:number[]=[],colors:number[]=[],indices:number[]=[];
   const paint=new THREE.Color(), rng=seededRandom(834629);
-  const tri=(a:Point,b:Point,c:Point,color:string,light:number)=>{
-    const i=vertices.length/3;indices.push(i,i+1,i+2);
-    vertices.push(...a,...b,...c);
-    paint.set(color).multiplyScalar(light*.86);
-    for(let i=0;i<3;i++)colors.push(paint.r,paint.g,paint.b);
-  };
   const earth=new THREE.Color(),bladePaint=new THREE.Color(),mixed=new THREE.Color();
-  const soilB=new THREE.Color(),soilC=new THREE.Color();
-  const soilColors=PAINTED_WORLD?paintedGround().colors:undefined;
-  function basalColor(x:number,z:number) {
-    if(!soilColors)return earth.set('#383b2e');
-    // Pick up pigment from the actual triangle under the sheath.
-    const u=THREE.MathUtils.clamp(x+GROUND.size*.5,0,GROUND.seg-.00001);
-    const v=THREE.MathUtils.clamp(z+GROUND.size*.5,0,GROUND.seg-.00001);
-    const i=Math.floor(u),j=Math.floor(v),fx=u-i,fz=v-j,row=GROUND.seg+1;
-    const at=(j*row+i)*3;
-    if(fx+fz<=1)
-      return earth.fromArray(soilColors,at).multiplyScalar(1-fx-fz)
-        .add(soilB.fromArray(soilColors,at+3).multiplyScalar(fx))
-        .add(soilC.fromArray(soilColors,at+row*3).multiplyScalar(fz));
-    return earth.fromArray(soilColors,at+(row+1)*3).multiplyScalar(fx+fz-1)
-      .add(soilB.fromArray(soilColors,at+3).multiplyScalar(1-fz))
-      .add(soilC.fromArray(soilColors,at+row*3).multiplyScalar(1-fx));
-  }
+  const basalColor=(x:number,z:number)=>PAINTED_WORLD?soilPaint(x,z,earth):earth.set('#383b2e');
   // A ribbon has two continuous turned faces and a narrow fold between them.
   // Returning its axis lets a pinna, oat or seed spike attach to the posed stem.
   const leaf=(x:number,y:number,z:number,angle:number,length:number,height:number,width:number,color:string,
@@ -184,14 +168,23 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
   // against the hillside, including where the terrain crosses a metre cell.
   const fallenLeaf=(x:number,z:number,turn:number,span:number,width:number,lift:number,color:string)=>{
     const dx=Math.cos(turn),dz=Math.sin(turn);
-    const point=(t:number,w:number,curl:number):Point=>{
-      const px=x+dx*t*span-dz*w*width,pz=z+dz*t*span+dx*w*width;
-      return [px,ground(px,pz)+.009+curl*lift,pz];
-    };
-    const toe=point(0,0,.03),crease=point(.52,0,.16),tip=point(1,.23,.76);
-    const left=point(.37,-1,.49),right=point(.46,.9,.82),lobe=point(.73,-.74,.66);
-    tri(toe,left,crease,color,.67);tri(left,lobe,crease,color,.78);
-    tri(lobe,tip,crease,color,.84);tri(toe,crease,right,color,1.07);tri(right,crease,tip,color,1.02);
+    const first=vertices.length/3,tilt=.62*Math.sin(x*5.41-z*2.6);
+    // A curled lengthwise crease carries a smaller, warmer plane. Leave
+    // one ear chipped and turn the other under as it meets the ground.
+    const lobes=[[0,.025],[.18,.15],[.32,.83],[.48,.98],[.63,.75],[.74,.83],[.89,.38],[1,.014]];
+    for(const [t,w] of lobes){
+      const row=vertices.length/3;
+      for(const side of [-1,0,1]){
+        const cross=w*side*(1-.31*side*Math.sin(6*t+turn));
+        const bow=tilt*t*t+cross;
+        const px=x+dx*t*span-dz*bow*width,pz=z+dz*t*span+dx*bow*width;
+        const curl=(.53+tilt*side*.61)*Math.abs(cross)+.79*t**5;
+        vertices.push(px,ground(px,pz)+.004+curl*lift,pz);
+        paint.set(color).multiplyScalar((side===0?.56:side===1?1.06:.74)*(.61+.38*t));
+        colors.push(paint.r,paint.g,paint.b);
+      }
+      if(row!==first)for(let i=row;i<row+2;i++)indices.push(i-3,i-2,i,i,i-2,i+1);
+    }
   };
   const ledges=PAINTED_WORLD?stoneBeds(forestLayout()):[];
   function setPatch(x:number,z:number){
@@ -532,6 +525,48 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
   const fungi:FungalSite[]=[];
   // Use the same patch, lamp and fracture mask as the leaves on the
   // bank. Record the end of the moving shoots before adding the soil.
+  // Lay the ribbon grass along a friable edge. Derive its bend height
+  // from the planted crown, so even the strongest gust holds the roots.
+  const sod=PAINTED_WORLD?vergeLips():[];
+  const anchors=new Map<typeof vertices,number[]>();
+  const grass=seededRandom(8363);
+  for(const lip of sod){
+    setPatch(lip.x,lip.z);
+    const wet=lip.kind==='water', high=lip.kind==='oats';
+    const hue=wet?'#627359':high?'#858056':lip.kind==='shade'?'#545455':'#666f44';
+    const run=lip.a+(.5-grass())*1.32;
+    const centre=grass()-.5;
+    // Rubbed leaves collect in the notch, with one lifted corner projecting
+    // over a sheltered sliver of bare earth. Leave the rest uninterrupted.
+    if(grass()>.38){
+      for(let n=0,count=2+grass()*5;n<count;n++){
+        const {x,z}=vergePoint(lip,lip.split+(grass()-.5)*.49,-.08-grass()*.21);
+        const len=.08+.23*grass();
+        fallenLeaf(x,z,lip.a+grass()*1.79+2.4,len,len*(.18+grass()*.18),.018+.027*grass(),
+          n===1?'#986841':n%2?'#654535':'#776044');
+      }
+    }
+    const plumes=2+Math.floor(grass()*(wet?7:4));
+    const locks=anchors.get(vertices)??[];anchors.set(vertices,locks);
+    sward?.plant(lip.x,lip.z,lip.a,lip.length*1.12,lip.depth*.93);
+    for(let k=0;k<plumes;k++){
+      const t=centre+.86*(k/plumes-.45)+.095*(grass()-.5),turn=run+.55*Math.sin(3.6*t+lip.seed);
+      const col=grass()<.24?3:grass()>.59?4:5;
+      const h=(wet?.345:high?.28:.24)*(.46+.87*grass())*(1-.72*t*t);
+      const num=3+Math.floor(grass()*4);
+      for(let b=0;b<num;b++){
+        const lean=(b/(num-1)-.5)*2,ang=turn+lean*1.07+grass()*.48;
+        const p=plantedOnTurf(lip,t+lean*.045,col);
+        const y=p.y-.013;
+        const begin=vertices.length/3;
+        const long=b===0||b===num-1;
+        leaf(p.x,y,p.z,ang,h*(long?1.67:.51+grass()*.82),
+          h*(long?.79:.85+grass()*.65),(.011+.016*grass())*(wet?1.38:1.07),hue,
+          long?.51:.19,.25*lean);
+        locks.push(begin,vertices.length/3,y);
+      }
+    }
+  }
   const shoots=new Map(Array.from(patches.values(),p=>[p,p.vertices.length/3] as const));
   const clay=new THREE.Color('#996c4c');
   brokenClay(ground,setPatch,(x,y,z,light,join,stride)=>{
@@ -546,6 +581,10 @@ export function trailPlants(time:{value:number},sward?:SwardBed) {
     const heights=new Float32Array(blades+patch.fungi.reduce((n,site)=>n+fungusVertices(site),0));
     const moving=shoots.get(patch)??0;
     for(let i=0;i<moving;i++)heights[i]=Math.max(0,patch.vertices[i*3+1]-ground(patch.vertices[i*3],patch.vertices[i*3+2]));
+    const locks=anchors.get(patch.vertices)??[];
+    for(let j=0;j<locks.length;j+=3){
+      for(let i=locks[j];i<locks[j+1];i++)heights[i]=Math.max(0,patch.vertices[3*i+1]-locks[j+2]);
+    }
     fungi.push(...patch.fungi);
     const near:number[]=[],far:number[]=[];
     for(const site of patch.fungi)plantFungus(site,patch.vertices,patch.colors,near,far,heights);

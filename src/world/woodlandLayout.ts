@@ -92,6 +92,24 @@ export function soilSurface(x:number,z:number):number {
   return u+v<=1?a+u*(b-a)+v*(d-a):b*(1-v)+d*(1-u)+pos[k+(stride+1)*3]*(u+v-1);
 }
 
+const soilB=new THREE.Color(),soilC=new THREE.Color();
+
+export function soilPaint(x:number,z:number,earth:THREE.Color) {
+  const soilColors=paintedGround().colors;
+  // Pick up pigment from the actual triangle under the sheath.
+  const u=THREE.MathUtils.clamp(x+GROUND.size*.5,0,GROUND.seg-.00001);
+  const v=THREE.MathUtils.clamp(z+GROUND.size*.5,0,GROUND.seg-.00001);
+  const i=Math.floor(u),j=Math.floor(v),fx=u-i,fz=v-j,row=GROUND.seg+1;
+  const at=(j*row+i)*3;
+  if(fx+fz<=1)
+    return earth.fromArray(soilColors,at).multiplyScalar(1-fx-fz)
+      .add(soilB.fromArray(soilColors,at+3).multiplyScalar(fx))
+      .add(soilC.fromArray(soilColors,at+row*3).multiplyScalar(fz));
+  return earth.fromArray(soilColors,at+(row+1)*3).multiplyScalar(fx+fz-1)
+    .add(soilB.fromArray(soilColors,at+3).multiplyScalar(1-fz))
+    .add(soilC.fromArray(soilColors,at+row*3).multiplyScalar(1-fx));
+}
+
 export interface TreePlacement { kind: string; x: number; y: number; z: number; scale: number; yaw: number; lod: 0 | 1 | 2; sector: number }
 
 export const TREE_KINDS = ['oak_edge_a', 'oak_edge_b', 'birch_edge_a', 'snag_edge_a'];

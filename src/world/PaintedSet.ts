@@ -16,6 +16,7 @@ import { BOWER_LAMP, LANTERN_GLSL, groveLamps, SPELL_LIGHTS, supperPot } from '.
 import { type PaintCamera, viewLogScore } from './paintedShots.ts';
 import { forestLayout } from './spatial.ts';
 import { clayBounds, footwayPaint } from './footwayPaint.ts';
+import { turfGeometry } from './trailCut.ts';
 import { trailMask } from './journeyFrame.ts';
 import { GROUND, paintedGround, treePlacements } from './woodlandLayout.ts';
 import { ForestTreeDetail } from './render/ForestTreeDetail.ts';
@@ -70,7 +71,10 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
+      varying vec2 vFold;
+      attribute vec2 bankFold;
       void main() {
+        vFold = bankFold;
         vColor = color.rgb;
         vec4 local = vec4(position, 1.0);
         vec3 n = normal;
@@ -98,6 +102,7 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
       varying vec3 vRestWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
+      varying vec2 vFold;
       uniform vec3 uFillDir; uniform vec3 uMoonDir; uniform vec3 uMidColor; uniform vec3 uLitColor; uniform vec3 uShadeColor; uniform vec3 uAir;
       ${fractureMask}
       ${LANTERN_GLSL}
@@ -167,15 +172,29 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             vec4 trail=texture2D(tTread,soil/uTrailSpan+.5);
             float mould=psNoise(soil*vec2(.72,.52)+.49*psNoise(soil*.24));
             float brush=psNoise(soil*mat2(.90,.34,-.47,1.38));
-            float sleeve=smoothstep(.025,.68,trail.r+(mould-.50)*.43+(brush-.5)*.23)*uRoad;
+            // A soft wash carries the larger road through the trees. The edge
+            // of the compressed step breaks sharply across that same wash.
+            // Confine the cut to the survey so fields never sprout stray paths.
+            float nick=psNoise(soil*mat2(2.83,1.74,-2.51,3.28)+.54*mould);
+            float wear=trail.r+(.42*(mould-.50)+.17*(brush-.5)+.24*(nick-.5))*smoothstep(0.,.19,trail.r);
+            float crestMark=psNoise(soil*mat2(5.34,-2.67,2.23,4.68)+nick);
+            float grade=smoothstep(.016,.74,wear);
+            float tear=smoothstep(.16,.39,wear+.11*(crestMark-.5));
+            float sleeve=(.55*grade+.45*tear)*uRoad;
             float yard=smoothstep(.04,.96,trail.b+(mould-.5)*.24)*uRoad;
             // Large fields of leaf mould and silt cut across the path. Sharper
             // edges belong to the shoulder that faces the sky.
             float slope=dot(normalize(vNormalW).xz,normalize(uMoonDir.xz));
             float cut=smoothstep(.33,.59,brush*.47+.53*mould+slope*1.65);
-            vec3 bank=vColor*mix(vec3(.47,.48,.63),vec3(.79,.71,.76),.71*cut+.29*mould);
+            // The long hue changes belong to the lay of the land. A smaller
+            // turned face rests inside one of those broad areas of paint.
+            float crest=smoothstep(.45,.59,brush*.43+.31*mould+.26*nick+slope*.66);
+            vec3 soilDye=mix(vColor,vec3(.026,.024,.020),.37);
+            vec3 bank=soilDye*mix(vec3(.39,.36,.50),vec3(.79,.65,.70),.57*cut+.19*mould+.24*crest);
             float verge=smoothstep(.03,.28,sleeve)*(1.-smoothstep(.36,.75,sleeve));
-            bank*=1.-verge*.31;
+            bank*=1.-verge*.25;
+            float ledge=(smoothstep(.11,.22,wear)-smoothstep(.23,.34,wear))*uRoad;
+            float rut=smoothstep(.49,.78,wear)*(1.-smoothstep(.76,.94,wear))*uRoad;
             float damp=trail.g*uRoad*(1.-yard);
             vec3 loam=mix(bank*.65,vec3(.031,.023,.019),.67);
             float scuff=smoothstep(.36,.59,.56*mould+.44*brush+.08*trail.r+slope*.85);
@@ -185,14 +204,19 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             vec3 earth=mix(loam,vec3(.044,.031,.022),scuff);
             earth+=vec3(.034,.012,.002)*heel*(.27+.73*brush);
             earth=mix(earth,earth*vec3(.64,.70,.84),damp);
+            earth*=.74+.17*crest+.11*nick-.13*rut*(1.-crest);
+            float fleck=smoothstep(.51,.61,crestMark*.36+nick*.49+brush*.15);
+            earth+=vec3(.0083,.0047,.0028)*fleck*(.36+.64*scuff);
+            bank*=.92+.18*fleck;
+            earth+=vec3(.012,.007,.004)*ledge*crest;
             local=mix(bank,earth,max(sleeve,yard));
             local=mix(local,earth*vec3(.80,.76,.74),yard*.60);
             float contact=max(trail.a,uRoad*textureLod(uBranches,branchUV(vRestWorld),0.).a);
             vec2 clayUV=(soil-uClayBounds.xy)/uClayBounds.zw;
             if(uRoad>.5 && all(greaterThanEqual(clayUV,vec2(0.))) && all(lessThanEqual(clayUV,vec2(1.)))){
               vec3 slip=texture2D(tClay,clayUV).rgb*(1.-yard);
-              local*=1.-.91*slip.g;
-              local+=slip.r*vec3(.064,.034,.015)*(.55+.45*brush);
+              local*=1.-.93*slip.g;
+              local+=slip.r*vec3(.078,.045,.025)*(.59+.41*brush);
               // A little sky in the wet hollow. Look up the reflected
               // sightline into the actual crowns. The dark silt stays
               // put as cool light moves across the lip on a return walk.
@@ -236,10 +260,14 @@ function projectedMaterial(slots: Slots, surface: Surface, fallback: THREE.Color
             leaf*=(1.-smoothstep(.13,.46,length(fwidth(grid))))*(1.-.81*max(sleeve,yard));
             // The wind scours the open ground and leaves pockets of litter
             // in the lee of a bank or a root. Keep the long soil strokes clear.
-            float pocket=smoothstep(.42,.71,mould*.47+brush*.53+.33*bed+.46*contact);
+            float pocket=smoothstep(.42,.71,mould*.47+brush*.53+.33*bed+.46*contact+.24*verge);
             leaf*=.17+.83*pocket;
-            vec3 litter=mix(vec3(.077,.056,.032),vec3(.116,.084,.050),smoothstep(-.12,.21,fold));
+            vec3 litter=mix(vec3(.036,.021,.012),vec3(.113,.078,.040),smoothstep(-.07,.084,fold));
             local=mix(local,litter,leaf*(.32+.41*mould)*(1.-.37*bed));
+            // At the broken part of the bank the underside carries
+            // exposed clay. The lifted turn catches a narrow return.
+            local=mix(local,vec3(.047,.029,.019)*(.64+.36*brush),vFold.y*.67);
+            local*=1.+1.48*vFold.x;
             local*=mix(vec3(.77,.83,.89),vec3(1.12,1.05,.95),smoothstep(.54,.85,light));
             // Sunlight comes back to the live terrain. Keep the root pockets
             // cool and the little path through the flowering banks warm.
@@ -366,6 +394,7 @@ export class PaintedSet {
   private readonly regionLoads = new Map<string, Promise<THREE.Texture | null>>();
   private region = '';
   private canopy?:ReturnType<typeof paintCanopyLight>;
+  private verge?:THREE.Mesh;
   private readonly youngOaks=new THREE.Group();
   private readonly branches=branchPlan();
   private disposed = false;
@@ -405,6 +434,7 @@ export class PaintedSet {
 
   setTrailVisible(visible:boolean) {
     this.slots.uRoad.value=visible?1:0;
+    if(this.verge)this.verge.visible=visible;
     this.canopy?.showTrail(visible);
   }
 
@@ -427,6 +457,13 @@ export class PaintedSet {
     g.computeVertexNormals();
     this.geometries.push(g);
     const ground = new THREE.Mesh(g, make('ground', '#1f2620'));
+    Object.assign(ground.material.defaultAttributeValues,{bankFold:[0,0]});
+    const cuts=turfGeometry();
+    this.geometries.push(cuts);
+    this.verge=new THREE.Mesh(cuts,ground.material);
+    this.verge.name='Broken turf';
+    this.verge.visible=false;
+    ground.add(this.verge);
     ground.name = 'Painted ground';
     this.group.add(ground);
     // Trunks and stones: the painting's stand-ins, where the layout put them.

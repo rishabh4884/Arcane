@@ -1,3 +1,4 @@
+import { paintTrack } from './trailCut.ts';
 import { banks } from './trailRelief.ts';
 import { paintShelves } from './clayShelves.ts';
 import { seededRandom, terrainHeight } from './spatial.ts';
@@ -168,6 +169,7 @@ export function footwayPaint() {
     }
     c.restore();
   }
+  paintTrack(c);
   paintShelves(c);
   const texture = new THREE.CanvasTexture(canvas);
   texture.name='Painted slip and broken clay along the tread';
