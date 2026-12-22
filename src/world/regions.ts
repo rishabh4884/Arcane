@@ -9,6 +9,7 @@ import { mothBower } from './bower.ts';
 import { lastFlower } from './lastFlower.ts';
 import { alderBells, bellMeadow, crookedStile, type BellNote } from './roadside.ts';
 import { antlerWalk } from './hornbeam.ts';
+import { boneOrchard } from './boneOrchard.ts';
 import { fenRibs } from './fenRibs.ts';
 import { drownedChapel } from './drownedChapel.ts';
 import { chapelFootings } from './chapelBank.ts';
@@ -266,7 +267,7 @@ export class Regions {
     // The two ranks straddle the real trail. The memory keeps its own stage.
     if (piece === 'antlerhall') matrix = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(-11,0,0));
     if (piece==='chapel') this.footings=chapelFootings(matrix);
-    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','antlerhall','loom','bellmeadow','bellfields','origin','lastflower','throne'].includes(piece) ? soilSurface : terrainHeight;
+    const surface = PAINTED_WORLD && ['chapel','lanterns','coldfire','heartwood','coils','stile','market','warcamp','bower','orchard','antlerhall','loom','bellmeadow','bellfields','origin','lastflower','throne'].includes(piece) ? soilSurface : terrainHeight;
     const ground = groundInFrame(matrix, surface);
     this.set(piece,mulberry(seed),ground,matrix);
     if (DRAWN_LOOK) drawn(this.group);
@@ -765,30 +766,9 @@ export class Regions {
         coldFireGlade(this.group,ground,fn=>this.animated.push(()=>fn(this.env.time.value)));
         break;
       case 'orchard': {
-        const trees:THREE.BufferGeometry[]=[], relics:THREE.BufferGeometry[]=[];
-        for(let i=0;i<7;i++){
-          const side=i%2?1:-1,x=side*(8.2+rng()*2.1),z=1-Math.floor(i/2)*6.7+rng();
-          const y=ground(x,z),h=2.65+rng()*.85;
-          const crotch:V3=[x+.22,y+h*.72,z-.06];
-          trees.push(tube([[x,y-.14,z],[x-.23,y+.85,z+.11],crotch,[x+.34,y+h,z-.28]],
-            [.42,.29,.21,.105],{radial:8,segments:10,wobble:.18}));
-          for(let k=0;k<3;k++){
-            const a=i*.67+k*2.15,dx=Math.cos(a),dz=Math.sin(a),len=1.25+.65*rng();
-            const elbow:V3=[crotch[0]+dx*.9,y+h-.29,crotch[2]+dz*.9];
-            const tip:V3=[x+dx*len,y+h+.54+rng()*.66,z+dz*len];
-            trees.push(tube([crotch,elbow,tip],[.17,.115,.027],{radial:6,segments:8,wobble:.14}),
-              tube([elbow,[elbow[0]+dx*.27,y+h+.21,elbow[2]+dz*.42],[tip[0]+dz*.49,tip[1]-.08,tip[2]-dx*.49]],[.085,.058,.012],{radial:5,segments:6}));
-            const ex=x+dx*1.22,ez=z+dz*1.22;
-            trees.push(tube([[x,y+.39,z],[x+dx*.48,y+.13,z+dz*.48],[ex,ground(ex,ez)-.045,ez]],[.22,.13,.015],{radial:5,segments:6}));
-          }
-          // The keepers laid small ribs by the roots after the fruit failed.
-          for(let k=0;k<4;k++){
-            const bx=x-side*(.8+k*.22),bz=z+.4+.12*Math.sin(k);
-            const by=ground(bx,bz);
-            relics.push(tube([[bx,by+.035,bz],[bx+.067,by+.19,bz+.13],[bx+.053,by+.17,bz+.36],[bx+.022,ground(bx+.022,bz+.46)+.025,bz+.46]],[.044,.04,.027,.007],{radial:5,segments:6}));
-          }
-        }
-        this.merged(trees,std('#61503d'));this.merged(relics,std('#a9a08a'));
+        const orchard=boneOrchard(ground);
+        for(const foot of orchard.feet)footprint(foot.x,foot.z,foot.radius,foot.height);
+        this.add(orchard.group);
         break;
       }
       case 'antlerhall': {
