@@ -6,7 +6,9 @@ Keep the work local until Rishabh explicitly authorizes a push. Make each major 
 
 The approved night illustration is the reference for value, form and focus. Look at the small cool edge on the goblin and the root, the broad dark bough behind him, the quiet tread and the distant blue opening. Recreate that relationship in each place's own light. Preserve the painted cast and the clean character shading.
 
-The world remains first. Read [The Lantern Road review](CAMPAIGN_ART_AUDIT.md). The birches, fen banks, chapel, ribs, bower, brood silk, hornbeam hall and late meadows have a new pass. Test the ground warnings in combat and the Widow with her surviving eggs through the end of the fight. Preserve the Wanderer's long green cloak, warm human face, dark cap on the Herald, hand catch for Grael and clean painted characters.
+The world remains first. Read [Bells and silk](CAMPAIGN_ART_AUDIT.md). Preserve the Wanderer's long green cloak, warm human face, dark cap on the Herald, hand catch for Grael and clean painted characters.
+
+Open **Bells and silk.html** in `~/.codex/visualizations/2026/11/21/01a1fd50-db96-73c2-b56f-e563e283982c/`. Keep **The crooked road.mp4**, **The last pull.mp4**, **The smallest shell.mp4** and **The Widow springs.mp4** beside it. The comparisons include the first two goblins, wet clay and the alder at 43, the Herald's memory, the dying shell, the Widow's spring and all three nursery outcomes. The films include game audio. The two memories use separately rendered sound cues. The two live recordings cover a staged final arrow at 43 and three pounce distances in a trial.
 
 The oak sculpts, growth plates, wood-rush and worn clay have changed together. At 1 the two forks now frame separate parts of the road. The dark marks behind the second goblin were distant woods showing through brighter trees. Check the revised night air in the return angle. At 45 the storm oak has moved onto the bank. At 47 the front rank can now reach the player through the Wraiths, names follow the posed heads and the Antlered Hollow bends low to attack. Keep the fine stationary edge of the attack marks at the full reach of the swing.
 
@@ -14,9 +16,9 @@ The crown profiles at 38–41 now break at different heights. Keep the raised cr
 
 The bell road now has two turned oaks, a deeper shadow on the wet lip of the roots and a clear path between the ferns. The last two gallery views cover this change at 1920 × 1080. The high view looking down at the meadow still has very soft earth between the more deliberate shapes.
 
-Continue on the world. Review the bell road approach during a moving cast and revisit the second goblin passing behind the opening oak. Check off-center boss finishes, including Gorrik's dropped club and the Herald's planted staff, through the full farewells with dialogue and sound. The scheduled review films cover particular angles and timings.
+Continue on the world. Recheck the moving combat camera during a cast on the bell road. The watch walk, its return and two living transitions into the Herald's farewell have been sampled separately. The opening now separates the two goblins and prioritizes the body under the cursor. Look for hand and ear cropping in portrait. Keep the leg plants, shell taps and empty cups at the nursery. Test unrelated kills through the next walk, especially on hills.
 
-The latest local review is **The Lantern Road.html** in `~/.codex/visualizations/2026/11/21/01a1fd50-db96-73c2-b56f-e563e283982c/`. It contains 62 paired views and nine linked films. Keep the movies beside the page. The five trail walks, the Herald and the Antlered Hollow are silent. The Widow and ground attacks have isolated timed game sounds.
+The preceding local review is **The Lantern Road.html** in the same folder. It contains 62 paired views and nine linked films. Keep the movies beside the page. The five trail walks, the Herald and the Antlered Hollow are silent. The Widow and ground attacks have isolated timed game sounds.
 
 An earlier review is **The Last Grove.html** in the same folder as the earlier gallery. It has 23 pairs and four linked movies. The closing film uses the encounter's actual Hollow, the in-game wave skip and a scheduled replay with sound cues rendered separately from the game engine. The other three are silent. Test more killing positions and the full unskipped transition before signing off the ending. The world still needs an uninterrupted sound and motion review across the route.
 
