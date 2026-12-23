@@ -10,6 +10,89 @@ const V = THREE.Vector3;
 const swell = (x:number) => exp(-x*x);
 const arc = (a:number) => 2*sin(a*.5);
 
+// A single skin runs up the bole and around the saddle, like the web
+// between finger and thumb. Cut a window in the stem and turn its edge
+// into the first complete ring of the arm. There is no buried tube.
+const stemSides=72, lo=31, hi=43, fromI=19, toI=37, saddleRow=12;
+const armSides=2*(toI-fromI+hi-lo);
+function fork(stem:THREE.BufferGeometry,arm:THREE.BufferGeometry){
+  const stemSize=stem.getAttribute('position').count;
+  const xyz=[...stem.getAttribute('position').array,...arm.getAttribute('position').array];
+  const cols=[...stem.getAttribute('color').array,...arm.getAttribute('color').array];
+  const faces=Array.from(stem.getIndex()!.array);
+  for(const i of arm.getIndex()!.array)faces.push(stemSize+i);
+  const point=(i:number)=>new V().fromArray(xyz,3*i);
+  const paint=(i:number)=>new THREE.Color().fromArray(cols,3*i);
+  const bole=(i:number,j:number)=>i+j*stemSides;
+  const seat=(i:number)=>stemSize+saddleRow*armSides+i%armSides;
+
+  // Ease the square corners into an oval, pulling a little of the
+  // surrounding bark towards the fork. Keep the trunk's flutes intact.
+  const pos=stem.getAttribute('position');
+  for(let j=lo-3;j<=hi+3;j++)for(let i=fromI-6;i<=toI+6;i++){
+    const u=(2*i-fromI-toI)/(toI-fromI),v=(2*j-lo-hi)/(hi-lo);
+    const weight=1-smoothstep(Math.max(Math.abs(u),Math.abs(v)),1,1.59);
+    const a=i-1.95*u*v*v*weight, b=j-1.38*v*u*u*weight;
+    const x=Math.floor(a),y=Math.floor(b);
+    const sample=(s:number,t:number)=>new V().fromBufferAttribute(pos,bole(s,t));
+    const line=(t:number)=>sample(x,t).lerp(sample(x+1,t),a-x);
+    line(y).lerp(line(y+1),b-y).toArray(xyz,bole(i,j)*3);
+  }
+  const edge:number[]=[];
+  for(let i=fromI;i<toI;i++)edge.push(bole(i,lo));
+  for(let j=lo;j<hi;j++)edge.push(bole(toI,j));
+  for(let i=toI;i>fromI;i--)edge.push(bole(i,hi));
+  for(let j=hi;j>lo;j--)edge.push(bole(fromI,j));
+
+  const shadow=new THREE.Color('#241c24'), gold=new THREE.Color('#996443');
+  const fresh=new THREE.Color('#a97549');
+  const rings=12;
+  const sweep:number[][]=[edge,...Array.from({length:rings},()=>[] as number[])];
+  const hub=point(bole((fromI+toI)/2,(lo+hi)/2));
+  const centre=new V();
+  for(let i=0;i<armSides;i++)centre.add(point(seat(i)));
+  centre.divideScalar(armSides);
+  for(const [i,idx] of edge.entries()){
+    // The bottom of the branch takes the load. The upper surface curls
+    // back into a narrow crotch before rising again towards the seat.
+    const end=seat(i+(toI-fromI)/2);
+    sweep[rings].push(end);
+    const a=point(idx),b=point(end);
+    const entry=point(end+armSides).sub(b).normalize();
+    const outward=b.clone().sub(centre).normalize();
+    const distance=a.distanceTo(b);
+    const upper=smoothstep(outward.y,.13,.83), keel=smoothstep(-outward.y,.12,.8);
+    const ca=a.clone().lerp(hub,.24+.20*upper+.18*keel);
+    const cb=b.clone().addScaledVector(entry,-distance*(.31+.14*keel));
+    const curve=new THREE.CubicBezierCurve3(a,ca,cb,b);
+    const from=paint(idx),to=paint(end);
+    for(let j=1;j<rings;j++){
+      const t=j/rings,w=sin(PI*t);
+      const lip=swell((outward.y-.56+.39*t)/.27)*w*w;
+      const throat=swell((t-.43)/.19)*upper*w;
+      // A short split where the weight of the bough pulled on the scar.
+      // Its shaded lip and the sliver of exposed wood follow the same
+      // turn of the grain as the relief, fading before the saddle.
+      const grain=arc(2*PI*i/armSides+.59-.68*t+.058*sin(PI*2*t));
+      const crease=swell(grain/(.064+.092*t))*w*w;
+      const peel=swell((grain-.18)/(.125-.074*t))*swell((t-.46)/.23)*w;
+      const bulge=w*w*(.043+.031*keel)+.047*lip-.064*throat-.021*crease+.019*peel;
+      const p=curve.getPoint(t).addScaledVector(outward,bulge);
+      sweep[j].push(xyz.length/3);
+      p.toArray(xyz,xyz.length);
+      from.clone().lerp(to,t).lerp(gold,.17*lip).lerp(shadow,.76*throat+.24*w*keel)
+        .lerp(shadow,.63*crease).lerp(fresh,.34*peel)
+        .multiplyScalar(1-.36*throat).toArray(cols,cols.length);
+    }
+  }
+  for(let j=1;j<=rings;j++)for(let i=0;i<armSides;i++){
+    const next=(i+1)%armSides;
+    const a=sweep[j-1][i],b=sweep[j-1][next],c=sweep[j][i],d=sweep[j][next];
+    faces.push(a,c,d,d,b,a);
+  }
+  return sculpt(xyz,cols,faces);
+}
+
 function sculpt(xyz:number[], colours:number[], faces:number[]) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
@@ -67,7 +150,7 @@ export function watchAlder(paint:Paint, ground:Ground, datum:number, prints:numb
     [3.03,.64,.25,.26],[4.36,.84,.34,-.36],[5.49,1.04,.26,.53]];
   function branch(rows:Station[],kind:'bole'|'seat'|'spur') {
     const trunk=kind==='bole', seat=kind==='seat';
-    const sides=trunk?72:seat?36:14;
+    const sides=trunk?stemSides:seat?armSides:14;
     const path=new THREE.CatmullRomCurve3(rows.map(([x,y,z])=>new V(x,y+datum,z)));
     const points:number[]=[],colours:number[]=[],indices:number[]=[],print:number[]=[];
     const steps=(rows.length-1)*5;
@@ -133,17 +216,18 @@ export function watchAlder(paint:Paint, ground:Ground, datum:number, prints:numb
         const tip=trunk?smoothstep(h,6.58,7.48):t;
         const seamLight=sin(a*4+1.63*turn-.26*h);
         const flake=smoothstep(seamLight,.61,.92)*smoothstep(cos(h*3.41+a),-.54,.51);
-        const collar=seat?.42*swell((v-1.55)/1.02)*smoothstep(-out.y,.1,.72):0;
+        const collar=seat?.45*swell((v-2.37)/.95)*smoothstep(-out.y,.1,.72):0;
+        const wear=seat?smoothstep(out.y,.60,.97)*(.22+.34*swell((v-3)/.72)):0;
         tint.copy(bark).lerp(ash,.15+.48*lip)
           .lerp(valley,.36*seam+.28*smoothstep(-ridge,.24,1.45))
           .lerp(amber,.70*roll+.28*lip+.28*raised).lerp(valley,cut*.77+collar+.18*notch)
-          .lerp(worn,seat?.69*smoothstep(out.y,.5,.95):.12*t*t)
+          .lerp(worn,seat?wear:.12*t*t)
           .lerp(amber,.22*light+.08*sap+.11*flake*tip)
           .lerp(valley,.35*smoothstep(-edge,.56,.84)+.35*notch)
           .lerp(foot,low*(.32+.28*peak+.14*ridge))
           .multiplyScalar((1-low*(.61-.24*peak+.20*pocket))*(1-.22*seam-.23*cut));
         tint.toArray(colours,colours.length);
-        if(j){
+        if(j && !(trunk && j>lo && j<=hi && i>=fromI && i<toI) && !(seat && j<=saddleRow)){
           const p=j*sides+i,n=j*sides+(i+1)%sides;
           indices.push(p-sides,p,n,n,n-sides,p-sides);
         }
@@ -191,24 +275,27 @@ export function watchAlder(paint:Paint, ground:Ground, datum:number, prints:numb
       stroke('#33262a',[[41,22,0,0],[46,24,3,.71],[55,22,1.7,.57],[61,23,0,0]]);
       stroke('#665232',[[4,15,0,0],[7,15,3,.51],[13,16,0,0]]);
     }else if(seat){
-      stroke('#261e27',[[4,10,0,0],[8,10,2.4,.79],[15,12,1.7,.72],[22,13,0,0]]);
-      stroke('#966742',[[5,14,0,0],[10,14,1.85,.62],[14,15,1.1,.35],[16,16,0,0]]);
-      stroke('#af8858',[[10,6,0,0],[13,5,1.6,.43],[18,7,1.15,.53],[24,7,0,0]]);
+      stroke('#261e27',[[10,16,0,0],[12,18,2.6,.61],[15,20,2.9,.77],[22,22,0,0]]);
+      stroke('#866041',[[11,23,0,0],[13,24,1.9,.37],[16,26,0,0]]);
+      stroke('#745440',[[11,7,0,0],[14,8,2.3,.39],[17,10,1.3,.26],[20,12,0,0]]);
     }
-    paint.painted(wood);
+    return wood;
   }
-  branch([[1.51,-.31,-11,.87],[1.51,.015,-11,.87],[1.5,.34,-11.03,.79],
+  const stem=branch([[1.51,-.31,-11,.87],[1.51,.015,-11,.87],[1.5,.34,-11.03,.79],
     [1.36,.93,-11.09,.68],[1.22,1.84,-11.16,.59],[.89,3.31,-11.21,.5],
     [.96,4.73,-11.09,.54],[.92,5.55,-11,.58],[.91,6.23,-11.15,.46],
     [.79,7.14,-11.63,.34],[.9,8.44,-12.32,.28],[1.70,9.33,-12.56,.19],
     [2.74,10.01,-12.69,.107],[3.21,10.69,-12.56,.012]],'bole');
-  branch([[1.01,4.64,-11.09,.23],[.83,5.51,-10.83,.452],[.27,6.14,-10.51,.397],
+  const arm=branch([[1.01,4.64,-11.09,.23],[.83,5.51,-10.83,.452],[.27,6.14,-10.51,.397],
     [-.65,6.45,-10,.29],[-1.73,6.55,-10.13,.204],[-2.69,6.74,-10.42,.122],
     [-3.44,7.23,-10.33,.021]],'seat');
-  branch([[.85,7.44,-11.9,.149],[1.22,8.15,-12.17,.16],[2.03,8.47,-12.16,.103],
-    [2.54,8.92,-12.13,.042],[2.58,9.17,-12.16,.009]],'spur');
-  branch([[1.89,8.43,-12.18,.095],[2.65,8.58,-12.02,.047],[3.12,8.86,-12.08,.011]],'spur');
-  branch([[-1.52,6.5,-10.11,.154],[-1.95,6.91,-10.32,.121],[-2.26,7.55,-10.67,.065],
-    [-2.81,7.83,-10.87,.009]],'spur');
-  branch([[-2.18,7.42,-10.61,.063],[-2.22,7.83,-10.69,.034],[-2.1,8.07,-10.78,.006]],'spur');
+  paint.painted(fork(stem,arm));
+  stem.dispose();arm.dispose();
+  const spur=(rows:Station[])=>paint.painted(branch(rows,'spur'));
+  spur([[.85,7.44,-11.9,.149],[1.22,8.15,-12.17,.16],[2.03,8.47,-12.16,.103],
+    [2.54,8.92,-12.13,.042],[2.58,9.17,-12.16,.009]]);
+  spur([[1.89,8.43,-12.18,.095],[2.65,8.58,-12.02,.047],[3.12,8.86,-12.08,.011]]);
+  spur([[-1.52,6.5,-10.11,.154],[-1.95,6.91,-10.32,.121],[-2.26,7.55,-10.67,.065],
+    [-2.81,7.83,-10.87,.009]]);
+  spur([[-2.18,7.42,-10.61,.063],[-2.22,7.83,-10.69,.034],[-2.1,8.07,-10.78,.006]]);
 }
