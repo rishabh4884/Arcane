@@ -135,24 +135,46 @@ export function mulberryStem(branch:THREE.CatmullRomCurve3,ground:Ground,age:num
   return {g,toe};
 }
 
-/** Each footprint is traced around the actual knuckles. The pooled shadow
- * is darkest where a heel rolls back under itself and thin on the long toes. */
-export function rootShadow(prints:number[][],ground:Ground) {
+export interface FilledFootprint { outline:number[]; opacity:number }
+
+export function roundFootprint(x:number,z:number,radius:number,opacity=.55):FilledFootprint {
+  const outline:number[]=[];
+  for(let i=0;i<16;i++){
+    const a=PI*i/8;
+    outline.push(x+radius*cos(a),z+radius*sin(a));
+  }
+  return {outline,opacity};
+}
+
+/** The pooled shadow is darkest where a heel rolls back under itself and
+ * thin at the toes. A roof or pot also shades the soil inside its outline.
+ * Both are drawn in one pass and respect holes in the earth. */
+export function rootShadow(prints:number[][],ground:Ground,filled:FilledFootprint[]=[]) {
   const points:number[]=[],ink:number[]=[],faces:number[]=[];
-  for(const toe of prints){
-    const start=points.length/3,n=toe.length/2;
+  const trace=(toe:number[],fill?:number)=>{
+    const n=toe.length/2;
     let x=0,z=0;
     for(let i=0;i<n;i++){x+=toe[i*2]/n;z+=toe[i*2+1]/n;}
-    for(const [step,k] of [.57,.95,1.09,1.23,1.48].entries()){
+    if(fill!==undefined){
+      points.push(x,ground(x,z)+.015,z);
+      ink.push(fill);
+    }
+    const start=points.length/3;
+    const rings=fill===undefined?[.57,.95,1.09,1.23,1.48]:[.31,.6,.82,1,1.18,1.36];
+    const shade=fill===undefined?[.74,.63,.35,.14,0]:[fill,fill*.94,fill*.76,fill*.47,fill*.14,0];
+    for(const [step,k] of rings.entries()){
       for(let i=0;i<n;i++){
         const u=x+(toe[2*i]-x)*k,v=z+(toe[2*i+1]-z)*k;
         points.push(u,ground(u,v)+.015,v);
-        ink.push([.74,.63,.35,.14,0][step]);
+        ink.push(shade[step]);
         const p=start+n*step+i,q=start+n*step+(i+1)%n;
         if(step>0)faces.push(p-n,q-n,p,q-n,q,p);
+        else if(fill!==undefined)faces.push(start-1,q,p);
       }
     }
-  }
+  };
+  for(const toe of prints)trace(toe);
+  for(const {outline,opacity} of filled)trace(outline,opacity);
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   g.setAttribute('wash',new THREE.Float32BufferAttribute(ink,1));g.setIndex(faces);

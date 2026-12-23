@@ -669,9 +669,9 @@ export class Regions {
         this.add(crookedStile(ground));
         break;
       case 'market': {
-        const sites=[[-15.5,-7,.61],[1.4,-5.8,-.82],[-14.2,-17.6,.94],[5.3,-17.8,-.91],[-16.3,-26.3,.68],[3.2,-26.8,-.24]];
+        const sites=[[-15.95,-7,.61],[1.4,-5.8,-.82],[-14.2,-17.6,.94],[5.3,-17.8,-.91],[-17.73,-26.1,.68],[3.2,-26.8,-.24]];
         sites.forEach(([x,z,yaw],i)=>{
-          const shelter=patchedShelter(x,z,yaw,ground,i);
+          const shelter=patchedShelter(x,z,yaw,ground,i,true);
           footprint(x,z,shelter.radius,shelter.height);
           this.add(shelter.group);this.animated.push(shelter.update);
         });
@@ -679,7 +679,7 @@ export class Regions {
       }
       case 'warcamp': {
         this.add(cookyard(ground,rng));
-        const pitches=planted ? [[-3.36,-25.1,.96],[4.65,-26.4,-1.04],[-1.7,-30.55,.20]]
+        const pitches=planted ? [[-3.36,-25.1,.96],[4.21,-26.4,-1.04],[-1.7,-30.55,.20]]
           : [[-4.7,-23.4,.91],[4.65,-26.4,-1.04],[-2.4,-31.0,.20]];
         pitches.forEach(([x,z,yaw],i)=>{
           const shelter=patchedShelter(x,z,yaw,ground,i+1);
@@ -706,7 +706,13 @@ export class Regions {
           hearth.value.set(coal.x,coal.y,coal.z,1.54+.08*Math.sin(t*4.8)+.04*Math.sin(t*9.1));
         });
         this.animated.push((t) => { fire.material.opacity=.21+.036*Math.sin(t*8);flames.children.forEach((f,i)=>{f.scale.y=.86+.14*Math.sin(t*7+i);f.rotation.z=.08*Math.sin(t*4+i);}); });
-        this.emitter(30, (r) => this.landmarkParticle({ x: fx + (r() - 0.5) * 0.8, y: fy + 0.4, z: fz + (r() - 0.5) * 0.8, vx: (r() - 0.5) * 0.6, vy: 1.6 + r() * 1.5, vz: (r() - 0.5) * 0.6, color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: 0.14, sizeEnd: 0.01, ttl: 1.2, drag: 0.6, gravity: -0.5, style: 'glow' }));
+        // The fire is in scaled camp space, particles travel in metres.
+        // Keep these embers small enough to lift out through the flames.
+        const scale=planted?.elements[5]??1;
+        this.emitter(22, (r) => this.landmarkParticle({ x: fx + (r() - 0.5) * 0.56, y: fy + 0.45, z: fz + (r() - 0.5) * 0.56,
+          vx: (r() - 0.38) * 0.63*scale, vy: (1.65 + r() * 1.6)*scale, vz: (r() - 0.5) * 0.68*scale,
+          color: new THREE.Color(r() < 0.5 ? '#ff8a3d' : '#ffd08a'), size: (.045+.061*r())*scale, sizeEnd: .004,
+          ttl: 1.28, drag: 0.6, gravity: -0.4*scale, style: 'glow' }));
         break;
       }
       case 'loom': {
