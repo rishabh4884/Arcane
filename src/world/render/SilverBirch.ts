@@ -1,6 +1,7 @@
 import type {TreePlacement} from '../woodlandLayout.ts';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {bendCrook, carryOakFans, crookOak} from './OakFans.ts';
 
 type Point = [number, number, number];
 const {smoothstep}=THREE.MathUtils;
@@ -167,6 +168,24 @@ function lowerFans(g:THREE.BufferGeometry,tier:number,leaning:boolean) {
  * share a material and bark atlas. Work once per form, never per instance. */
 export function forestStands(kind:string,trees:TreePlacement[],models:Map<string,THREE.BufferGeometry>,
   owned:THREE.BufferGeometry[]):[TreePlacement[],Map<string,THREE.BufferGeometry>][] {
+  if(kind==='oak_edge_a'||kind==='oak_edge_b'){
+    const crooked=kind==='oak_edge_a'?trees.filter(crookOak):[];
+    const alternate=new Map<string,THREE.BufferGeometry>();
+    for(const [tier,key] of [kind,kind+'-lod1',kind+'-lod2'].entries()){
+      const source=models.get(key);
+      if(!source)continue;
+      carryOakFans(source,kind,tier);
+      if(crooked.length){
+        const copy=bendCrook(source);
+        alternate.set(key,copy);
+        owned.push(copy);
+      }
+    }
+    if(crooked.length){
+      const straight=trees.filter(t=>!crookOak(t));
+      return straight.length?[[straight,models],[crooked,alternate]]:[[crooked,alternate]];
+    }
+  }
   if(kind!=='birch_edge_a')return [[trees,models]];
   const young:TreePlacement[]=[],mature:TreePlacement[]=[];
   for(const tree of trees){

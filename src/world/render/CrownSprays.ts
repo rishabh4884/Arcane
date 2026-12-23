@@ -10,13 +10,15 @@ const distantMargin = [[.22,.71],[.49,1],[.74,.66]];
 /** Fold three-dimensional sprays out of the sculpted crown. Near and middle
  * trees grow their branchlets from the same buds, with fewer lobes at distance. */
 export function crownSprays(source: THREE.BufferGeometry, kind: string, tier: number, buds=source) {
-  source.setAttribute('sprayFlex',new THREE.Uint8BufferAttribute(new Uint8Array(source.getAttribute('position').count),1,true));
+  if(!source.hasAttribute('sprayFlex'))
+    source.setAttribute('sprayFlex',new THREE.Uint8BufferAttribute(new Uint8Array(source.getAttribute('position').count),1,true));
   const pos=buds.getAttribute('position'), norm=buds.getAttribute('normal'), paint=buds.getAttribute('color');
   if(!paint || paint.itemSize!==4 || tier>1 || kind.includes('snag')) return source;
   const birch=kind.startsWith('birch'), random=seededRandom(birch?401:kind.endsWith('_a')?733:137);
   const candidates:number[]=[];
   for(let i=0;i<pos.count;i++)
-    if(paint.getW(i)>.85 && norm.getY(i)<.61 && norm.getY(i)>-.85) candidates.push(i);
+    if(paint.getW(i)>.85 && norm.getY(i)<.61 && norm.getY(i)>-.85
+      && (buds.getAttribute('sprayFlex')?.getX(i)??0)<.06) candidates.push(i);
   if(!candidates.length)return source;
 
   const points:number[]=[], colors:number[]=[], flex:number[]=[], indices:number[]=[];
@@ -31,7 +33,7 @@ export function crownSprays(source: THREE.BufferGeometry, kind: string, tier: nu
   };
   // Birch fringes its crown with small pendant sprays. Oak carries its
   // leaves in much larger banks with occasional distinct fingers at the edge.
-  const limit=birch?(tier?30:69):(tier?18:38);
+  const limit=birch?(tier?30:69):(tier?8:16);
   for(let attempt=0;attempt<700 && locations.length<limit;attempt++){
     const idx=candidates[Math.floor(random()*candidates.length)];
     const surface=new THREE.Vector3().fromBufferAttribute(pos,idx);
@@ -99,6 +101,7 @@ export function crownSprays(source: THREE.BufferGeometry, kind: string, tier: nu
   }
   const sprays=new THREE.BufferGeometry();
   sprays.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  if(source.hasAttribute('barkPoint'))sprays.setAttribute('barkPoint',sprays.getAttribute('position'));
   sprays.setAttribute('sprayFlex',new THREE.Uint8BufferAttribute(flex,1,true));
   sprays.setIndex(indices);
   sprays.computeVertexNormals();

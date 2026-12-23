@@ -74,9 +74,12 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float gust=woodlandWind(world.xz,uTime-.045*h);
           float tips=woodlandWind(world.xz,uTime-.045*h-.23);
           float tremor=sin(uTime*2.26-h*.68+vModel.x*1.29);
-          world.xz+=vec2(.084,.050)*sprayFlex*tips*(1.+.35*tremor)*smoothstep(3.,8.,position.y);
+          // The near edge of a leaf bank turns over in the wake of its
+          // branch. A short change of direction lets it settle between gusts.
+          float curl=tips*sprayFlex;
+          world.xz+=vec2(.108,.065)*curl*(1.+.35*tremor)*smoothstep(3.,8.,position.y);
           world.xz+=vec2(1.,.60)*gust*h*h*.0016;
-          world.y-=tips*sprayFlex*.039;
+          world.y+=curl*(.054*tremor-.038);
         #endif
         vWorld = world.xyz;
         vNormalW = normalize(mat3(modelMatrix) * n);
@@ -157,26 +160,37 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
               base+=bank*(base*vec3(.36,.27,.18)+vec3(.011,.008,.004));
               float relief=bank*.010-cut*.007;
             #else
-              // The rolled edge of a plate shares its pigment with the
-              // broad wood face. Avoid a pale line on every cut at night.
-              // One dry edge on a much softer, wider stroke. Let it run
-              // out as the facet turns back into the wall of the hollow.
-              float spread=max(.025,fwidth(bank));
-              float pressure=bank+.105*brush+.042*vNormalW.y;
-              float fold=smoothstep(.326-spread,.392+spread,pressure);
-              float nick=smoothstep(.31,.53,cut);
-              // Split a plate into a broad middle and a short, warm
-              // return along the high side. The edge pinches out before
-              // the grain can form a stripe from the root to the crown.
-              float intoLight=dot(n,uFillDir);
-              float paper=ipNoise(vModel*vec3(5.2,2.1,5.2)+.6*vWoodNormal);
-              float pull=pressure+.13*(paper-.5)+.10*intoLight;
-              float scuff=smoothstep(.49-spread,.56+spread,pull);
-              float flank=smoothstep(-.46,.12,intoLight);
-              base*=1.-.52*cut-.28*nick;
-              base+=(.62*bank+.44*fold)*(base*vec3(.66,.48,.33)+vec3(.019,.012,.008));
-              base+=wood*flank*(.56*scuff+.22*fold)*vec3(.074,.039,.016);
-              float relief=bank*.017-cut*.013;
+              // The growth plate brushes out on the receding face. The
+              // patches follow its turned edge through the root and fork.
+              vec3 grain=vModel*vec3(6.7,2.73,6.7)+.63*vWoodNormal;
+              grain.y+=1.66*length(radial);
+              float fibre=ipNoise(grain)-.5;
+              float exposed=dot(n,uFillDir);
+              float wrist=(1.-smoothstep(1.1,2.7,vModel.y))*smoothstep(.35,.89,length(radial));
+              float broken=.16*brush+.25*fibre;
+              float pressure=bank+.12*exposed+.081*n.y+broken;
+              float spread=max(.014,fwidth(pressure));
+              float fold=smoothstep(.31-spread,.34+spread,pressure);
+              float scuff=smoothstep(.54-spread,.56+spread,pressure);
+              float nick=smoothstep(.30,.51,cut-broken);
+              base*=1.-.34*cut-.19*nick;
+              base+=wood*(.36*bank+.47*fold+.62*scuff)*
+                  (base*vec3(.58,.41,.24)+vec3(.021,.011,.004));
+              // Growth follows a damp shoulder over the knee. Break the
+              // velvet at the crest and leave the standing wood bare.
+              float north=dot(vWoodNormal,vec3(.22,.56,-.79));
+              float slope=north+1.55*broken-.42*bank-.51*cut-.29*vModel.y;
+              float velvet=wrist*(.53*smoothstep(.42,.45,slope)+.47*smoothstep(.58,.63,slope));
+              vec3 moss=vec3(.058,.057,.019)+(.61*bank+.28*fold)*vec3(.076,.078,.026);
+              base=mix(base,moss,.82*velvet);
+              // A few connected, broken strokes in the direction of growth
+              // between the deep creases. Let broad unmarked faces survive.
+              float dryBrush=.94*fibre+.38*brush+.24*bank+.095*exposed;
+              float pigmentEdge=max(.014,.65*fwidth(dryBrush));
+              float tip=smoothstep(.29-pigmentEdge,.30+pigmentEdge,dryBrush);
+              float heelCut=smoothstep(-.10-pigmentEdge,-.09+pigmentEdge,dryBrush-.31*cut);
+              base*=1.+readable*(1.-leaf)*(.31*tip-.13*(1.-heelCut));
+              float relief=bank*.010-cut*.009;
             #endif
           #endif
           #if !SNAG
@@ -264,15 +278,54 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
           float moon=moonOnWood(vWorld+normalize(vNormalW)*.087);
           float turn=dot(n,uMoonDir);
           float lit=moon*smoothstep(.04-aa,.70+aa,turn+.06*brush);
-          float facing=max(0.,dot(n,normalize(cameraPosition-vWorld)));
+          float viewTurn=dot(n,normalize(cameraPosition-vWorld));
+          float facing=max(0.,viewTurn);
           float rim=smoothstep(.18,.82,turn)*(1.-smoothstep(.08,.37,facing));
           rim*=1.-smoothstep(.10,.41,length(fwidth(n)));
+          // On a turned-under leaf the shared edge normal can point
+          // behind the visible triangle. Only the exposed lip glints.
+          rim*=mix(1.,smoothstep(-.048,.065,viewTurn)*(.31+.69*shelf),leaf);
           float exposure=mix(1.-.43*shelter,.40+.60*shelf,leaf);
+          exposure*=mix(1.,.19+.81*smoothstep(-.36,.11,viewTurn),leaf);
           // Save the brightest return for plates turning up to the sky.
           exposure*=.53+.47*smoothstep(-.21,.46,n.y);
           col+=base*lit*exposure*mix(vec3(.33,.32,.34),vec3(.19,.24,.20),leaf);
           col+=uRimColor*(rim*lit*exposure*readable)*mix(.088,.024,leaf);
           #if !BIRCH && !SNAG
+            // An ochre stroke returns around the lip of a bank under
+            // cool reflected sky. Keep the centre of the hollow quiet.
+            float lifted=dot(n,uMoonDir)+.56*n.y+.21*exposed+broken-.38*cut;
+            float skyward=smoothstep(.03,.09,lifted)*.43+smoothstep(.32,.39,lifted)*.57;
+            float knee=wrist*night*(1.-leaf)*readable*smoothstep(.11,.42,vModel.y);
+            float lipLight=.15*bank+.17*fold+.24*n.y+.19+broken;
+            float cutback=smoothstep(.30,.34,lipLight)+.74*smoothstep(.48,.50,lipLight);
+            col+=base*knee*skyward*cutback*(.084+.096*moon)*vec3(1.,.82,.49);
+            // On the hollow oak a sliver of bare heartwood curls up from
+            // the short heel, then disappears into the lip of the knot.
+            if(uBole.x<.7) {
+              float rise=vModel.y;
+              float seam=vModel.x-.44+.48*rise-.07*sin(2.5*rise)+.4*broken;
+              float pressure=smoothstep(.31,1.26,rise)*(1.-smoothstep(1.67,2.45,rise));
+              float depth=smoothstep(.38,.56,-vModel.z);
+              float raw=depth*pressure*(.59+.41*smoothstep(-.31,.19,turn))*(.85+.15*moon);
+              float span=.021+.16*pressure;
+              float returnEdge=smoothstep(-span,-.91*span,seam)*(1.-smoothstep(.73*span,span,seam));
+              float split=smoothstep(.022,.067,abs(seam-.44*span+.12*fibre));
+              float line=(1.-smoothstep(.025,.071,abs(seam+.033)))*split;
+              col+=night*readable*raw*(.46*returnEdge+.34*line+.24*fold)*vec3(.067,.035,.015);
+              // A second, much finer edge breaks away just below the
+              // hollow. Drown its broad end back into the shadow at the toe.
+              float fork=vModel.x+.495+.33*(rise-1.52)-.54*max(0.,rise-1.60)
+                  +.16*max(0.,rise-1.84)+.084*broken;
+              float strain=smoothstep(.98,1.52,rise)*(1.-smoothstep(1.61,2.07,rise));
+              float width=.003+.05*strain;
+              float softness=max(.003,fwidth(fork));
+              float crack=1.-smoothstep(.003,.008+softness,abs(fork+.49*width));
+              float curl=smoothstep(-.33*width-softness,.04*width+softness,fork)
+                     *(1.-smoothstep(.89*width,1.31*width+softness,fork));
+              float stroke=strain*depth*(1.-smoothstep(4.,11.,dist));
+              col=col*(1.-.57*crack*stroke)+vec3(.024,.012,.005)*curl*stroke;
+            }
             // A low root receives blue skylight on its rolled shoulder.
             // Keep contact dark and break the glint at the underlying cut.
             float heel=(1.-leaf)*readable*(1.-smoothstep(.55,1.55,vModel.y))
@@ -283,8 +336,9 @@ export function forestPaint(time: {value:number}, tint: {value:THREE.Color}, sur
             float lip=smoothstep(.46,.72,bank+.075*brush-.23*cut);
             float glint=smoothstep(.68,.86,turn+.24*n.y+.08*brush);
             col*=1.-.23*heel*(1.-shelf);
-            col+=heel*crest*night*(.18+.82*moon)*
-                (vec3(.006,.010,.015)*(.36+.64*bank)+uRimColor*.051*lip*glint);
+            float flash=smoothstep(.35,.56,turn+.11*fibre)*(1.-smoothstep(.07,.26,facing));
+            col+=heel*crest*night*(.24+.76*moon)*
+                (vec3(.006,.010,.015)*(.36+.64*bank)+uRimColor*(.051*lip*glint+.115*flash));
           #endif
           col*=1.-.17*retreat;
         #elif OUTCROP
